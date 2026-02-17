@@ -1,0 +1,6 @@
+{
+  "name": "FinFlow",
+  "description": "Personal finance management PWA for tracking cash flow, accounts, budgets, investments, and financial analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

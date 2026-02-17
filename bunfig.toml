@@ -1,0 +1,3 @@
+[install]
+# Cap concurrent registry sockets to avoid TCP SYN starvation in container egress NAT
+networkConcurrency = 8
