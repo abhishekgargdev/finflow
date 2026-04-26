@@ -1,0 +1,294 @@
+{
+  "generatedAt": "2026-12-11T09:30:00.000Z",
+  "cached": false,
+  "user": {
+    "name": "Aarav Sharma",
+    "currency": "INR",
+    "timezone": "Asia/Kolkata"
+  },
+  "period": {
+    "range": "this_month",
+    "label": "Dec 2026",
+    "from": "2026-12-01T00:00:00.000Z",
+    "to": "2026-12-11T23:59:59.999Z",
+    "previousFrom": "2026-11-01T00:00:00.000Z",
+    "previousTo": "2026-11-11T23:59:59.999Z",
+    "comparisonLabel": "vs last month"
+  },
+  "preferences": {
+    "order": [
+      "kpi_summary",
+      "income_vs_expense",
+      "expense_by_category",
+      "cash_flow",
+      "health_score",
+      "ai_insights",
+      "budget_progress",
+      "spending_heatmap",
+      "upcoming_bills",
+      "accounts_overview",
+      "investments_snapshot",
+      "lending_snapshot",
+      "group_expenses",
+      "recent_transactions"
+    ],
+    "hidden": []
+  },
+  "kpis": {
+    "netWorth": { "value": 98500000, "previousValue": 94100000, "deltaPercent": 4.7 },
+    "totalBalance": { "value": 42500000, "previousValue": 39800000, "deltaPercent": 6.8 },
+    "income": { "value": 16500000, "previousValue": 15800000, "deltaPercent": 4.4 },
+    "expenses": { "value": 6450000, "previousValue": 6920000, "deltaPercent": -6.8 },
+    "savings": { "value": 10050000, "previousValue": 8880000, "deltaPercent": 13.2 },
+    "savingsRate": { "value": 60.9, "previousValue": 56.2, "deltaPoints": 4.7 }
+  },
+  "incomeVsExpense": {
+    "monthly": [
+      { "key": "2026-07", "label": "Jul", "incomeMinor": 15500000, "expenseMinor": 7100000, "netSavingsMinor": 8400000 },
+      { "key": "2026-08", "label": "Aug", "incomeMinor": 15800000, "expenseMinor": 6850000, "netSavingsMinor": 8950000 },
+      { "key": "2026-09", "label": "Sep", "incomeMinor": 16000000, "expenseMinor": 7400000, "netSavingsMinor": 8600000 },
+      { "key": "2026-10", "label": "Oct", "incomeMinor": 16200000, "expenseMinor": 6600000, "netSavingsMinor": 9600000 },
+      { "key": "2026-11", "label": "Nov", "incomeMinor": 15800000, "expenseMinor": 6920000, "netSavingsMinor": 8880000 },
+      { "key": "2026-12", "label": "Dec", "incomeMinor": 16500000, "expenseMinor": 6450000, "netSavingsMinor": 10050000 }
+    ],
+    "daily": [
+      { "key": "2026-12-01", "label": "Dec 1", "incomeMinor": 14500000, "expenseMinor": 2200000, "netSavingsMinor": 12300000 },
+      { "key": "2026-12-04", "label": "Dec 4", "incomeMinor": 0, "expenseMinor": 1450000, "netSavingsMinor": -1450000 },
+      { "key": "2026-12-08", "label": "Dec 8", "incomeMinor": 2000000, "expenseMinor": 1800000, "netSavingsMinor": 200000 },
+      { "key": "2026-12-10", "label": "Dec 10", "incomeMinor": 0, "expenseMinor": 1000000, "netSavingsMinor": -1000000 }
+    ]
+  },
+  "expenseByCategory": {
+    "totalMinor": 6450000,
+    "items": [
+      { "categoryId": "cat_rent", "name": "Rent", "color": "#38BDF8", "totalMinor": 2800000, "count": 1, "sharePercent": 43.4 },
+      { "categoryId": "cat_groceries", "name": "Groceries", "color": "#22C55E", "totalMinor": 1250000, "count": 6, "sharePercent": 19.4 },
+      { "categoryId": "cat_food", "name": "Food", "color": "#F59E0B", "totalMinor": 950000, "count": 9, "sharePercent": 14.7 },
+      { "categoryId": "cat_bills", "name": "Bills and Utilities", "color": "#A78BFA", "totalMinor": 820000, "count": 3, "sharePercent": 12.7 },
+      { "categoryId": "cat_transport", "name": "Transport", "color": "#FB7185", "totalMinor": 630000, "count": 7, "sharePercent": 9.8 }
+    ]
+  },
+  "cashFlow": {
+    "waterfall": [
+      { "id": "income", "label": "Income", "kind": "income", "amountMinor": 16500000, "rangeStartMinor": 0, "rangeEndMinor": 16500000 },
+      { "id": "cat:cat_rent", "label": "Rent", "kind": "expense", "amountMinor": -2800000, "rangeStartMinor": 13700000, "rangeEndMinor": 16500000 },
+      { "id": "cat:cat_groceries", "label": "Groceries", "kind": "expense", "amountMinor": -1250000, "rangeStartMinor": 12450000, "rangeEndMinor": 13700000 },
+      { "id": "cat:cat_food", "label": "Food", "kind": "expense", "amountMinor": -950000, "rangeStartMinor": 11500000, "rangeEndMinor": 12450000 },
+      { "id": "cat:cat_bills", "label": "Bills and Ut…", "kind": "expense", "amountMinor": -820000, "rangeStartMinor": 10680000, "rangeEndMinor": 11500000 },
+      { "id": "other_expenses", "label": "Other", "kind": "expense", "amountMinor": -630000, "rangeStartMinor": 10050000, "rangeEndMinor": 10680000 },
+      { "id": "net_savings", "label": "Net Savings", "kind": "net", "amountMinor": 10050000, "rangeStartMinor": 0, "rangeEndMinor": 10050000 }
+    ],
+    "netSavingsSeries": [
+      { "key": "2026-07", "label": "Jul", "incomeMinor": 15500000, "expenseMinor": 7100000, "netSavingsMinor": 8400000 },
+      { "key": "2026-12", "label": "Dec", "incomeMinor": 16500000, "expenseMinor": 6450000, "netSavingsMinor": 10050000 }
+    ]
+  },
+  "spendingPatterns": {
+    "heatmap": [
+      { "dateKey": "2026-12-09", "totalMinor": 140000, "count": 2, "level": 1 },
+      { "dateKey": "2026-12-10", "totalMinor": 1000000, "count": 3, "level": 4 },
+      { "dateKey": "2026-12-11", "totalMinor": 420000, "count": 2, "level": 2 }
+    ],
+    "maxDailyMinor": 1000000,
+    "weekdays": [
+      { "dayIndex": 0, "label": "Mon", "totalMinor": 620000, "averageMinor": 155000, "count": 4 },
+      { "dayIndex": 1, "label": "Tue", "totalMinor": 510000, "averageMinor": 127500, "count": 4 },
+      { "dayIndex": 2, "label": "Wed", "totalMinor": 780000, "averageMinor": 195000, "count": 4 },
+      { "dayIndex": 3, "label": "Thu", "totalMinor": 840000, "averageMinor": 210000, "count": 4 },
+      { "dayIndex": 4, "label": "Fri", "totalMinor": 1120000, "averageMinor": 280000, "count": 4 },
+      { "dayIndex": 5, "label": "Sat", "totalMinor": 1480000, "averageMinor": 370000, "count": 4 },
+      { "dayIndex": 6, "label": "Sun", "totalMinor": 1100000, "averageMinor": 275000, "count": 4 }
+    ],
+    "peakWeekday": "Sat"
+  },
+  "budgets": {
+    "monthKey": "2026-12",
+    "totalBudgetedMinor": 7500000,
+    "totalSpentMinor": 6450000,
+    "overBudgetCount": 0,
+    "warningCount": 1,
+    "items": [
+      {
+        "id": "bdg_overall",
+        "categoryId": null,
+        "label": "Overall Monthly Budget",
+        "limitMinor": 7500000,
+        "spentMinor": 6450000,
+        "remainingMinor": 1050000,
+        "overBudgetMinor": 0,
+        "percentUsed": 86,
+        "alertThreshold": 80,
+        "status": "warning"
+      },
+      {
+        "id": "bdg_food",
+        "categoryId": "cat_food",
+        "label": "Food",
+        "limitMinor": 1500000,
+        "spentMinor": 950000,
+        "remainingMinor": 550000,
+        "overBudgetMinor": 0,
+        "percentUsed": 63.3,
+        "alertThreshold": 80,
+        "status": "ok"
+      }
+    ]
+  },
+  "accountsOverview": {
+    "totalNetWorthMinor": 98500000,
+    "liquidBalanceMinor": 45200000,
+    "creditDebtMinor": 2700000,
+    "accounts": [
+      {
+        "id": "acc_hdfc",
+        "name": "HDFC Salary",
+        "type": "bank",
+        "bankName": "HDFC Bank",
+        "maskedLast4": "•••• 4821",
+        "currency": "INR",
+        "currentBalance": 32000000,
+        "color": "#38BDF8",
+        "creditLimit": null,
+        "utilizationPercent": null
+      },
+      {
+        "id": "acc_cc",
+        "name": "Axis Ace Card",
+        "type": "credit_card",
+        "bankName": "Axis Bank",
+        "maskedLast4": "•••• 9912",
+        "currency": "INR",
+        "currentBalance": -2700000,
+        "color": "#FB7185",
+        "creditLimit": 20000000,
+        "utilizationPercent": 13.5
+      }
+    ],
+    "netWorthTrend": [
+      { "monthKey": "2026-07", "label": "Jul", "netWorthMinor": 76500000 },
+      { "monthKey": "2026-08", "label": "Aug", "netWorthMinor": 80200000 },
+      { "monthKey": "2026-09", "label": "Sep", "netWorthMinor": 84800000 },
+      { "monthKey": "2026-10", "label": "Oct", "netWorthMinor": 89600000 },
+      { "monthKey": "2026-11", "label": "Nov", "netWorthMinor": 94100000 },
+      { "monthKey": "2026-12", "label": "Dec", "netWorthMinor": 98500000 }
+    ]
+  },
+  "investments": {
+    "holdingsCount": 6,
+    "investedMinor": 48000000,
+    "currentValueMinor": 56000000,
+    "totalPnlMinor": 8000000,
+    "totalPnlPercent": 16.7,
+    "topGainer": { "symbol": "NIFTYBEES", "name": "Nippon Nifty 50 ETF", "pnlMinor": 3400000, "pnlPercent": 24.3 },
+    "topLoser": { "symbol": "HDFCBANK", "name": "HDFC Bank Ltd", "pnlMinor": -210000, "pnlPercent": -3.2 },
+    "allocation": [
+      { "assetType": "equity", "label": "Equity", "valueMinor": 34000000, "sharePercent": 60.7, "color": "#38BDF8" },
+      { "assetType": "mutual_fund", "label": "Mutual Funds", "valueMinor": 14000000, "sharePercent": 25.0, "color": "#22C55E" },
+      { "assetType": "gold", "label": "Gold", "valueMinor": 8000000, "sharePercent": 14.3, "color": "#F59E0B" }
+    ]
+  },
+  "lending": {
+    "willReceiveMinor": 1500000,
+    "youOweMinor": 0,
+    "activeCount": 1,
+    "overdueCount": 0,
+    "overdueItems": []
+  },
+  "groupExpenses": {
+    "youOweMinor": 125000,
+    "owedToYouMinor": 480000,
+    "netBalanceMinor": 355000,
+    "unsettledCount": 2,
+    "groupCount": 1
+  },
+  "upcoming": {
+    "windowDays": 30,
+    "totalDueMinor": 2950000,
+    "items": [
+      {
+        "id": "cc:acc_cc",
+        "title": "Axis Ace Card Statement Due",
+        "kind": "credit_card_due",
+        "amountMinor": 2700000,
+        "dueDate": "2026-12-20T00:00:00.000Z",
+        "daysUntilDue": 9,
+        "accountName": "Axis Ace Card",
+        "subtitle": "Credit card due"
+      },
+      {
+        "id": "exp:sub_fiber",
+        "title": "Airtel Xstream Fiber",
+        "kind": "recurring_bill",
+        "amountMinor": 250000,
+        "dueDate": "2026-12-25T00:00:00.000Z",
+        "daysUntilDue": 14,
+        "accountName": "HDFC Salary",
+        "subtitle": "Monthly recurring"
+      }
+    ]
+  },
+  "recentTransactions": [
+    {
+      "id": "tx_1",
+      "kind": "expense",
+      "title": "Swiggy Instamart",
+      "subtitle": "UPI",
+      "categoryName": "Groceries",
+      "accountName": "HDFC Salary",
+      "amountMinor": 185000,
+      "currency": "INR",
+      "date": "2026-12-11T08:15:00.000Z"
+    },
+    {
+      "id": "tx_2",
+      "kind": "income",
+      "title": "Monthly Salary",
+      "subtitle": "Received",
+      "categoryName": "Salary",
+      "accountName": "HDFC Salary",
+      "amountMinor": 14500000,
+      "currency": "INR",
+      "date": "2026-12-01T06:00:00.000Z"
+    }
+  ],
+  "aiInsights": {
+    "insights": [
+      {
+        "id": "savings_pace",
+        "tone": "positive",
+        "title": "Savings rate at 60.9%",
+        "detail": "You retained ₹1,00,500.00 after ₹64,500.00 in expenses."
+      },
+      {
+        "id": "top_category",
+        "tone": "warning",
+        "title": "Rent leads spending (43%)",
+        "detail": "₹28,000.00 across 1 transaction(s); overall expenses down 6.8% vs prior period."
+      },
+      {
+        "id": "upcoming_commitments",
+        "tone": "neutral",
+        "title": "2 bill(s) due in the next 30 days",
+        "detail": "Reserve ₹29,500.00 for upcoming recurring charges and credit card dues."
+      }
+    ],
+    "recommendedAction": {
+      "title": "Verify liquidity for upcoming dues",
+      "description": "Ensure at least ₹29,500.00 is available across your primary payment accounts.",
+      "href": "/accounts",
+      "ctaLabel": "Review Accounts"
+    },
+    "disclaimer": "Educational information, not financial advice."
+  },
+  "healthScore": {
+    "score": 91,
+    "band": "Excellent",
+    "factors": [
+      { "id": "savings_rate", "label": "Savings Rate", "score": 30, "maxScore": 30, "status": "strong", "detail": "60.9% saved this period" },
+      { "id": "budget_discipline", "label": "Budget Discipline", "score": 20, "maxScore": 25, "status": "strong", "detail": "1 budget(s) above warning threshold" },
+      { "id": "credit_utilization", "label": "Credit Utilization", "score": 17, "maxScore": 20, "status": "strong", "detail": "13.5% of total credit limit used" },
+      { "id": "emergency_runway", "label": "Liquid Runway", "score": 15, "maxScore": 15, "status": "strong", "detail": "~7.0 months of liquid expense coverage" },
+      { "id": "overdue_control", "label": "Payment Timeliness", "score": 10, "maxScore": 10, "status": "strong", "detail": "Zero overdue loans or receivables" }
+    ]
+  }
+}
