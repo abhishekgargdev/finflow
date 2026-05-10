@@ -1,0 +1,136 @@
+{
+  "group": {
+    "id": "grp_goa_2026",
+    "name": "Goa Trip 2026",
+    "icon": "plane",
+    "color": "#38BDF8",
+    "currency": "INR",
+    "createdBy": "usr_aarav",
+    "members": [
+      {
+        "memberId": "mem_aarav",
+        "userId": "usr_aarav",
+        "email": "aarav@example.com",
+        "name": "Aarav Sharma",
+        "status": "active",
+        "joinedAt": "2026-12-01T08:00:00.000Z"
+      },
+      {
+        "memberId": "mem_priya",
+        "userId": "usr_priya",
+        "email": "priya@example.com",
+        "name": "Priya Nair",
+        "status": "active",
+        "joinedAt": "2026-12-01T09:15:00.000Z"
+      },
+      {
+        "memberId": "mem_rohan",
+        "userId": null,
+        "email": "rohan@example.com",
+        "name": "Rohan Verma",
+        "status": "invited",
+        "joinedAt": null
+      },
+      {
+        "memberId": "mem_kabir",
+        "userId": null,
+        "email": null,
+        "name": "Kabir (Guest)",
+        "status": "guest",
+        "joinedAt": "2026-12-01T08:00:00.000Z"
+      }
+    ],
+    "expenseCount": 2,
+    "totalSpentMinor": 1800000,
+    "myMemberId": "mem_aarav",
+    "myNetBalanceMinor": 650000,
+    "unsettledCount": 2,
+    "updatedAt": "2026-12-10T18:30:00.000Z"
+  },
+  "expenses": [
+    {
+      "id": "gexp_villa",
+      "groupId": "grp_goa_2026",
+      "title": "Beachfront Villa Booking",
+      "amount": 1200000,
+      "currency": "INR",
+      "paidBy": [{ "memberId": "mem_aarav", "amount": 1200000 }],
+      "splitType": "equal",
+      "splits": [
+        { "memberId": "mem_aarav", "amount": 300000 },
+        { "memberId": "mem_priya", "amount": 300000 },
+        { "memberId": "mem_rohan", "amount": 300000 },
+        { "memberId": "mem_kabir", "amount": 300000 }
+      ],
+      "category": "Travel",
+      "date": "2026-12-05T12:00:00.000Z",
+      "notes": "2 nights at Anjuna",
+      "receipt": null,
+      "myShareMinor": 300000,
+      "mirroredExpenseId": null
+    },
+    {
+      "id": "gexp_dinner",
+      "groupId": "grp_goa_2026",
+      "title": "Seafood Dinner",
+      "amount": 600000,
+      "currency": "INR",
+      "paidBy": [{ "memberId": "mem_priya", "amount": 600000 }],
+      "splitType": "shares",
+      "splits": [
+        { "memberId": "mem_aarav", "amount": 150000, "shares": 1 },
+        { "memberId": "mem_priya", "amount": 150000, "shares": 1 },
+        { "memberId": "mem_rohan", "amount": 150000, "shares": 1 },
+        { "memberId": "mem_kabir", "amount": 150000, "shares": 1 }
+      ],
+      "category": "Food",
+      "date": "2026-12-06T20:00:00.000Z",
+      "notes": "Thalassa table bill",
+      "receipt": null,
+      "myShareMinor": 150000,
+      "mirroredExpenseId": "exp_personal_101"
+    }
+  ],
+  "settlements": [
+    {
+      "id": "gset_1",
+      "groupId": "grp_goa_2026",
+      "from": "mem_rohan",
+      "fromName": "Rohan Verma",
+      "to": "mem_aarav",
+      "toName": "Aarav Sharma",
+      "amount": 100000,
+      "currency": "INR",
+      "date": "2026-12-08T10:00:00.000Z",
+      "method": "upi",
+      "notes": "Partial UPI transfer",
+      "isPartial": true
+    }
+  ],
+  "simplifiedDebts": [
+    {
+      "fromMemberId": "mem_kabir",
+      "fromName": "Kabir (Guest)",
+      "fromEmail": null,
+      "toMemberId": "mem_aarav",
+      "toName": "Aarav Sharma",
+      "amountMinor": 450000
+    },
+    {
+      "fromMemberId": "mem_rohan",
+      "fromName": "Rohan Verma",
+      "fromEmail": "rohan@example.com",
+      "toMemberId": "mem_aarav",
+      "toName": "Aarav Sharma",
+      "amountMinor": 200000
+    },
+    {
+      "fromMemberId": "mem_rohan",
+      "fromName": "Rohan Verma",
+      "fromEmail": "rohan@example.com",
+      "toMemberId": "mem_priya",
+      "toName": "Priya Nair",
+      "amountMinor": 150000
+    }
+  ]
+}
