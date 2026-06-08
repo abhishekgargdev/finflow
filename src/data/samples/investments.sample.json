@@ -1,0 +1,106 @@
+{
+  "holdings": [
+    {
+      "assetType": "stock",
+      "symbol": "TCS",
+      "name": "Tata Consultancy Services Ltd",
+      "exchange": "NSE",
+      "quantity": 15,
+      "avgBuyPrice": 365000,
+      "currency": "INR",
+      "lossAlertThresholdPercent": 10,
+      "autoPostIncome": true,
+      "notes": "Core large-cap IT position"
+    },
+    {
+      "assetType": "mutual_fund",
+      "symbol": "122639",
+      "name": "Parag Parikh Flexi Cap Fund Direct Growth",
+      "exchange": "AMFI",
+      "quantity": 1245.65,
+      "avgBuyPrice": 7425,
+      "currency": "INR",
+      "sip": {
+        "amountMinor": 1500000,
+        "frequency": "monthly",
+        "dayOfMonth": 5,
+        "nextRunAt": "2026-12-05T00:00:00.000Z",
+        "active": true
+      },
+      "notes": "Long-term equity SIP"
+    },
+    {
+      "assetType": "crypto",
+      "symbol": "BTC",
+      "name": "Bitcoin",
+      "exchange": "COINGECKO",
+      "quantity": 0.025,
+      "avgBuyPrice": 620000000,
+      "currency": "INR",
+      "lossAlertThresholdPercent": 15
+    },
+    {
+      "assetType": "gold",
+      "symbol": "GOLD24K",
+      "name": "24K Digital Gold",
+      "exchange": "MCX",
+      "quantity": 12.5,
+      "avgBuyPrice": 725000,
+      "currency": "INR"
+    },
+    {
+      "assetType": "fd",
+      "symbol": "HDFCFD2027",
+      "name": "HDFC Bank 2-Year Fixed Deposit",
+      "exchange": "MANUAL",
+      "quantity": 1,
+      "avgBuyPrice": 25000000,
+      "currency": "INR",
+      "fixedReturn": {
+        "annualRatePercent": 7.25,
+        "startDate": "2025-06-01T00:00:00.000Z",
+        "maturityDate": "2027-06-01T00:00:00.000Z",
+        "compoundingFrequency": "quarterly"
+      }
+    }
+  ],
+  "transactions": [
+    {
+      "type": "buy",
+      "quantity": 10,
+      "price": 360000,
+      "fees": 2500,
+      "date": "2025-02-10T00:00:00.000Z"
+    },
+    {
+      "type": "buy",
+      "quantity": 5,
+      "price": 375000,
+      "fees": 1500,
+      "date": "2025-08-18T00:00:00.000Z"
+    },
+    {
+      "type": "dividend",
+      "quantity": 0,
+      "price": 36000,
+      "fees": 0,
+      "date": "2026-01-25T00:00:00.000Z"
+    }
+  ],
+  "watchlist": [
+    {
+      "symbol": "INFY",
+      "name": "Infosys Ltd",
+      "assetType": "stock",
+      "exchange": "NSE",
+      "currency": "INR"
+    },
+    {
+      "symbol": "ETH",
+      "name": "Ethereum",
+      "assetType": "crypto",
+      "exchange": "COINGECKO",
+      "currency": "INR"
+    }
+  ]
+}
