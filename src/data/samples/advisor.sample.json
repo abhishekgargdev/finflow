@@ -1,0 +1,79 @@
+{
+  "conversation": {
+    "title": "Optimize monthly savings rate & emergency buffer",
+    "pageContext": "/advisor",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Where am I leaking the most cash and how do I reach a 6-month emergency fund?"
+      },
+      {
+        "role": "assistant",
+        "structured": {
+          "what": "1. Cap Dining & Delivery at ₹9,000/month.\n2. Cancel 2 low-usage recurring subscriptions to reclaim ₹1,800/month.\n3. Automate a ₹20,000/month transfer into your Emergency Fund goal.",
+          "why": "Your Dining category hit 96% of budget while liquid cash covers 3.8 months of your ₹52,000 average monthly expenses.",
+          "where": [
+            {
+              "label": "Set a budget for Food",
+              "href": "/budgets?category=Food",
+              "module": "Budgets"
+            },
+            {
+              "label": "Audit Subscriptions",
+              "href": "/expenses?tab=subscriptions",
+              "module": "Expenses"
+            },
+            {
+              "label": "Open Goals Planner",
+              "href": "/advisor?tab=goals",
+              "module": "AI Advisor"
+            }
+          ]
+        },
+        "provider": "gemini",
+        "disclaimer": "Educational information, not financial advice."
+      }
+    ]
+  },
+  "insights": [
+    {
+      "category": "emergency_fund_gap",
+      "severity": "warning",
+      "title": "Emergency fund covers 3.8 of 6 target months",
+      "summary": "You need ₹1,14,400 more in liquid accounts to reach a 6-month buffer.",
+      "what": "Automate a dedicated monthly transfer into a liquid savings goal until you hit 6 months.",
+      "why": "Liquid cash (₹1,97,600) divided by monthly expenses (₹52,000) equals 3.8 months.",
+      "actionLabel": "Create Emergency Goal",
+      "actionHref": "/advisor?tab=goals"
+    },
+    {
+      "category": "subscription_creep",
+      "severity": "info",
+      "title": "6 recurring subscriptions costing ₹6,800/mo",
+      "summary": "Recurring bills represent 13.1% of your monthly spending.",
+      "what": "Audit recurring subscriptions and cancel 1–2 low-usage renewals before next billing.",
+      "why": "Recurring outflows total ₹6,800 per month (₹81,600/year).",
+      "actionLabel": "Audit Subscriptions",
+      "actionHref": "/expenses?tab=subscriptions"
+    }
+  ],
+  "goal": {
+    "name": "6-Month Emergency Fund",
+    "targetMinor": 31200000,
+    "currentMinor": 19760000,
+    "currency": "INR",
+    "monthlyContributionMinor": 2000000,
+    "deadline": "2027-06-30T00:00:00.000Z",
+    "status": "active"
+  },
+  "simulation": {
+    "scenario": "sip_wealth",
+    "currency": "INR",
+    "initialAmountMinor": 10000000,
+    "monthlyAmountMinor": 1500000,
+    "annualRatePercent": 11,
+    "years": 10,
+    "annualStepUpPercent": 5,
+    "includeAiExplanation": true
+  }
+}
