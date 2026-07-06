@@ -1,0 +1,114 @@
+import { z } from 'zod';
+import { IMPORT_LIMITS } from '@/constants/import-export';
+import { apiSuccess } from '@/lib/api-response';
+import { ValidationError } from '@/lib/errors';
+import { withApi } from '@/lib/with-api';
+import { importEntityTypeSchema, importExportService } from '@/modules/import-export/server';
+import { mediaService } from '@/modules/media/service';
+
+export const runtime = 'nodejs';
+
+const jsonParseBodySchema = z.object({
+  mediaId: z.string().trim().min(1).max(120),
+  targetType: importEntityTypeSchema.default('expenses'),
+  sheetName: z.string().trim().min(1).max(120).optional(),
+});
+
+async function loadBufferFromDataOrUrl(deliveryUrl: string): Promise<Buffer> {
+  if (deliveryUrl.startsWith('data:')) {
+    const commaIdx = deliveryUrl.indexOf(',');
+    if (commaIdx < 0) {
+      throw new ValidationError('Invalid uploaded import file payload');
+    }
+    const base64 = deliveryUrl.slice(commaIdx + 1);
+    return Buffer.from(base64, 'base64');
+  }
+
+  const res = await fetch(deliveryUrl);
+  if (!res.ok) {
+    throw new ValidationError('Could not retrieve uploaded import file for parsing');
+  }
+  return Buffer.from(await res.arrayBuffer());
+}
+
+export const POST = withApi(
+  async (req, ctx) => {
+    const contentType = req.headers.get('content-type') ?? '';
+    const scope = {
+      userId: ctx.user!.id,
+      workspaceId: ctx.workspaceId ?? ctx.user!.id,
+      userRole: ctx.user!.role,
+    };
+
+    if (contentType.includes('application/json')) {
+      let rawJson: unknown;
+      try {
+        rawJson = await req.json();
+      } catch {
+        throw new ValidationError('Request body must be valid JSON');
+      }
+      const parsedBody = jsonParseBodySchema.parse(rawJson);
+      const asset = await mediaService.getAsset(scope, parsedBody.mediaId);
+      if (asset.kind !== 'import_file') {
+        throw new ValidationError('Media asset must use the import_file kind');
+      }
+
+      try {
+        const buffer = await loadBufferFromDataOrUrl(asset.deliveryUrl);
+        const result = await importExportService.parseFile(
+          buffer,
+          asset.originalName,
+          parsedBody.targetType,
+          parsedBody.sheetName,
+        );
+        return apiSuccess(result, {
+          requestId: ctx.requestId,
+          durationMs: Date.now() - ctx.startedAt,
+        });
+      } finally {
+        await mediaService.delete(scope, asset.id).catch(() => undefined);
+      }
+    }
+
+    let formData: FormData;
+    try {
+      formData = await req.formData();
+    } catch {
+      throw new ValidationError('Request must be multipart/form-data with a file field');
+    }
+
+    const fileEntry = formData.get('file');
+    if (!(fileEntry instanceof File)) {
+      throw new ValidationError('Please upload a .xlsx or .csv file');
+    }
+
+    if (fileEntry.size === 0) {
+      throw new ValidationError('Uploaded file is empty');
+    }
+    if (fileEntry.size > IMPORT_LIMITS.MAX_FILE_BYTES) {
+      throw new ValidationError('Uploaded file exceeds the 5 MB size limit');
+    }
+
+    const targetTypeRaw = String(formData.get('targetType') ?? 'expenses');
+    const targetType = importEntityTypeSchema.parse(targetTypeRaw);
+    const sheetNameRaw = formData.get('sheetName');
+    const sheetName =
+      typeof sheetNameRaw === 'string' && sheetNameRaw.trim() ? sheetNameRaw.trim() : undefined;
+
+    const buffer = Buffer.from(await fileEntry.arrayBuffer());
+    const result = await importExportService.parseFile(
+      buffer,
+      fileEntry.name,
+      targetType,
+      sheetName,
+    );
+
+    return apiSuccess(result, {
+      requestId: ctx.requestId,
+      durationMs: Date.now() - ctx.startedAt,
+    });
+  },
+  {
+    requireAuth: true,
+  },
+);

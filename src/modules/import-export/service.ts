@@ -1,0 +1,2261 @@
+import mongoose, { type ClientSession, type Model } from 'mongoose';
+import type { z } from 'zod';
+import { ACCOUNT_TYPES, type AccountType } from '@/constants/accounts';
+import { GOAL_STATUSES, type GoalStatus } from '@/constants/advisor';
+import { CACHE_KEYS } from '@/constants/cache';
+import { ROUTES } from '@/constants/routes';
+import { auditService } from '@/modules/activity/service';
+import { NotificationService } from '@/modules/notifications/service';
+import {
+  CATEGORY_COLOR_KEYS,
+  CATEGORY_ICON_KEYS,
+  type CategoryIconKey,
+  type CategoryTone,
+} from '@/constants/categories';
+import {
+  DEFAULT_CURRENCY,
+  SUPPORTED_CURRENCY_CODES,
+  type CurrencyCode,
+} from '@/constants/currencies';
+import { PAYMENT_METHODS, type PaymentMethod } from '@/constants/expenses';
+import { INCOME_STATUSES, type IncomeStatus } from '@/constants/income';
+import {
+  IMPORT_LIMITS,
+  type ImportEntityType,
+  type TemplateType,
+} from '@/constants/import-export';
+import {
+  ASSET_TYPES,
+  INVESTMENT_TRANSACTION_TYPES,
+  type AssetType,
+  type InvestmentTransactionType,
+} from '@/constants/investments';
+import {
+  LOAN_INTEREST_TYPES,
+  LOAN_PAYMENT_TYPES,
+  LOAN_STATUSES,
+  type LoanInterestType,
+  type LoanPaymentType,
+  type LoanStatus,
+} from '@/constants/loans';
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
+import { logger } from '@/lib/logger';
+import { fromMinor } from '@/lib/money';
+import { connectToDatabase, sanitizeMongoInput, withTransaction } from '@/lib/mongoose';
+import { cacheDelete } from '@/lib/redis';
+import { AccountModel } from '@/modules/accounts/model';
+import { GoalModel } from '@/modules/advisor/model';
+import { CategoryModel } from '@/modules/categories/model';
+import { normalizeMerchantKey } from '@/modules/expenses/calculations';
+import { BudgetModel, ExpenseModel } from '@/modules/expenses/model';
+import { GroupExpenseModel, GroupModel, GroupSettlementModel } from '@/modules/groups/model';
+import { IncomeModel } from '@/modules/income/model';
+import { HoldingModel, InvestmentTransactionModel } from '@/modules/investments/model';
+import { LoanModel, LoanPaymentModel } from '@/modules/loans/model';
+import { createCsvReadableStream } from './csv';
+import {
+  generateErrorReportBuffer,
+  generateExportWorkbookBuffer,
+  generateTemplateWorkbookBuffer,
+  parseUploadedSpreadsheet,
+  type ExportSheetData,
+} from './excel';
+import { buildDuplicateKey, normalizeLookupKey, validateImportRows } from './mapper';
+import type {
+  ImportJobDocument,
+  ImportRecordCollection,
+  ImportedRecordRef,
+} from './model';
+import { importJobRepository } from './repository';
+import type {
+  CommitImportInput,
+  CommitImportResponseDTO,
+  ErrorReportRequestInput,
+  ExportQueryInput,
+  ImportJobDTO,
+  JsonBackupEnvelope,
+  ListImportJobsQuery,
+  ParseImportResponseDTO,
+  RestoreBackupRequestInput,
+  RestoreBackupResponseDTO,
+  UnknownResolution,
+  ValidateImportInput,
+  ValidateImportResponseDTO,
+  normalizedAccountRowSchema,
+  normalizedCategoryRowSchema,
+  normalizedExpenseRowSchema,
+  normalizedIncomeRowSchema,
+  normalizedInvestmentRowSchema,
+  normalizedLoanRowSchema,
+} from './schema';
+
+type NormalizedIncomeRow = z.infer<typeof normalizedIncomeRowSchema>;
+type NormalizedExpenseRow = z.infer<typeof normalizedExpenseRowSchema>;
+type NormalizedAccountRow = z.infer<typeof normalizedAccountRowSchema>;
+type NormalizedCategoryRow = z.infer<typeof normalizedCategoryRowSchema>;
+type NormalizedLoanRow = z.infer<typeof normalizedLoanRowSchema>;
+type NormalizedInvestmentRow = z.infer<typeof normalizedInvestmentRowSchema>;
+
+function pickEnum<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+function isTransactionUnsupportedError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes('Transaction numbers are only allowed on a replica set') ||
+    message.includes('Transaction is not supported')
+  );
+}
+
+async function runAtomic<T>(work: (session?: ClientSession) => Promise<T>): Promise<T> {
+  try {
+    return await withTransaction((session) => work(session));
+  } catch (error) {
+    if (isTransactionUnsupportedError(error)) {
+      logger.warn('MongoDB standalone instance detected; executing import operation sequentially');
+      return work(undefined);
+    }
+    throw error;
+  }
+}
+
+function getMonthKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+async function invalidateAllUserFinancialCaches(
+  userId: string,
+  dates: readonly Date[] = [],
+): Promise<void> {
+  const monthKeys = new Set<string>([getMonthKey(new Date())]);
+  for (const d of dates) {
+    if (!Number.isNaN(d.getTime())) {
+      monthKeys.add(getMonthKey(d));
+    }
+  }
+
+  const keys: string[] = [
+    CACHE_KEYS.DASHBOARD_SUMMARY(userId),
+    CACHE_KEYS.ACCOUNT_BALANCES(userId),
+    CACHE_KEYS.TAGS_LIST(userId),
+    CACHE_KEYS.GROUPS_LIST(userId),
+    CACHE_KEYS.LOANS_SUMMARY(userId),
+    CACHE_KEYS.LOANS_PEOPLE(userId),
+    CACHE_KEYS.INVESTMENTS_PORTFOLIO(userId),
+    CACHE_KEYS.AI_INSIGHTS_LIST(userId),
+  ];
+
+  for (const mk of monthKeys) {
+    keys.push(
+      CACHE_KEYS.INCOME_SUMMARY(userId, mk),
+      CACHE_KEYS.EXPENSE_SUMMARY(userId, mk),
+      CACHE_KEYS.BUDGETS_OVERVIEW(userId, mk),
+      CACHE_KEYS.CATEGORY_TREE(userId, mk),
+    );
+  }
+
+  await cacheDelete(...keys);
+}
+
+function toImportJobDTO(doc: ImportJobDocument): ImportJobDTO {
+  return {
+    id: String(doc._id),
+    fileName: doc.fileName,
+    fileType: doc.fileType,
+    targetType: doc.targetType,
+    status: doc.status,
+    counts: {
+      total: doc.counts.total,
+      imported: doc.counts.imported,
+      overwritten: doc.counts.overwritten ?? 0,
+      skipped: doc.counts.skipped,
+      failed: doc.counts.failed,
+    },
+    recordCount: doc.importedRecords?.length ?? 0,
+    createdAccountsCount: doc.createdAccountIds?.length ?? 0,
+    createdCategoriesCount: doc.createdCategoryIds?.length ?? 0,
+    canUndo:
+      doc.status !== 'undone' &&
+      ((doc.importedRecords?.length ?? 0) > 0 ||
+        (doc.createdAccountIds?.length ?? 0) > 0 ||
+        (doc.createdCategoryIds?.length ?? 0) > 0),
+    undoneAt: doc.undoneAt ? new Date(doc.undoneAt).toISOString() : null,
+    createdAt: new Date(doc.createdAt).toISOString(),
+  };
+}
+
+function isoDateOnly(date: Date | string | null | undefined): string {
+  if (!date) return '';
+  const d = date instanceof Date ? date : new Date(date);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+}
+
+function sanitizeFileSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 48) || 'export';
+}
+
+function chunkArray<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+export interface ExportResultPayload {
+  filename: string;
+  contentType: string;
+  body: Buffer | ReadableStream<Uint8Array>;
+}
+
+class ImportExportService {
+  /**
+   * Builds a user-tailored .xlsx template workbook with dropdown validations
+   * populated directly from the user's accounts and categories.
+   */
+  async generateTemplate(
+    userId: string,
+    type: TemplateType,
+    defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    await connectToDatabase();
+
+    const [accounts, categories] = await Promise.all([
+      AccountModel.find({ userId, deletedAt: null, isArchived: false })
+        .select('name')
+        .sort({ sortOrder: 1, name: 1 })
+        .lean()
+        .exec(),
+      CategoryModel.find({ userId, deletedAt: null, isArchived: false })
+        .select('name type')
+        .sort({ sortOrder: 1, name: 1 })
+        .lean()
+        .exec(),
+    ]);
+
+    const buffer = await generateTemplateWorkbookBuffer(type, {
+      accounts: accounts.map((a) => a.name),
+      incomeCategories: categories.filter((c) => c.type === 'income').map((c) => c.name),
+      expenseCategories: categories.filter((c) => c.type === 'expense').map((c) => c.name),
+      defaultCurrency,
+    });
+
+    const stamp = new Date().toISOString().slice(0, 10);
+    return {
+      buffer,
+      filename: `finflow-template-${sanitizeFileSegment(type)}-${stamp}.xlsx`,
+    };
+  }
+
+  /**
+   * Parses an uploaded .xlsx or .csv file buffer on the server and returns
+   * auto-detected column mappings and raw rows.
+   */
+  async parseFile(
+    buffer: Buffer,
+    fileName: string,
+    targetType: ImportEntityType,
+    sheetName?: string,
+  ): Promise<ParseImportResponseDTO> {
+    return parseUploadedSpreadsheet(buffer, fileName, targetType, sheetName);
+  }
+
+  /**
+   * Validates mapped rows with Zod, checks existing workspace accounts & categories,
+   * and flags duplicates against persisted records.
+   */
+  async validateImport(
+    userId: string,
+    input: ValidateImportInput,
+    defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
+  ): Promise<ValidateImportResponseDTO> {
+    await connectToDatabase();
+    const {
+      accounts,
+      categories,
+      knownAccountsByKey,
+      knownCategoriesByKey,
+      existingDuplicateIds,
+    } = await this.loadWorkspaceLookupsAndDuplicates(userId, input.targetType);
+
+    const result = validateImportRows(
+      input.targetType,
+      input.rows,
+      input.mapping,
+      input.skippedRowNumbers,
+      {
+        defaultCurrency,
+        knownAccountsByKey,
+        knownCategoriesByKey,
+        existingDuplicateIds,
+      },
+    );
+
+    return {
+      targetType: input.targetType,
+      summary: result.summary,
+      rows: result.rows,
+      unknownAccounts: result.unknownAccounts,
+      unknownCategories: result.unknownCategories,
+      existingAccounts: accounts.map((a) => ({
+        id: String(a._id),
+        name: a.name,
+        type: a.type,
+        currency: a.currency,
+      })),
+      existingCategories: categories.map((c) => ({
+        id: String(c._id),
+        name: c.name,
+        type: c.type,
+      })),
+    };
+  }
+
+  /**
+   * Commits validated import rows in batches inside an atomic MongoDB transaction,
+   * creating/mapping unknown accounts & categories, updating account balances,
+   * recording an undoable ImportJob, and invalidating Redis caches.
+   */
+  async commitImport(
+    userId: string,
+    rawInput: CommitImportInput,
+    defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
+  ): Promise<CommitImportResponseDTO> {
+    await connectToDatabase();
+    const input = sanitizeMongoInput(rawInput);
+
+    const {
+      knownAccountsByKey,
+      knownCategoriesByKey,
+      existingDuplicateIds,
+    } = await this.loadWorkspaceLookupsAndDuplicates(userId, input.targetType);
+
+    const validation = validateImportRows(
+      input.targetType,
+      input.rows,
+      input.mapping,
+      input.skippedRowNumbers,
+      {
+        defaultCurrency,
+        knownAccountsByKey,
+        knownCategoriesByKey,
+        existingDuplicateIds,
+      },
+    );
+
+    const accountResMap = new Map<string, UnknownResolution>();
+    for (const res of input.accountResolutions) {
+      accountResMap.set(normalizeLookupKey(res.name), res);
+    }
+
+    const categoryResMap = new Map<string, UnknownResolution>();
+    for (const res of input.categoryResolutions) {
+      categoryResMap.set(normalizeLookupKey(res.name), res);
+    }
+
+    const failedRows: CommitImportResponseDTO['failedRows'] = [];
+    const importedRecords: ImportedRecordRef[] = [];
+    const createdAccountIds: string[] = [];
+    const createdCategoryIds: string[] = [];
+    const affectedDates: Date[] = [];
+
+    let importedCount = 0;
+    let overwrittenCount = 0;
+    let skippedCount = validation.summary.skippedCount;
+    let failedCount = 0;
+
+    // Collect pre-validation error rows first
+    const actionableRows = validation.rows.filter((row) => {
+      if (row.status === 'skipped') return false;
+      if (row.status === 'error' || !row.normalized) {
+        failedCount += 1;
+        failedRows.push({
+          rowNumber: row.rowNumber,
+          cells: row.cells,
+          errors: row.issues
+            .filter((i) => i.severity === 'error')
+            .map((i) => ({ column: i.column, message: i.message })),
+        });
+        return false;
+      }
+      return true;
+    });
+
+    const batches = chunkArray(actionableRows, IMPORT_LIMITS.COMMIT_BATCH_SIZE);
+
+    const jobDoc = await runAtomic(async (session) => {
+      // Mutable lookup maps inside transaction so newly created accounts/categories are reused
+      const accountIdByKey = new Map<string, string>();
+      for (const [k, acc] of knownAccountsByKey.entries()) {
+        accountIdByKey.set(k, acc.id);
+      }
+
+      const categoryIdByKey = new Map<string, string>();
+      for (const [k, cat] of knownCategoriesByKey.entries()) {
+        categoryIdByKey.set(k, cat.id);
+      }
+
+      // Pre-create any unknown accounts marked with action === 'create'
+      for (const res of input.accountResolutions) {
+        const key = normalizeLookupKey(res.name);
+        if (res.action === 'map' && res.targetId) {
+          const exists = await AccountModel.findOne({
+            _id: res.targetId,
+            userId,
+            deletedAt: null,
+          })
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (exists) {
+            accountIdByKey.set(key, String(exists._id));
+          }
+        } else if (res.action === 'create' && !accountIdByKey.has(key)) {
+          const [created] = await AccountModel.create(
+            [
+              {
+                userId,
+                name: res.name.trim().slice(0, 60),
+                type: 'bank',
+                currency: defaultCurrency,
+                openingBalance: 0,
+                currentBalance: 0,
+                color: 'sky',
+                icon: 'landmark',
+                isDefault: false,
+                isArchived: false,
+              },
+            ],
+            { session },
+          );
+          const createdId = String(created._id);
+          accountIdByKey.set(key, createdId);
+          createdAccountIds.push(createdId);
+        }
+      }
+
+      // Pre-create any unknown categories marked with action === 'create'
+      const catTypeForImport: 'income' | 'expense' =
+        input.targetType === 'income' ? 'income' : 'expense';
+      for (const res of input.categoryResolutions) {
+        const normName = normalizeLookupKey(res.name);
+        const compKey = `${catTypeForImport}:${normName}`;
+        if (res.action === 'map' && res.targetId) {
+          const exists = await CategoryModel.findOne({
+            _id: res.targetId,
+            userId,
+            deletedAt: null,
+          })
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (exists) {
+            categoryIdByKey.set(compKey, String(exists._id));
+          }
+        } else if (res.action === 'create' && !categoryIdByKey.has(compKey)) {
+          const [created] = await CategoryModel.create(
+            [
+              {
+                userId,
+                name: res.name.trim().slice(0, 48),
+                normalizedName: normName,
+                type: catTypeForImport,
+                icon: 'folder',
+                color: catTypeForImport === 'income' ? 'emerald' : 'sky',
+                isDefault: false,
+                isArchived: false,
+              },
+            ],
+            { session },
+          );
+          const createdId = String(created._id);
+          categoryIdByKey.set(compKey, createdId);
+          createdCategoryIds.push(createdId);
+        }
+      }
+
+      const balanceDeltas = new Map<string, number>();
+
+      for (const batch of batches) {
+        for (const row of batch) {
+          const norm = row.normalized!;
+
+          // Duplicate strategy handling
+          if (row.isDuplicate) {
+            if (input.duplicateStrategy === 'skip') {
+              skippedCount += 1;
+              continue;
+            }
+          }
+
+          if (input.targetType === 'income') {
+            const accKey = normalizeLookupKey(String(norm.accountName));
+            const catKey = `income:${normalizeLookupKey(String(norm.categoryName))}`;
+            const accRes = accountResMap.get(accKey);
+            const catRes = categoryResMap.get(normalizeLookupKey(String(norm.categoryName)));
+
+            if (accRes?.action === 'skip' || catRes?.action === 'skip') {
+              skippedCount += 1;
+              continue;
+            }
+
+            const accountId = accountIdByKey.get(accKey);
+            const categoryId = categoryIdByKey.get(catKey);
+            if (!accountId || !categoryId) {
+              failedCount += 1;
+              failedRows.push({
+                rowNumber: row.rowNumber,
+                cells: row.cells,
+                errors: [
+                  ...(!accountId
+                    ? [{ column: 'Account', message: `Unresolved account "${norm.accountName}"` }]
+                    : []),
+                  ...(!categoryId
+                    ? [{ column: 'Category', message: `Unresolved category "${norm.categoryName}"` }]
+                    : []),
+                ],
+              });
+              continue;
+            }
+
+            const inc = norm as unknown as NormalizedIncomeRow;
+            const dateObj = new Date(`${String(inc.date)}T00:00:00.000Z`);
+            affectedDates.push(dateObj);
+            const amountMinor = Math.trunc(Number(inc.amountMinor));
+            const status: IncomeStatus = pickEnum<IncomeStatus>(
+              inc.status,
+              INCOME_STATUSES,
+              'received',
+            );
+            const appliedDelta = status === 'received' ? amountMinor : 0;
+
+            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
+              const existing = await IncomeModel.findOne({
+                _id: row.duplicateMatchId,
+                userId,
+                deletedAt: null,
+              })
+                .session(session ?? null)
+                .lean()
+                .exec();
+
+              if (existing) {
+                const prevDelta = existing.status === 'received' ? existing.amount : 0;
+                if (prevDelta > 0) {
+                  balanceDeltas.set(
+                    existing.accountId,
+                    (balanceDeltas.get(existing.accountId) ?? 0) - prevDelta,
+                  );
+                }
+                await IncomeModel.updateOne(
+                  { _id: existing._id, userId },
+                  {
+                    $set: {
+                      accountId,
+                      categoryId,
+                      amount: amountMinor,
+                      currency: inc.currency,
+                      date: dateObj,
+                      title: inc.title,
+                      status,
+                      tags: inc.tags,
+                      notes: inc.notes,
+                    },
+                  },
+                  { session },
+                ).exec();
+                if (appliedDelta > 0) {
+                  balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
+                }
+                overwrittenCount += 1;
+                continue;
+              }
+            }
+
+            const [created] = await IncomeModel.create(
+              [
+                {
+                  userId,
+                  accountId,
+                  categoryId,
+                  amount: amountMinor,
+                  currency: inc.currency,
+                  date: dateObj,
+                  title: inc.title,
+                  status,
+                  tags: inc.tags,
+                  notes: inc.notes,
+                  attachments: [],
+                  isRecurring: false,
+                },
+              ],
+              { session },
+            );
+
+            if (appliedDelta !== 0) {
+              balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
+            }
+            importedRecords.push({
+              collection: 'incomes',
+              recordId: String(created._id),
+              accountId,
+              balanceDeltaMinor: appliedDelta,
+            });
+            importedCount += 1;
+          } else if (input.targetType === 'expenses') {
+            const accKey = normalizeLookupKey(String(norm.accountName));
+            const catKey = `expense:${normalizeLookupKey(String(norm.categoryName))}`;
+            const accRes = accountResMap.get(accKey);
+            const catRes = categoryResMap.get(normalizeLookupKey(String(norm.categoryName)));
+
+            if (accRes?.action === 'skip' || catRes?.action === 'skip') {
+              skippedCount += 1;
+              continue;
+            }
+
+            const accountId = accountIdByKey.get(accKey);
+            const categoryId = categoryIdByKey.get(catKey);
+            if (!accountId || !categoryId) {
+              failedCount += 1;
+              failedRows.push({
+                rowNumber: row.rowNumber,
+                cells: row.cells,
+                errors: [
+                  ...(!accountId
+                    ? [{ column: 'Account', message: `Unresolved account "${norm.accountName}"` }]
+                    : []),
+                  ...(!categoryId
+                    ? [{ column: 'Category', message: `Unresolved category "${norm.categoryName}"` }]
+                    : []),
+                ],
+              });
+              continue;
+            }
+
+            const dateObj = new Date(`${String(norm.date)}T00:00:00.000Z`);
+            affectedDates.push(dateObj);
+            const amountMinor = Math.trunc(Number(norm.amountMinor));
+            const appliedDelta = -amountMinor;
+            const merchant = String(norm.merchant);
+
+            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
+              const existing = await ExpenseModel.findOne({
+                _id: row.duplicateMatchId,
+                userId,
+                deletedAt: null,
+              })
+                .session(session ?? null)
+                .lean()
+                .exec();
+
+              if (existing) {
+                balanceDeltas.set(
+                  existing.accountId,
+                  (balanceDeltas.get(existing.accountId) ?? 0) + existing.amount,
+                );
+                await ExpenseModel.updateOne(
+                  { _id: existing._id, userId },
+                  {
+                    $set: {
+                      accountId,
+                      categoryId,
+                      amount: amountMinor,
+                      currency: norm.currency,
+                      date: dateObj,
+                      merchant,
+                      normalizedMerchant: normalizeMerchantKey(merchant),
+                      paymentMethod: norm.paymentMethod,
+                      tags: norm.tags,
+                      notes: norm.notes,
+                    },
+                  },
+                  { session },
+                ).exec();
+                balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
+                overwrittenCount += 1;
+                continue;
+              }
+            }
+
+            const exp = norm as unknown as NormalizedExpenseRow;
+            const [created] = await ExpenseModel.create(
+              [
+                {
+                  userId,
+                  accountId,
+                  categoryId,
+                  subCategoryId: null,
+                  amount: amountMinor,
+                  currency: exp.currency,
+                  date: dateObj,
+                  merchant,
+                  normalizedMerchant: normalizeMerchantKey(merchant),
+                  paymentMethod: exp.paymentMethod,
+                  tags: exp.tags,
+                  notes: exp.notes,
+                  attachments: [],
+                  isRecurring: false,
+                  isSplit: false,
+                  groupExpenseId: null,
+                },
+              ],
+              { session },
+            );
+
+            balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
+            importedRecords.push({
+              collection: 'expenses',
+              recordId: String(created._id),
+              accountId,
+              balanceDeltaMinor: appliedDelta,
+            });
+            importedCount += 1;
+          } else if (input.targetType === 'accounts') {
+            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
+              await AccountModel.updateOne(
+                { _id: row.duplicateMatchId, userId, deletedAt: null },
+                {
+                  $set: {
+                    name: norm.name,
+                    type: norm.type,
+                    currency: norm.currency,
+                    openingBalance: norm.openingBalanceMinor,
+                    currentBalance: norm.openingBalanceMinor,
+                    bankName: norm.bankName,
+                    last4: norm.last4,
+                    creditLimit: norm.creditLimitMinor,
+                  },
+                },
+                { session },
+              ).exec();
+              overwrittenCount += 1;
+              continue;
+            }
+
+            const acc = norm as unknown as NormalizedAccountRow;
+            const [created] = await AccountModel.create(
+              [
+                {
+                  userId,
+                  name: acc.name,
+                  type: acc.type,
+                  currency: acc.currency,
+                  openingBalance: acc.openingBalanceMinor,
+                  currentBalance: acc.openingBalanceMinor,
+                  bankName: acc.bankName,
+                  last4: acc.last4,
+                  creditLimit: acc.creditLimitMinor,
+                },
+              ],
+              { session },
+            );
+            importedRecords.push({
+              collection: 'accounts',
+              recordId: String(created._id),
+              accountId: null,
+              balanceDeltaMinor: 0,
+            });
+            importedCount += 1;
+          } else if (input.targetType === 'categories') {
+            const normName = normalizeLookupKey(String(norm.name));
+            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
+              await CategoryModel.updateOne(
+                { _id: row.duplicateMatchId, userId, deletedAt: null },
+                {
+                  $set: {
+                    name: norm.name,
+                    normalizedName: normName,
+                    budget: norm.budgetMinor,
+                    icon: norm.icon,
+                    color: norm.color,
+                  },
+                },
+                { session },
+              ).exec();
+              overwrittenCount += 1;
+              continue;
+            }
+
+            if (row.isDuplicate && input.duplicateStrategy === 'import_anyway') {
+              // Category has unique index on (userId, type, normalizedName); skip duplicate safely
+              skippedCount += 1;
+              continue;
+            }
+
+            const cat = norm as unknown as NormalizedCategoryRow;
+            const [created] = await CategoryModel.create(
+              [
+                {
+                  userId,
+                  name: cat.name,
+                  normalizedName: normName,
+                  type: cat.type,
+                  budget: cat.budgetMinor,
+                  icon: cat.icon,
+                  color: cat.color,
+                },
+              ],
+              { session },
+            );
+            importedRecords.push({
+              collection: 'categories',
+              recordId: String(created._id),
+              accountId: null,
+              balanceDeltaMinor: 0,
+            });
+            importedCount += 1;
+          } else if (input.targetType === 'loans') {
+            const counterpartyName = String(norm.counterpartyName);
+            const startDate = new Date(`${String(norm.startDate)}T00:00:00.000Z`);
+            const dueDate = norm.dueDate ? new Date(`${String(norm.dueDate)}T00:00:00.000Z`) : null;
+            affectedDates.push(startDate);
+
+            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
+              await LoanModel.updateOne(
+                { _id: row.duplicateMatchId, userId, deletedAt: null },
+                {
+                  $set: {
+                    direction: norm.direction,
+                    counterparty: {
+                      name: counterpartyName,
+                      normalizedName: normalizeLookupKey(counterpartyName),
+                      email: norm.counterpartyEmail,
+                      phone: norm.counterpartyPhone,
+                    },
+                    principal: norm.principalMinor,
+                    currency: norm.currency,
+                    interestType: norm.interestType,
+                    interestRate: norm.interestRate,
+                    startDate,
+                    dueDate,
+                    status: norm.status,
+                    notes: norm.notes,
+                  },
+                },
+                { session },
+              ).exec();
+              overwrittenCount += 1;
+              continue;
+            }
+
+            const loanRow = norm as unknown as NormalizedLoanRow;
+            const [created] = await LoanModel.create(
+              [
+                {
+                  userId,
+                  direction: loanRow.direction,
+                  counterparty: {
+                    name: counterpartyName,
+                    normalizedName: normalizeLookupKey(counterpartyName),
+                    email: loanRow.counterpartyEmail,
+                    phone: loanRow.counterpartyPhone,
+                  },
+                  principal: loanRow.principalMinor,
+                  currency: loanRow.currency,
+                  interestType: loanRow.interestType,
+                  interestRate: loanRow.interestRate,
+                  startDate,
+                  dueDate,
+                  status: loanRow.status,
+                  notes: loanRow.notes,
+                },
+              ],
+              { session },
+            );
+            importedRecords.push({
+              collection: 'loans',
+              recordId: String(created._id),
+              accountId: null,
+              balanceDeltaMinor: 0,
+            });
+            importedCount += 1;
+          } else if (input.targetType === 'investments') {
+            let linkedAccountId: string | null = null;
+            if (norm.accountName) {
+              const accKey = normalizeLookupKey(String(norm.accountName));
+              const accRes = accountResMap.get(accKey);
+              if (accRes?.action === 'skip') {
+                skippedCount += 1;
+                continue;
+              }
+              linkedAccountId = accountIdByKey.get(accKey) ?? null;
+            }
+
+            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
+              await HoldingModel.updateOne(
+                { _id: row.duplicateMatchId, userId, deletedAt: null },
+                {
+                  $set: {
+                    assetType: norm.assetType,
+                    symbol: norm.symbol,
+                    name: norm.name,
+                    exchange: norm.exchange,
+                    quantity: norm.quantity,
+                    avgBuyPrice: norm.avgBuyPriceMinor,
+                    currency: norm.currency,
+                    accountId: linkedAccountId,
+                    notes: norm.notes,
+                  },
+                },
+                { session },
+              ).exec();
+              overwrittenCount += 1;
+              continue;
+            }
+
+            const inv = norm as unknown as NormalizedInvestmentRow;
+            const [created] = await HoldingModel.create(
+              [
+                {
+                  userId,
+                  assetType: inv.assetType,
+                  symbol: inv.symbol,
+                  name: inv.name,
+                  exchange: inv.exchange,
+                  quantity: inv.quantity,
+                  avgBuyPrice: inv.avgBuyPriceMinor,
+                  currency: inv.currency,
+                  accountId: linkedAccountId,
+                  notes: inv.notes,
+                },
+              ],
+              { session },
+            );
+            importedRecords.push({
+              collection: 'investment_holdings',
+              recordId: String(created._id),
+              accountId: null,
+              balanceDeltaMinor: 0,
+            });
+            importedCount += 1;
+          }
+        }
+      }
+
+      // Apply aggregated account balance deltas atomically inside the same transaction
+      for (const [accountId, delta] of balanceDeltas.entries()) {
+        if (delta === 0) continue;
+        await AccountModel.updateOne(
+          { _id: accountId, userId, deletedAt: null },
+          { $inc: { currentBalance: delta } },
+          { session },
+        ).exec();
+      }
+
+      const jobStatus =
+        importedCount + overwrittenCount === 0 && failedCount > 0
+          ? 'failed'
+          : failedCount > 0
+            ? 'partial'
+            : 'completed';
+
+      return importJobRepository.create(
+        userId,
+        {
+          fileName: input.fileName,
+          fileType: input.fileType,
+          targetType: input.targetType,
+          status: jobStatus,
+          counts: {
+            total: input.rows.length,
+            imported: importedCount,
+            overwritten: overwrittenCount,
+            skipped: skippedCount,
+            failed: failedCount,
+          },
+          importedRecords,
+          createdAccountIds,
+          createdCategoryIds,
+          undoneAt: null,
+        },
+        session,
+      );
+    });
+
+    await invalidateAllUserFinancialCaches(userId, affectedDates);
+
+    await NotificationService.notify(userId, {
+      type: 'import_done',
+      severity: failedCount > 0 ? 'warning' : 'success',
+      title: `Import complete: ${input.fileName}`,
+      body: `Imported ${importedCount + overwrittenCount} ${input.targetType} row${importedCount + overwrittenCount === 1 ? '' : 's'}${skippedCount > 0 ? ` · ${skippedCount} skipped` : ''}${failedCount > 0 ? ` · ${failedCount} failed` : ''}.`,
+      link: ROUTES.IMPORT_EXPORT,
+      dedupeKey: `import-done:${String(jobDoc._id)}`,
+      metadata: {
+        jobId: String(jobDoc._id),
+        imported: importedCount + overwrittenCount,
+        failed: failedCount,
+      },
+    }).catch(() => undefined);
+
+    await auditService.record({
+      userId,
+      entity: 'import_export',
+      entityId: String(jobDoc._id),
+      entityLabel: `Imported ${input.fileName}`,
+      action: 'import',
+      after: {
+        targetType: input.targetType,
+        imported: importedCount,
+        overwritten: overwrittenCount,
+        skipped: skippedCount,
+        failed: failedCount,
+      },
+    });
+
+    return {
+      jobId: String(jobDoc._id),
+      status: jobDoc.status,
+      counts: {
+        total: input.rows.length,
+        imported: importedCount,
+        overwritten: overwrittenCount,
+        skipped: skippedCount,
+        failed: failedCount,
+        createdAccounts: createdAccountIds.length,
+        createdCategories: createdCategoryIds.length,
+      },
+      failedRows,
+      batchCount: batches.length,
+    };
+  }
+
+  /**
+   * Returns paginated import job history scoped to the authenticated user.
+   */
+  async listJobs(userId: string, query: ListImportJobsQuery) {
+    const result = await importJobRepository.listJobs(userId, query);
+    return {
+      items: result.items.map(toImportJobDTO),
+      pagination: result.pagination,
+    };
+  }
+
+  /**
+   * Soft-deletes all records created by an import job and reverses any account balance
+   * changes atomically inside a MongoDB transaction.
+   */
+  async undoJob(userId: string, jobId: string): Promise<ImportJobDTO> {
+    if (!mongoose.Types.ObjectId.isValid(jobId)) {
+      throw new ValidationError('Invalid import job ID');
+    }
+
+    await connectToDatabase();
+    const job = await importJobRepository.findById(userId, jobId);
+    if (!job) {
+      throw new NotFoundError('Import job not found');
+    }
+    if (job.status === 'undone') {
+      throw new ConflictError('This import job has already been undone');
+    }
+
+    const updatedJob = await runAtomic(async (session) => {
+      const now = new Date();
+      const idsByCollection = new Map<ImportRecordCollection, string[]>();
+      const balanceReversals = new Map<string, number>();
+
+      for (const ref of job.importedRecords ?? []) {
+        const list = idsByCollection.get(ref.collection) ?? [];
+        list.push(ref.recordId);
+        idsByCollection.set(ref.collection, list);
+
+        if (ref.accountId && ref.balanceDeltaMinor !== 0) {
+          balanceReversals.set(
+            ref.accountId,
+            (balanceReversals.get(ref.accountId) ?? 0) - ref.balanceDeltaMinor,
+          );
+        }
+      }
+
+      const modelMap: Record<ImportRecordCollection, Model<unknown>> = {
+        accounts: AccountModel as unknown as Model<unknown>,
+        categories: CategoryModel as unknown as Model<unknown>,
+        incomes: IncomeModel as unknown as Model<unknown>,
+        expenses: ExpenseModel as unknown as Model<unknown>,
+        budgets: BudgetModel as unknown as Model<unknown>,
+        loans: LoanModel as unknown as Model<unknown>,
+        loan_payments: LoanPaymentModel as unknown as Model<unknown>,
+        investment_holdings: HoldingModel as unknown as Model<unknown>,
+        investment_transactions: InvestmentTransactionModel as unknown as Model<unknown>,
+        financial_goals: GoalModel as unknown as Model<unknown>,
+      };
+
+      for (const [collection, ids] of idsByCollection.entries()) {
+        if (ids.length === 0) continue;
+        const targetModel = modelMap[collection];
+        await targetModel
+          .updateMany(
+            { _id: { $in: ids }, userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          )
+          .exec();
+      }
+
+      if ((job.createdAccountIds?.length ?? 0) > 0) {
+        await AccountModel.updateMany(
+          { _id: { $in: job.createdAccountIds }, userId, deletedAt: null },
+          { $set: { deletedAt: now } },
+          { session },
+        ).exec();
+      }
+
+      if ((job.createdCategoryIds?.length ?? 0) > 0) {
+        await CategoryModel.updateMany(
+          { _id: { $in: job.createdCategoryIds }, userId, deletedAt: null },
+          { $set: { deletedAt: now } },
+          { session },
+        ).exec();
+      }
+
+      for (const [accountId, reversalDelta] of balanceReversals.entries()) {
+        if (reversalDelta === 0) continue;
+        await AccountModel.updateOne(
+          { _id: accountId, userId, deletedAt: null },
+          { $inc: { currentBalance: reversalDelta } },
+          { session },
+        ).exec();
+      }
+
+      const marked = await importJobRepository.markUndone(userId, jobId, session);
+      if (!marked) {
+        throw new ConflictError('Import job was already undone');
+      }
+      return marked;
+    });
+
+    await invalidateAllUserFinancialCaches(userId);
+    return toImportJobDTO(updatedJob);
+  }
+
+  /**
+   * Generates a styled .xlsx error report for failed rows.
+   */
+  async generateErrorReport(
+    input: ErrorReportRequestInput,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const buffer = await generateErrorReportBuffer(input.targetType, input.headers, input.rows);
+    const base = sanitizeFileSegment(input.fileName.replace(/\.(xlsx|csv)$/i, ''));
+    return {
+      buffer,
+      filename: `${base}-error-report.xlsx`,
+    };
+  }
+
+  /**
+   * Exports user-scoped financial data as styled .xlsx (single or multi-sheet full backup),
+   * streamed RFC-4180 .csv with formula-injection protection, or versioned full-data .json backup.
+   */
+  async buildExport(
+    userId: string,
+    query: ExportQueryInput,
+    userEmail: string,
+    defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
+  ): Promise<ExportResultPayload> {
+    await connectToDatabase();
+    const stamp = new Date().toISOString().slice(0, 10);
+
+    await auditService.record({
+      userId,
+      entity: 'import_export',
+      entityId: `export:${query.type}:${query.format}:${stamp}`,
+      entityLabel: `Exported ${query.type} (${query.format.toUpperCase()})`,
+      action: 'export',
+      after: {
+        type: query.type,
+        format: query.format,
+        from: query.from ?? null,
+        to: query.to ?? null,
+      },
+    });
+
+    // Full-data JSON backup
+    if (query.format === 'json' || query.type === 'backup') {
+      const backup = await this.buildFullJsonBackup(userId, defaultCurrency);
+      const jsonBuffer = Buffer.from(JSON.stringify(backup, null, 2), 'utf-8');
+      return {
+        filename: `finflow-full-backup-${stamp}.json`,
+        contentType: 'application/json; charset=utf-8',
+        body: jsonBuffer,
+      };
+    }
+
+    const [accounts, categories] = await Promise.all([
+      AccountModel.find({ userId, deletedAt: null }).lean().exec(),
+      CategoryModel.find({ userId, deletedAt: null }).lean().exec(),
+    ]);
+    const accountNameById = new Map(accounts.map((a) => [String(a._id), a.name]));
+    const categoryNameById = new Map(categories.map((c) => [String(c._id), c.name]));
+
+    const buildSheetForEntity = async (entity: string): Promise<ExportSheetData> => {
+      const dateFilter: Record<string, Date> = {};
+      if (query.from) dateFilter.$gte = new Date(`${query.from}T00:00:00.000Z`);
+      if (query.to) dateFilter.$lte = new Date(`${query.to}T23:59:59.999Z`);
+      const hasDateFilter = Object.keys(dateFilter).length > 0;
+
+      switch (entity) {
+        case 'income': {
+          const filter: Record<string, unknown> = { userId, deletedAt: null };
+          if (hasDateFilter) filter.date = dateFilter;
+          if (query.accountId) filter.accountId = query.accountId;
+          if (query.categoryId) filter.categoryId = query.categoryId;
+
+          const docs = await IncomeModel.find(filter).sort({ date: -1 }).lean().exec();
+          let totalMajor = 0;
+          const rows = docs.map((d) => {
+            const major = fromMinor(d.amount, d.currency);
+            totalMajor += major;
+            return {
+              date: isoDateOnly(d.date),
+              title: d.title,
+              amount: major,
+              currency: d.currency,
+              account: accountNameById.get(d.accountId) ?? d.accountId,
+              category: categoryNameById.get(d.categoryId) ?? d.categoryId,
+              status: d.status,
+              tags: (d.tags ?? []).join(', '),
+              notes: d.notes ?? '',
+            };
+          });
+          return {
+            name: 'Income',
+            summaryTotalMajor: Number(totalMajor.toFixed(2)),
+            columns: [
+              { key: 'date', header: 'Date', type: 'date' },
+              { key: 'title', header: 'Source / Title', type: 'text' },
+              { key: 'amount', header: 'Amount', type: 'money', sumInTotals: true },
+              { key: 'currency', header: 'Currency', type: 'text' },
+              { key: 'account', header: 'Account', type: 'text' },
+              { key: 'category', header: 'Category', type: 'text' },
+              { key: 'status', header: 'Status', type: 'text' },
+              { key: 'tags', header: 'Tags', type: 'text' },
+              { key: 'notes', header: 'Notes', type: 'text' },
+            ],
+            rows,
+          };
+        }
+
+        case 'expenses': {
+          const filter: Record<string, unknown> = { userId, deletedAt: null };
+          if (hasDateFilter) filter.date = dateFilter;
+          if (query.accountId) filter.accountId = query.accountId;
+          if (query.categoryId) filter.categoryId = query.categoryId;
+
+          const docs = await ExpenseModel.find(filter).sort({ date: -1 }).lean().exec();
+          let totalMajor = 0;
+          const rows = docs.map((d) => {
+            const major = fromMinor(d.amount, d.currency);
+            totalMajor += major;
+            return {
+              date: isoDateOnly(d.date),
+              merchant: d.merchant,
+              amount: major,
+              currency: d.currency,
+              account: accountNameById.get(d.accountId) ?? d.accountId,
+              category: categoryNameById.get(d.categoryId) ?? d.categoryId,
+              paymentMethod: d.paymentMethod,
+              tags: (d.tags ?? []).join(', '),
+              notes: d.notes ?? '',
+            };
+          });
+          return {
+            name: 'Expenses',
+            summaryTotalMajor: Number(totalMajor.toFixed(2)),
+            columns: [
+              { key: 'date', header: 'Date', type: 'date' },
+              { key: 'merchant', header: 'Merchant', type: 'text' },
+              { key: 'amount', header: 'Amount', type: 'money', sumInTotals: true },
+              { key: 'currency', header: 'Currency', type: 'text' },
+              { key: 'account', header: 'Account', type: 'text' },
+              { key: 'category', header: 'Category', type: 'text' },
+              { key: 'paymentMethod', header: 'Payment Method', type: 'text' },
+              { key: 'tags', header: 'Tags', type: 'text' },
+              { key: 'notes', header: 'Notes', type: 'text' },
+            ],
+            rows,
+          };
+        }
+
+        case 'accounts': {
+          let totalMajor = 0;
+          const rows = accounts.map((a) => {
+            const curMajor = fromMinor(a.currentBalance, a.currency);
+            totalMajor += curMajor;
+            return {
+              name: a.name,
+              type: a.type,
+              currency: a.currency,
+              openingBalance: fromMinor(a.openingBalance, a.currency),
+              currentBalance: curMajor,
+              bankName: a.bankName ?? '',
+              last4: a.last4 ?? '',
+              creditLimit:
+                a.creditLimit !== null && a.creditLimit !== undefined
+                  ? fromMinor(a.creditLimit, a.currency)
+                  : '',
+            };
+          });
+          return {
+            name: 'Accounts',
+            summaryTotalMajor: Number(totalMajor.toFixed(2)),
+            columns: [
+              { key: 'name', header: 'Account Name', type: 'text' },
+              { key: 'type', header: 'Account Type', type: 'text' },
+              { key: 'currency', header: 'Currency', type: 'text' },
+              { key: 'openingBalance', header: 'Opening Balance', type: 'money', sumInTotals: true },
+              { key: 'currentBalance', header: 'Current Balance', type: 'money', sumInTotals: true },
+              { key: 'bankName', header: 'Bank / Institution', type: 'text' },
+              { key: 'last4', header: 'Last 4 Digits', type: 'text' },
+              { key: 'creditLimit', header: 'Credit Limit', type: 'money' },
+            ],
+            rows,
+          };
+        }
+
+        case 'categories': {
+          const rows = categories.map((c) => ({
+            name: c.name,
+            type: c.type,
+            budget:
+              c.budget !== null && c.budget !== undefined
+                ? fromMinor(c.budget, defaultCurrency)
+                : '',
+            icon: c.icon,
+            color: c.color,
+          }));
+          return {
+            name: 'Categories',
+            columns: [
+              { key: 'name', header: 'Category Name', type: 'text' },
+              { key: 'type', header: 'Type', type: 'text' },
+              { key: 'budget', header: 'Monthly Budget', type: 'money', sumInTotals: true },
+              { key: 'icon', header: 'Icon', type: 'text' },
+              { key: 'color', header: 'Color', type: 'text' },
+            ],
+            rows,
+          };
+        }
+
+        case 'budgets': {
+          const docs = await BudgetModel.find({ userId, deletedAt: null }).lean().exec();
+          let totalMajor = 0;
+          const rows = docs.map((b) => {
+            const major = fromMinor(b.amount, defaultCurrency);
+            totalMajor += major;
+            return {
+              category: b.categoryId ? (categoryNameById.get(b.categoryId) ?? b.categoryId) : 'Overall',
+              period: b.period,
+              amount: major,
+              alertThreshold: b.alertThreshold,
+            };
+          });
+          return {
+            name: 'Budgets',
+            summaryTotalMajor: Number(totalMajor.toFixed(2)),
+            columns: [
+              { key: 'category', header: 'Category', type: 'text' },
+              { key: 'period', header: 'Period', type: 'text' },
+              { key: 'amount', header: 'Monthly Limit', type: 'money', sumInTotals: true },
+              { key: 'alertThreshold', header: 'Alert Threshold (%)', type: 'number' },
+            ],
+            rows,
+          };
+        }
+
+        case 'loans': {
+          const filter: Record<string, unknown> = { userId, deletedAt: null };
+          if (hasDateFilter) filter.startDate = dateFilter;
+          const docs = await LoanModel.find(filter).sort({ startDate: -1 }).lean().exec();
+          let totalMajor = 0;
+          const rows = docs.map((l) => {
+            const major = fromMinor(l.principal, l.currency);
+            totalMajor += major;
+            return {
+              direction: l.direction,
+              counterpartyName: l.counterparty.name,
+              principal: major,
+              currency: l.currency,
+              interestType: l.interestType,
+              interestRate: l.interestRate,
+              startDate: isoDateOnly(l.startDate),
+              dueDate: isoDateOnly(l.dueDate),
+              status: l.status,
+              counterpartyEmail: l.counterparty.email ?? '',
+              counterpartyPhone: l.counterparty.phone ?? '',
+              notes: l.notes ?? '',
+            };
+          });
+          return {
+            name: 'Loans',
+            summaryTotalMajor: Number(totalMajor.toFixed(2)),
+            columns: [
+              { key: 'direction', header: 'Direction', type: 'text' },
+              { key: 'counterpartyName', header: 'Counterparty Name', type: 'text' },
+              { key: 'principal', header: 'Principal', type: 'money', sumInTotals: true },
+              { key: 'currency', header: 'Currency', type: 'text' },
+              { key: 'interestType', header: 'Interest Type', type: 'text' },
+              { key: 'interestRate', header: 'Interest Rate (%)', type: 'number' },
+              { key: 'startDate', header: 'Start Date', type: 'date' },
+              { key: 'dueDate', header: 'Due Date', type: 'date' },
+              { key: 'status', header: 'Status', type: 'text' },
+              { key: 'counterpartyEmail', header: 'Email', type: 'text' },
+              { key: 'counterpartyPhone', header: 'Phone', type: 'text' },
+              { key: 'notes', header: 'Notes', type: 'text' },
+            ],
+            rows,
+          };
+        }
+
+        case 'investments': {
+          const docs = await HoldingModel.find({ userId, deletedAt: null })
+            .sort({ symbol: 1 })
+            .lean()
+            .exec();
+          let totalInvested = 0;
+          const rows = docs.map((h) => {
+            const avgMajor = fromMinor(h.avgBuyPrice, h.currency);
+            const investedMajor = Number((avgMajor * h.quantity).toFixed(2));
+            totalInvested += investedMajor;
+            return {
+              assetType: h.assetType,
+              symbol: h.symbol,
+              name: h.name,
+              exchange: h.exchange,
+              quantity: h.quantity,
+              avgBuyPrice: avgMajor,
+              investedValue: investedMajor,
+              currency: h.currency,
+              account: h.accountId ? (accountNameById.get(h.accountId) ?? h.accountId) : '',
+              notes: h.notes ?? '',
+            };
+          });
+          return {
+            name: 'Investments',
+            summaryTotalMajor: Number(totalInvested.toFixed(2)),
+            columns: [
+              { key: 'assetType', header: 'Asset Type', type: 'text' },
+              { key: 'symbol', header: 'Symbol / Ticker', type: 'text' },
+              { key: 'name', header: 'Holding Name', type: 'text' },
+              { key: 'exchange', header: 'Exchange', type: 'text' },
+              { key: 'quantity', header: 'Quantity', type: 'number' },
+              { key: 'avgBuyPrice', header: 'Avg Buy Price', type: 'money' },
+              { key: 'investedValue', header: 'Invested Value', type: 'money', sumInTotals: true },
+              { key: 'currency', header: 'Currency', type: 'text' },
+              { key: 'account', header: 'Account', type: 'text' },
+              { key: 'notes', header: 'Notes', type: 'text' },
+            ],
+            rows,
+          };
+        }
+
+        case 'groups': {
+          const groups = await GroupModel.find({
+            deletedAt: null,
+            $or: [{ createdBy: userId }, { 'members.userId': userId }],
+          })
+            .lean()
+            .exec();
+          const groupIds = groups.map((g) => String(g._id));
+          const groupNameById = new Map(groups.map((g) => [String(g._id), g.name]));
+          const filter: Record<string, unknown> = {
+            groupId: { $in: groupIds },
+            deletedAt: null,
+          };
+          if (hasDateFilter) filter.date = dateFilter;
+
+          const expenses =
+            groupIds.length > 0
+              ? await GroupExpenseModel.find(filter).sort({ date: -1 }).lean().exec()
+              : [];
+
+          let totalMajor = 0;
+          const rows = expenses.map((e) => {
+            const major = fromMinor(e.amount, e.currency);
+            totalMajor += major;
+            return {
+              date: isoDateOnly(e.date),
+              group: groupNameById.get(e.groupId) ?? e.groupId,
+              title: e.title,
+              amount: major,
+              currency: e.currency,
+              splitType: e.splitType,
+              category: e.category,
+              notes: e.notes ?? '',
+            };
+          });
+          return {
+            name: 'Groups',
+            summaryTotalMajor: Number(totalMajor.toFixed(2)),
+            columns: [
+              { key: 'date', header: 'Date', type: 'date' },
+              { key: 'group', header: 'Group', type: 'text' },
+              { key: 'title', header: 'Expense Title', type: 'text' },
+              { key: 'amount', header: 'Amount', type: 'money', sumInTotals: true },
+              { key: 'currency', header: 'Currency', type: 'text' },
+              { key: 'splitType', header: 'Split Type', type: 'text' },
+              { key: 'category', header: 'Category', type: 'text' },
+              { key: 'notes', header: 'Notes', type: 'text' },
+            ],
+            rows,
+          };
+        }
+
+        default:
+          throw new ValidationError(`Unsupported export type "${entity}"`);
+      }
+    };
+
+    const entitiesToExport =
+      query.type === 'all'
+        ? ['income', 'expenses', 'accounts', 'categories', 'budgets', 'loans', 'investments', 'groups']
+        : [query.type];
+
+    // CSV streaming for single-module export
+    if (query.format === 'csv') {
+      if (query.type === 'all') {
+        throw new ValidationError('Multi-sheet "all" export requires Excel (.xlsx) or JSON format');
+      }
+      const sheet = await buildSheetForEntity(entitiesToExport[0]);
+      const numericIndices = new Set<number>();
+      sheet.columns.forEach((col, idx) => {
+        if (col.type === 'money' || col.type === 'number') {
+          numericIndices.add(idx);
+        }
+      });
+
+      const headers = sheet.columns.map((c) => c.header);
+      const matrix = sheet.rows.map((row) =>
+        sheet.columns.map((c) => row[c.key] ?? ''),
+      );
+      const stream = createCsvReadableStream(headers, matrix, numericIndices);
+
+      return {
+        filename: `finflow-${sanitizeFileSegment(query.type)}-${stamp}.csv`,
+        contentType: 'text/csv; charset=utf-8',
+        body: stream,
+      };
+    }
+
+    // Styled Excel (.xlsx) single- or multi-sheet workbook
+    const sheets = await Promise.all(entitiesToExport.map((e) => buildSheetForEntity(e)));
+    const filtersParts: string[] = [];
+    if (query.from) filtersParts.push(`From ${query.from}`);
+    if (query.to) filtersParts.push(`To ${query.to}`);
+    if (query.accountId) filtersParts.push(`Account ${accountNameById.get(query.accountId) ?? query.accountId}`);
+    if (query.categoryId) filtersParts.push(`Category ${categoryNameById.get(query.categoryId) ?? query.categoryId}`);
+
+    const buffer = await generateExportWorkbookBuffer(sheets, {
+      exportedBy: userEmail,
+      currency: defaultCurrency,
+      filtersLabel: filtersParts.join(' · ') || 'All records',
+    });
+
+    const namePrefix = query.type === 'all' ? 'finflow-full-backup' : `finflow-${sanitizeFileSegment(query.type)}`;
+    return {
+      filename: `${namePrefix}-${stamp}.xlsx`,
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      body: buffer,
+    };
+  }
+
+  /**
+   * Builds a versioned full-data JSON backup scoped strictly to the authenticated user.
+   */
+  async buildFullJsonBackup(
+    userId: string,
+    defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
+  ): Promise<JsonBackupEnvelope> {
+    await connectToDatabase();
+
+    const [
+      accounts,
+      categories,
+      income,
+      expenses,
+      budgets,
+      loans,
+      loanPayments,
+      holdings,
+      investmentTransactions,
+      goals,
+    ] = await Promise.all([
+      AccountModel.find({ userId, deletedAt: null }).lean().exec(),
+      CategoryModel.find({ userId, deletedAt: null }).lean().exec(),
+      IncomeModel.find({ userId, deletedAt: null }).lean().exec(),
+      ExpenseModel.find({ userId, deletedAt: null }).lean().exec(),
+      BudgetModel.find({ userId, deletedAt: null }).lean().exec(),
+      LoanModel.find({ userId, deletedAt: null }).lean().exec(),
+      LoanPaymentModel.find({ userId, deletedAt: null }).lean().exec(),
+      HoldingModel.find({ userId, deletedAt: null }).lean().exec(),
+      InvestmentTransactionModel.find({ userId, deletedAt: null }).lean().exec(),
+      GoalModel.find({ userId, deletedAt: null }).lean().exec(),
+    ]);
+
+    // Also include group count in metadata without exposing other users' private records
+    const userGroupCount = await GroupModel.countDocuments({
+      deletedAt: null,
+      $or: [{ createdBy: userId }, { 'members.userId': userId }],
+    }).exec();
+    const userGroupSettlementsCount = await GroupSettlementModel.countDocuments({
+      deletedAt: null,
+      recordedBy: userId,
+    }).exec();
+
+    const serialize = <T extends { _id: unknown }>(docs: readonly T[]) =>
+      docs.map((doc) => {
+        const record = { ...doc } as Record<string, unknown>;
+        record.id = String(doc._id);
+        delete record._id;
+        delete record.__v;
+        delete record.userId;
+        return record;
+      });
+
+    return {
+      schemaVersion: IMPORT_LIMITS.BACKUP_SCHEMA_VERSION,
+      app: 'FinFlow',
+      exportedAt: new Date().toISOString(),
+      currency: defaultCurrency,
+      counts: {
+        accounts: accounts.length,
+        categories: categories.length,
+        income: income.length,
+        expenses: expenses.length,
+        budgets: budgets.length,
+        loans: loans.length,
+        loanPayments: loanPayments.length,
+        holdings: holdings.length,
+        investmentTransactions: investmentTransactions.length,
+        goals: goals.length,
+        groups: userGroupCount,
+        groupSettlements: userGroupSettlementsCount,
+      },
+      data: {
+        accounts: serialize(accounts),
+        categories: serialize(categories),
+        income: serialize(income),
+        expenses: serialize(expenses),
+        budgets: serialize(budgets),
+        loans: serialize(loans),
+        loanPayments: serialize(loanPayments),
+        holdings: serialize(holdings),
+        investmentTransactions: serialize(investmentTransactions),
+        goals: serialize(goals),
+      },
+    };
+  }
+
+  /**
+   * Restores a versioned FinFlow JSON backup inside a MongoDB transaction, remapping
+   * foreign keys (accountId, categoryId, loanId, holdingId) to freshly created IDs
+   * strictly owned by the authenticated user and logging an undoable ImportJob.
+   */
+  async restoreJsonBackup(
+    userId: string,
+    rawInput: RestoreBackupRequestInput,
+  ): Promise<RestoreBackupResponseDTO> {
+    await connectToDatabase();
+    const input = sanitizeMongoInput(rawInput);
+    const { backup, mode, fileName } = input;
+
+    const counts: RestoreBackupResponseDTO['counts'] = {
+      accounts: 0,
+      categories: 0,
+      income: 0,
+      expenses: 0,
+      budgets: 0,
+      loans: 0,
+      loanPayments: 0,
+      holdings: 0,
+      investmentTransactions: 0,
+      goals: 0,
+      skipped: 0,
+    };
+
+    const importedRecords: ImportedRecordRef[] = [];
+
+    const jobDoc = await runAtomic(async (session) => {
+      const now = new Date();
+
+      if (mode === 'replace') {
+        await Promise.all([
+          AccountModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          CategoryModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          IncomeModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          ExpenseModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          BudgetModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          LoanModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          LoanPaymentModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          HoldingModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          InvestmentTransactionModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          GoalModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+        ]);
+      }
+
+      const existingAccounts =
+        mode === 'merge'
+          ? await AccountModel.find({ userId, deletedAt: null }).session(session ?? null).lean().exec()
+          : [];
+      const existingCategories =
+        mode === 'merge'
+          ? await CategoryModel.find({ userId, deletedAt: null }).session(session ?? null).lean().exec()
+          : [];
+
+      const existingAccByKey = new Map(
+        existingAccounts.map((a) => [`${normalizeLookupKey(a.name)}|${a.type}`, String(a._id)]),
+      );
+      const existingCatByKey = new Map(
+        existingCategories.map((c) => [`${c.type}:${c.normalizedName}`, String(c._id)]),
+      );
+
+      const accountIdMap = new Map<string, string>();
+      const categoryIdMap = new Map<string, string>();
+      const loanIdMap = new Map<string, string>();
+      const holdingIdMap = new Map<string, string>();
+
+      // 1. Accounts
+      for (const raw of backup.data.accounts) {
+        const oldId = String(raw.id ?? '');
+        const name = String(raw.name ?? '').trim();
+        const type = String(raw.type ?? 'bank');
+        if (!name) {
+          counts.skipped += 1;
+          continue;
+        }
+        const mergeKey = `${normalizeLookupKey(name)}|${type}`;
+        if (mode === 'merge' && existingAccByKey.has(mergeKey)) {
+          if (oldId) accountIdMap.set(oldId, existingAccByKey.get(mergeKey)!);
+          counts.skipped += 1;
+          continue;
+        }
+        const accountType = pickEnum<AccountType>(raw.type, ACCOUNT_TYPES, 'bank');
+        const accountCurrency = pickEnum<CurrencyCode>(
+          raw.currency,
+          SUPPORTED_CURRENCY_CODES,
+          DEFAULT_CURRENCY,
+        );
+        const [created] = await AccountModel.create(
+          [
+            {
+              userId,
+              name: name.slice(0, 60),
+              type: accountType,
+              bankName: raw.bankName ? String(raw.bankName) : null,
+              last4: raw.last4 ? String(raw.last4).slice(0, 4) : null,
+              currency: accountCurrency,
+              openingBalance: Math.trunc(Number(raw.openingBalance ?? 0)),
+              currentBalance: Math.trunc(Number(raw.currentBalance ?? raw.openingBalance ?? 0)),
+              color: pickEnum<CategoryTone>(raw.color, CATEGORY_COLOR_KEYS, 'sky'),
+              icon: pickEnum<CategoryIconKey>(raw.icon, CATEGORY_ICON_KEYS, 'landmark'),
+              isDefault: Boolean(raw.isDefault),
+              isArchived: Boolean(raw.isArchived),
+              creditLimit: raw.creditLimit !== null && raw.creditLimit !== undefined ? Math.trunc(Number(raw.creditLimit)) : null,
+              billingDay: raw.billingDay ? Number(raw.billingDay) : null,
+              dueDay: raw.dueDay ? Number(raw.dueDay) : null,
+            },
+          ],
+          { session },
+        );
+        const newId = String(created._id);
+        if (oldId) accountIdMap.set(oldId, newId);
+        existingAccByKey.set(mergeKey, newId);
+        importedRecords.push({ collection: 'accounts', recordId: newId, accountId: null, balanceDeltaMinor: 0 });
+        counts.accounts += 1;
+      }
+
+      // 2. Categories
+      for (const raw of backup.data.categories) {
+        const oldId = String(raw.id ?? '');
+        const name = String(raw.name ?? '').trim();
+        const type = raw.type === 'income' ? 'income' : 'expense';
+        if (!name) {
+          counts.skipped += 1;
+          continue;
+        }
+        const normName = normalizeLookupKey(name);
+        const mergeKey = `${type}:${normName}`;
+        if (existingCatByKey.has(mergeKey)) {
+          if (oldId) categoryIdMap.set(oldId, existingCatByKey.get(mergeKey)!);
+          counts.skipped += 1;
+          continue;
+        }
+        const [created] = await CategoryModel.create(
+          [
+            {
+              userId,
+              name: name.slice(0, 48),
+              normalizedName: normName,
+              type,
+              icon: pickEnum<CategoryIconKey>(raw.icon, CATEGORY_ICON_KEYS, 'folder'),
+              color: pickEnum<CategoryTone>(raw.color, CATEGORY_COLOR_KEYS, 'sky'),
+              budget: raw.budget !== null && raw.budget !== undefined ? Math.trunc(Number(raw.budget)) : null,
+              isDefault: Boolean(raw.isDefault),
+              isArchived: Boolean(raw.isArchived),
+            },
+          ],
+          { session },
+        );
+        const newId = String(created._id);
+        if (oldId) categoryIdMap.set(oldId, newId);
+        existingCatByKey.set(mergeKey, newId);
+        importedRecords.push({ collection: 'categories', recordId: newId, accountId: null, balanceDeltaMinor: 0 });
+        counts.categories += 1;
+      }
+
+      const fallbackAccountId = Array.from(accountIdMap.values())[0] ?? existingAccounts[0]?._id?.toString();
+      const fallbackIncomeCatId =
+        Array.from(existingCatByKey.entries()).find(([k]) => k.startsWith('income:'))?.[1] ??
+        Array.from(categoryIdMap.values())[0];
+      const fallbackExpenseCatId =
+        Array.from(existingCatByKey.entries()).find(([k]) => k.startsWith('expense:'))?.[1] ??
+        Array.from(categoryIdMap.values())[0];
+
+      // 3. Income
+      for (const raw of backup.data.income) {
+        const accountId = accountIdMap.get(String(raw.accountId ?? '')) ?? fallbackAccountId;
+        const categoryId = categoryIdMap.get(String(raw.categoryId ?? '')) ?? fallbackIncomeCatId;
+        const amount = Math.trunc(Number(raw.amount ?? 0));
+        if (!accountId || !categoryId || amount <= 0) {
+          counts.skipped += 1;
+          continue;
+        }
+        const [created] = await IncomeModel.create(
+          [
+            {
+              userId,
+              accountId,
+              categoryId,
+              amount,
+              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
+              date: new Date(String(raw.date ?? new Date().toISOString())),
+              title: String(raw.title ?? 'Restored Income').slice(0, 120),
+              notes: String(raw.notes ?? '').slice(0, 1000),
+              tags: Array.isArray(raw.tags) ? raw.tags.map(String).slice(0, 10) : [],
+              status: pickEnum<IncomeStatus>(raw.status, INCOME_STATUSES, 'received'),
+              isRecurring: false,
+            },
+          ],
+          { session },
+        );
+        importedRecords.push({
+          collection: 'incomes',
+          recordId: String(created._id),
+          accountId: null,
+          balanceDeltaMinor: 0,
+        });
+        counts.income += 1;
+      }
+
+      // 4. Expenses
+      for (const raw of backup.data.expenses) {
+        const accountId = accountIdMap.get(String(raw.accountId ?? '')) ?? fallbackAccountId;
+        const categoryId = categoryIdMap.get(String(raw.categoryId ?? '')) ?? fallbackExpenseCatId;
+        const amount = Math.trunc(Number(raw.amount ?? 0));
+        if (!accountId || !categoryId || amount <= 0) {
+          counts.skipped += 1;
+          continue;
+        }
+        const merchant = String(raw.merchant ?? 'Restored Expense').slice(0, 120);
+        const [created] = await ExpenseModel.create(
+          [
+            {
+              userId,
+              accountId,
+              categoryId,
+              subCategoryId: null,
+              amount,
+              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
+              date: new Date(String(raw.date ?? new Date().toISOString())),
+              merchant,
+              normalizedMerchant: normalizeMerchantKey(merchant),
+              notes: String(raw.notes ?? '').slice(0, 1000),
+              tags: Array.isArray(raw.tags) ? raw.tags.map(String).slice(0, 10) : [],
+              paymentMethod: pickEnum<PaymentMethod>(raw.paymentMethod, PAYMENT_METHODS, 'upi'),
+              isRecurring: false,
+              isSplit: false,
+            },
+          ],
+          { session },
+        );
+        importedRecords.push({
+          collection: 'expenses',
+          recordId: String(created._id),
+          accountId: null,
+          balanceDeltaMinor: 0,
+        });
+        counts.expenses += 1;
+      }
+
+      // 5. Budgets
+      for (const raw of backup.data.budgets) {
+        const mappedCatId = raw.categoryId ? (categoryIdMap.get(String(raw.categoryId)) ?? null) : null;
+        const amount = Math.trunc(Number(raw.amount ?? 0));
+        if (amount <= 0) {
+          counts.skipped += 1;
+          continue;
+        }
+        const exists = await BudgetModel.findOne({
+          userId,
+          categoryId: mappedCatId,
+          period: 'monthly',
+          deletedAt: null,
+        })
+          .session(session ?? null)
+          .lean()
+          .exec();
+        if (exists) {
+          counts.skipped += 1;
+          continue;
+        }
+        const [created] = await BudgetModel.create(
+          [
+            {
+              userId,
+              categoryId: mappedCatId,
+              period: 'monthly',
+              amount,
+              alertThreshold: Math.min(99, Math.max(50, Math.trunc(Number(raw.alertThreshold ?? 80)))),
+            },
+          ],
+          { session },
+        );
+        importedRecords.push({
+          collection: 'budgets',
+          recordId: String(created._id),
+          accountId: null,
+          balanceDeltaMinor: 0,
+        });
+        counts.budgets += 1;
+      }
+
+      // 6. Loans & Loan Payments
+      for (const raw of backup.data.loans) {
+        const oldId = String(raw.id ?? '');
+        const principal = Math.trunc(Number(raw.principal ?? 0));
+        const cp = (raw.counterparty ?? {}) as Record<string, unknown>;
+        const cpName = String(cp.name ?? '').trim();
+        if (principal <= 0 || !cpName) {
+          counts.skipped += 1;
+          continue;
+        }
+        const [created] = await LoanModel.create(
+          [
+            {
+              userId,
+              direction: raw.direction === 'borrowed' ? 'borrowed' : 'lent',
+              counterparty: {
+                name: cpName,
+                normalizedName: normalizeLookupKey(cpName),
+                phone: cp.phone ? String(cp.phone) : null,
+                email: cp.email ? String(cp.email) : null,
+              },
+              principal,
+              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
+              interestType: pickEnum<LoanInterestType>(raw.interestType, LOAN_INTEREST_TYPES, 'none'),
+              interestRate: Number(raw.interestRate ?? 0),
+              startDate: new Date(String(raw.startDate ?? new Date().toISOString())),
+              dueDate: raw.dueDate ? new Date(String(raw.dueDate)) : null,
+              status: pickEnum<LoanStatus>(raw.status, LOAN_STATUSES, 'active'),
+              notes: String(raw.notes ?? ''),
+            },
+          ],
+          { session },
+        );
+        const newId = String(created._id);
+        if (oldId) loanIdMap.set(oldId, newId);
+        importedRecords.push({ collection: 'loans', recordId: newId, accountId: null, balanceDeltaMinor: 0 });
+        counts.loans += 1;
+      }
+
+      for (const raw of backup.data.loanPayments) {
+        const loanId = loanIdMap.get(String(raw.loanId ?? ''));
+        const amount = Math.trunc(Number(raw.amount ?? 0));
+        if (!loanId || amount <= 0) {
+          counts.skipped += 1;
+          continue;
+        }
+        const [created] = await LoanPaymentModel.create(
+          [
+            {
+              userId,
+              loanId,
+              amount,
+              date: new Date(String(raw.date ?? new Date().toISOString())),
+              accountId: raw.accountId ? (accountIdMap.get(String(raw.accountId)) ?? null) : null,
+              type: pickEnum<LoanPaymentType>(raw.type, LOAN_PAYMENT_TYPES, 'full'),
+              notes: String(raw.notes ?? ''),
+            },
+          ],
+          { session },
+        );
+        importedRecords.push({
+          collection: 'loan_payments',
+          recordId: String(created._id),
+          accountId: null,
+          balanceDeltaMinor: 0,
+        });
+        counts.loanPayments += 1;
+      }
+
+      // 7. Investments & Investment Transactions
+      for (const raw of backup.data.holdings) {
+        const oldId = String(raw.id ?? '');
+        const symbol = String(raw.symbol ?? '').trim().toUpperCase();
+        const name = String(raw.name ?? '').trim();
+        if (!symbol || !name) {
+          counts.skipped += 1;
+          continue;
+        }
+        const [created] = await HoldingModel.create(
+          [
+            {
+              userId,
+              assetType: pickEnum<AssetType>(raw.assetType, ASSET_TYPES, 'stock'),
+              symbol,
+              name,
+              exchange: String(raw.exchange ?? '').toUpperCase(),
+              quantity: Number(raw.quantity ?? 0),
+              avgBuyPrice: Math.trunc(Number(raw.avgBuyPrice ?? 0)),
+              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
+              accountId: raw.accountId ? (accountIdMap.get(String(raw.accountId)) ?? null) : null,
+              notes: String(raw.notes ?? ''),
+            },
+          ],
+          { session },
+        );
+        const newId = String(created._id);
+        if (oldId) holdingIdMap.set(oldId, newId);
+        importedRecords.push({
+          collection: 'investment_holdings',
+          recordId: newId,
+          accountId: null,
+          balanceDeltaMinor: 0,
+        });
+        counts.holdings += 1;
+      }
+
+      for (const raw of backup.data.investmentTransactions) {
+        const holdingId = holdingIdMap.get(String(raw.holdingId ?? ''));
+        const price = Math.trunc(Number(raw.price ?? 0));
+        if (!holdingId || price <= 0) {
+          counts.skipped += 1;
+          continue;
+        }
+        const [created] = await InvestmentTransactionModel.create(
+          [
+            {
+              userId,
+              holdingId,
+              type: pickEnum<InvestmentTransactionType>(
+                raw.type,
+                INVESTMENT_TRANSACTION_TYPES,
+                'buy',
+              ),
+              quantity: Number(raw.quantity ?? 0),
+              price,
+              fees: Math.trunc(Number(raw.fees ?? 0)),
+              date: new Date(String(raw.date ?? new Date().toISOString())),
+              accountId: raw.accountId ? (accountIdMap.get(String(raw.accountId)) ?? null) : null,
+              notes: String(raw.notes ?? ''),
+            },
+          ],
+          { session },
+        );
+        importedRecords.push({
+          collection: 'investment_transactions',
+          recordId: String(created._id),
+          accountId: null,
+          balanceDeltaMinor: 0,
+        });
+        counts.investmentTransactions += 1;
+      }
+
+      // 8. Financial Goals
+      for (const raw of backup.data.goals) {
+        const name = String(raw.name ?? '').trim();
+        const targetMinor = Math.trunc(Number(raw.targetMinor ?? 0));
+        if (!name || targetMinor <= 0) {
+          counts.skipped += 1;
+          continue;
+        }
+        const [created] = await GoalModel.create(
+          [
+            {
+              userId,
+              name: name.slice(0, 80),
+              targetMinor,
+              currentMinor: Math.max(0, Math.trunc(Number(raw.currentMinor ?? 0))),
+              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
+              deadline: new Date(String(raw.deadline ?? new Date(Date.now() + 365 * 86_400_000).toISOString())),
+              linkedAccountId: raw.linkedAccountId ? (accountIdMap.get(String(raw.linkedAccountId)) ?? null) : null,
+              monthlyContributionMinor: Math.max(0, Math.trunc(Number(raw.monthlyContributionMinor ?? 0))),
+              status: pickEnum<GoalStatus>(raw.status, GOAL_STATUSES, 'active'),
+              notes: raw.notes ? String(raw.notes).slice(0, 500) : null,
+            },
+          ],
+          { session },
+        );
+        importedRecords.push({
+          collection: 'financial_goals',
+          recordId: String(created._id),
+          accountId: null,
+          balanceDeltaMinor: 0,
+        });
+        counts.goals += 1;
+      }
+
+      const totalRestored =
+        counts.accounts +
+        counts.categories +
+        counts.income +
+        counts.expenses +
+        counts.budgets +
+        counts.loans +
+        counts.loanPayments +
+        counts.holdings +
+        counts.investmentTransactions +
+        counts.goals;
+
+      return importJobRepository.create(
+        userId,
+        {
+          fileName,
+          fileType: 'json',
+          targetType: 'backup',
+          status: 'completed',
+          counts: {
+            total: totalRestored + counts.skipped,
+            imported: totalRestored,
+            overwritten: 0,
+            skipped: counts.skipped,
+            failed: 0,
+          },
+          importedRecords,
+          createdAccountIds: [],
+          createdCategoryIds: [],
+          undoneAt: null,
+        },
+        session,
+      );
+    });
+
+    await invalidateAllUserFinancialCaches(userId);
+
+    return {
+      jobId: String(jobDoc._id),
+      mode,
+      counts,
+    };
+  }
+
+  private async loadWorkspaceLookupsAndDuplicates(
+    userId: string,
+    targetType: ImportEntityType,
+  ) {
+    const [accounts, categories] = await Promise.all([
+      AccountModel.find({ userId, deletedAt: null }).lean().exec(),
+      CategoryModel.find({ userId, deletedAt: null }).lean().exec(),
+    ]);
+
+    const knownAccountsByKey = new Map(
+      accounts.map((a) => [
+        normalizeLookupKey(a.name),
+        { id: String(a._id), name: a.name, type: a.type, currency: a.currency },
+      ]),
+    );
+    const accountNameById = new Map(accounts.map((a) => [String(a._id), a.name]));
+
+    const knownCategoriesByKey = new Map(
+      categories.map((c) => [
+        `${c.type}:${normalizeLookupKey(c.name)}`,
+        { id: String(c._id), name: c.name, type: c.type },
+      ]),
+    );
+
+    const existingDuplicateIds = new Map<string, string>();
+
+    if (targetType === 'expenses') {
+      const existing = await ExpenseModel.find({ userId, deletedAt: null })
+        .select('_id date amount merchant accountId')
+        .lean()
+        .exec();
+      for (const item of existing) {
+        const key = buildDuplicateKey('expenses', {
+          date: isoDateOnly(item.date),
+          amountMinor: item.amount,
+          merchant: item.merchant,
+          accountName: accountNameById.get(item.accountId) ?? '',
+        });
+        if (key) existingDuplicateIds.set(key, String(item._id));
+      }
+    } else if (targetType === 'income') {
+      const existing = await IncomeModel.find({ userId, deletedAt: null })
+        .select('_id date amount title accountId')
+        .lean()
+        .exec();
+      for (const item of existing) {
+        const key = buildDuplicateKey('income', {
+          date: isoDateOnly(item.date),
+          amountMinor: item.amount,
+          title: item.title,
+          accountName: accountNameById.get(item.accountId) ?? '',
+        });
+        if (key) existingDuplicateIds.set(key, String(item._id));
+      }
+    } else if (targetType === 'accounts') {
+      for (const acc of accounts) {
+        const key = buildDuplicateKey('accounts', { name: acc.name, type: acc.type });
+        if (key) existingDuplicateIds.set(key, String(acc._id));
+      }
+    } else if (targetType === 'categories') {
+      for (const cat of categories) {
+        const key = buildDuplicateKey('categories', { name: cat.name, type: cat.type });
+        if (key) existingDuplicateIds.set(key, String(cat._id));
+      }
+    } else if (targetType === 'loans') {
+      const existing = await LoanModel.find({ userId, deletedAt: null })
+        .select('_id direction counterparty principal startDate')
+        .lean()
+        .exec();
+      for (const loan of existing) {
+        const key = buildDuplicateKey('loans', {
+          direction: loan.direction,
+          counterpartyName: loan.counterparty.name,
+          principalMinor: loan.principal,
+          startDate: isoDateOnly(loan.startDate),
+        });
+        if (key) existingDuplicateIds.set(key, String(loan._id));
+      }
+    } else if (targetType === 'investments') {
+      const existing = await HoldingModel.find({ userId, deletedAt: null })
+        .select('_id assetType symbol exchange')
+        .lean()
+        .exec();
+      for (const holding of existing) {
+        const key = buildDuplicateKey('investments', {
+          assetType: holding.assetType,
+          symbol: holding.symbol,
+          exchange: holding.exchange,
+        });
+        if (key) existingDuplicateIds.set(key, String(holding._id));
+      }
+    }
+
+    return {
+      accounts,
+      categories,
+      knownAccountsByKey,
+      knownCategoriesByKey,
+      existingDuplicateIds,
+    };
+  }
+}
+
+export const importExportService = new ImportExportService();
