@@ -1,0 +1,753 @@
+import { DEFAULT_CURRENCY, type CurrencyCode } from '@/constants/currencies';
+import { ERROR_CODES, HTTP_STATUS } from '@/constants/errors';
+import {
+  GOOGLE_SHEETS_SCOPES,
+  GOOGLE_SHEETS_SPREADSHEET_TITLE,
+  GOOGLE_SHEETS_SYNC_MODULES,
+  GOOGLE_SHEETS_TAB_NAMES,
+  type GoogleSheetsSyncModule,
+  type GoogleSyncTrigger,
+} from '@/constants/google-sheets';
+import { decryptSecret, encryptSecret } from '@/lib/crypto';
+import { AppError, ExternalServiceError, UnauthorizedError, ValidationError } from '@/lib/errors';
+import { logger } from '@/lib/logger';
+import { fromMinor } from '@/lib/money';
+import { connectToDatabase } from '@/lib/mongoose';
+import { AccountModel } from '@/modules/accounts/model';
+import { UserModel } from '@/modules/auth/model';
+import { CategoryModel } from '@/modules/categories/model';
+import { BudgetModel, ExpenseModel } from '@/modules/expenses/model';
+import { GroupExpenseModel, GroupModel } from '@/modules/groups/model';
+import { IncomeModel } from '@/modules/income/model';
+import { HoldingModel } from '@/modules/investments/model';
+import { LoanModel } from '@/modules/loans/model';
+import firebaseAppletConfig from '../../../firebase-applet-config.json';
+import type { GoogleConnectionDocument } from './model';
+import {
+  buildGoogleSheetsAuthorizeUrl,
+  consumeGoogleSheetsOAuthState,
+  createGoogleSheetsOAuthState,
+  createSheetsAuthClient,
+  exchangeGoogleSheetsCode,
+  getGoogleSheetsRedirectUri,
+  isGoogleSheetsOAuthConfigured,
+  revokeGoogleRefreshToken,
+} from './oauth';
+import { googleConnectionRepository } from './repository';
+import type {
+  GoogleConnectionStatusDTO,
+  GoogleSyncResultDTO,
+  UpdateGoogleSettingsInput,
+} from './schema';
+import {
+  isGoogleTokenRevokedError,
+  syncDatasetsToGoogleSheets,
+  type GoogleSheetModuleDataset,
+} from './sheets-engine';
+
+function isoDateOnly(value: Date | string | null | undefined): string {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().slice(0, 10);
+}
+
+function isWorkspacePopupConfigured(): boolean {
+  const cfg = firebaseAppletConfig as { apiKey?: string; authDomain?: string } | undefined;
+  return Boolean(cfg?.apiKey && cfg?.authDomain);
+}
+
+function toStatusDto(doc: GoogleConnectionDocument | null): GoogleConnectionStatusDTO {
+  const connected = doc?.status === 'connected' || doc?.status === 'syncing';
+  const selectedModules =
+    doc?.selectedModules && doc.selectedModules.length > 0
+      ? doc.selectedModules
+      : [...GOOGLE_SHEETS_SYNC_MODULES];
+
+  return {
+    connected,
+    status: doc?.status ?? 'disconnected',
+    authMode: doc ? doc.authMode : null,
+    hasOfflineRefreshToken: Boolean(doc?.encryptedRefreshToken),
+    email: doc?.email ?? null,
+    spreadsheetId: doc?.spreadsheetId ?? null,
+    spreadsheetUrl: doc?.spreadsheetUrl ?? null,
+    spreadsheetTitle: GOOGLE_SHEETS_SPREADSHEET_TITLE,
+    selectedModules,
+    autoDailySync: Boolean(doc?.autoDailySync),
+    lastSyncedAt: doc?.lastSyncedAt ? doc.lastSyncedAt.toISOString() : null,
+    lastSyncSummary: doc?.lastSyncSummary
+      ? {
+          rowsWritten: doc.lastSyncSummary.rowsWritten,
+          tabsSynced: doc.lastSyncSummary.tabsSynced,
+          durationMs: doc.lastSyncSummary.durationMs,
+          triggeredBy: doc.lastSyncSummary.triggeredBy,
+        }
+      : null,
+    lastError: doc?.lastError ?? null,
+    oauthServerConfigured: isGoogleSheetsOAuthConfigured(),
+    workspacePopupAvailable: isWorkspacePopupConfigured(),
+    redirectUri: getGoogleSheetsRedirectUri(),
+    scopes: [...GOOGLE_SHEETS_SCOPES],
+  };
+}
+
+/**
+ * Loads user-scoped financial records across all requested modules and shapes them
+ * into typed sheet matrices with major-unit decimal amounts and UTC ISO dates.
+ */
+async function buildModuleDatasets(
+  userId: string,
+  modules: readonly GoogleSheetsSyncModule[],
+  workspaceCurrency: string,
+): Promise<GoogleSheetModuleDataset[]> {
+  const [accounts, categories] = await Promise.all([
+    AccountModel.find({ userId, deletedAt: null }).sort({ sortOrder: 1, name: 1 }).lean().exec(),
+    CategoryModel.find({ userId, deletedAt: null }).sort({ type: 1, name: 1 }).lean().exec(),
+  ]);
+
+  const accountNameById = new Map<string, string>(accounts.map((a) => [String(a._id), a.name]));
+  const categoryNameById = new Map<string, string>(categories.map((c) => [String(c._id), c.name]));
+
+  const datasets: GoogleSheetModuleDataset[] = [];
+
+  for (const mod of modules) {
+    switch (mod) {
+      case 'income': {
+        const docs = await IncomeModel.find({ userId, deletedAt: null })
+          .sort({ date: -1 })
+          .lean()
+          .exec();
+        datasets.push({
+          module: 'income',
+          tabName: GOOGLE_SHEETS_TAB_NAMES.income,
+          columns: [
+            { header: 'Date', kind: 'date' },
+            { header: 'Source / Title', kind: 'text' },
+            { header: 'Amount', kind: 'money' },
+            { header: 'Currency', kind: 'text' },
+            { header: 'Account', kind: 'text' },
+            { header: 'Category', kind: 'text' },
+            { header: 'Status', kind: 'text' },
+            { header: 'Tags', kind: 'text' },
+            { header: 'Notes', kind: 'text' },
+          ],
+          rows: docs.map((d) => [
+            isoDateOnly(d.date),
+            d.title,
+            fromMinor(d.amount, d.currency),
+            d.currency,
+            accountNameById.get(d.accountId) ?? d.accountId,
+            categoryNameById.get(d.categoryId) ?? d.categoryId,
+            d.status,
+            (d.tags ?? []).join(', '),
+            d.notes ?? '',
+          ]),
+        });
+        break;
+      }
+
+      case 'expenses': {
+        const docs = await ExpenseModel.find({ userId, deletedAt: null })
+          .sort({ date: -1 })
+          .lean()
+          .exec();
+        datasets.push({
+          module: 'expenses',
+          tabName: GOOGLE_SHEETS_TAB_NAMES.expenses,
+          columns: [
+            { header: 'Date', kind: 'date' },
+            { header: 'Merchant', kind: 'text' },
+            { header: 'Amount', kind: 'money' },
+            { header: 'Currency', kind: 'text' },
+            { header: 'Account', kind: 'text' },
+            { header: 'Category', kind: 'text' },
+            { header: 'Payment Method', kind: 'text' },
+            { header: 'Tags', kind: 'text' },
+            { header: 'Notes', kind: 'text' },
+          ],
+          rows: docs.map((d) => [
+            isoDateOnly(d.date),
+            d.merchant,
+            fromMinor(d.amount, d.currency),
+            d.currency,
+            accountNameById.get(d.accountId) ?? d.accountId,
+            categoryNameById.get(d.categoryId) ?? d.categoryId,
+            d.paymentMethod,
+            (d.tags ?? []).join(', '),
+            d.notes ?? '',
+          ]),
+        });
+        break;
+      }
+
+      case 'accounts': {
+        datasets.push({
+          module: 'accounts',
+          tabName: GOOGLE_SHEETS_TAB_NAMES.accounts,
+          columns: [
+            { header: 'Account Name', kind: 'text' },
+            { header: 'Account Type', kind: 'text' },
+            { header: 'Currency', kind: 'text' },
+            { header: 'Opening Balance', kind: 'money' },
+            { header: 'Current Balance', kind: 'money' },
+            { header: 'Bank / Institution', kind: 'text' },
+            { header: 'Last 4 Digits', kind: 'text' },
+            { header: 'Credit Limit', kind: 'money' },
+          ],
+          rows: accounts.map((a) => [
+            a.name,
+            a.type,
+            a.currency,
+            fromMinor(a.openingBalance, a.currency),
+            fromMinor(a.currentBalance, a.currency),
+            a.bankName ?? '',
+            a.last4 ?? '',
+            a.creditLimit !== null && a.creditLimit !== undefined
+              ? fromMinor(a.creditLimit, a.currency)
+              : '',
+          ]),
+        });
+        break;
+      }
+
+      case 'categories': {
+        datasets.push({
+          module: 'categories',
+          tabName: GOOGLE_SHEETS_TAB_NAMES.categories,
+          columns: [
+            { header: 'Category Name', kind: 'text' },
+            { header: 'Type', kind: 'text' },
+            { header: 'Monthly Budget', kind: 'money' },
+            { header: 'Icon', kind: 'text' },
+            { header: 'Color', kind: 'text' },
+          ],
+          rows: categories.map((c) => [
+            c.name,
+            c.type,
+            c.budget !== null && c.budget !== undefined
+              ? fromMinor(c.budget, workspaceCurrency as CurrencyCode)
+              : '',
+            c.icon,
+            c.color,
+          ]),
+        });
+        break;
+      }
+
+      case 'loans': {
+        const docs = await LoanModel.find({ userId, deletedAt: null })
+          .sort({ startDate: -1 })
+          .lean()
+          .exec();
+        datasets.push({
+          module: 'loans',
+          tabName: GOOGLE_SHEETS_TAB_NAMES.loans,
+          columns: [
+            { header: 'Direction', kind: 'text' },
+            { header: 'Counterparty Name', kind: 'text' },
+            { header: 'Principal', kind: 'money' },
+            { header: 'Currency', kind: 'text' },
+            { header: 'Interest Type', kind: 'text' },
+            { header: 'Interest Rate (%)', kind: 'number' },
+            { header: 'Start Date', kind: 'date' },
+            { header: 'Due Date', kind: 'date' },
+            { header: 'Status', kind: 'text' },
+            { header: 'Email', kind: 'text' },
+            { header: 'Phone', kind: 'text' },
+            { header: 'Notes', kind: 'text' },
+          ],
+          rows: docs.map((l) => [
+            l.direction,
+            l.counterparty.name,
+            fromMinor(l.principal, l.currency),
+            l.currency,
+            l.interestType,
+            l.interestRate,
+            isoDateOnly(l.startDate),
+            isoDateOnly(l.dueDate),
+            l.status,
+            l.counterparty.email ?? '',
+            l.counterparty.phone ?? '',
+            l.notes ?? '',
+          ]),
+        });
+        break;
+      }
+
+      case 'investments': {
+        const docs = await HoldingModel.find({ userId, deletedAt: null })
+          .sort({ symbol: 1 })
+          .lean()
+          .exec();
+        datasets.push({
+          module: 'investments',
+          tabName: GOOGLE_SHEETS_TAB_NAMES.investments,
+          columns: [
+            { header: 'Asset Type', kind: 'text' },
+            { header: 'Symbol / Ticker', kind: 'text' },
+            { header: 'Holding Name', kind: 'text' },
+            { header: 'Exchange', kind: 'text' },
+            { header: 'Quantity', kind: 'number' },
+            { header: 'Avg Buy Price', kind: 'money' },
+            { header: 'Invested Value', kind: 'money' },
+            { header: 'Currency', kind: 'text' },
+            { header: 'Account', kind: 'text' },
+            { header: 'Notes', kind: 'text' },
+          ],
+          rows: docs.map((h) => {
+            const avgMajor = fromMinor(h.avgBuyPrice, h.currency);
+            const investedMajor = Number((avgMajor * h.quantity).toFixed(2));
+            return [
+              h.assetType,
+              h.symbol,
+              h.name,
+              h.exchange,
+              h.quantity,
+              avgMajor,
+              investedMajor,
+              h.currency,
+              h.accountId ? (accountNameById.get(h.accountId) ?? h.accountId) : '',
+              h.notes ?? '',
+            ];
+          }),
+        });
+        break;
+      }
+
+      case 'groups': {
+        const groups = await GroupModel.find({
+          deletedAt: null,
+          $or: [{ createdBy: userId }, { 'members.userId': userId }],
+        })
+          .lean()
+          .exec();
+        const groupIds = groups.map((g) => String(g._id));
+        const groupNameById = new Map(groups.map((g) => [String(g._id), g.name]));
+        const expenses =
+          groupIds.length > 0
+            ? await GroupExpenseModel.find({ groupId: { $in: groupIds }, deletedAt: null })
+                .sort({ date: -1 })
+                .lean()
+                .exec()
+            : [];
+
+        datasets.push({
+          module: 'groups',
+          tabName: GOOGLE_SHEETS_TAB_NAMES.groups,
+          columns: [
+            { header: 'Date', kind: 'date' },
+            { header: 'Group', kind: 'text' },
+            { header: 'Expense Title', kind: 'text' },
+            { header: 'Amount', kind: 'money' },
+            { header: 'Currency', kind: 'text' },
+            { header: 'Split Type', kind: 'text' },
+            { header: 'Category', kind: 'text' },
+            { header: 'Notes', kind: 'text' },
+          ],
+          rows: expenses.map((e) => [
+            isoDateOnly(e.date),
+            groupNameById.get(e.groupId) ?? e.groupId,
+            e.title,
+            fromMinor(e.amount, e.currency),
+            e.currency,
+            e.splitType,
+            e.category,
+            e.notes ?? '',
+          ]),
+        });
+        break;
+      }
+
+      case 'budgets': {
+        const docs = await BudgetModel.find({ userId, deletedAt: null }).lean().exec();
+        datasets.push({
+          module: 'budgets',
+          tabName: GOOGLE_SHEETS_TAB_NAMES.budgets,
+          columns: [
+            { header: 'Category', kind: 'text' },
+            { header: 'Period', kind: 'text' },
+            { header: 'Monthly Limit', kind: 'money' },
+            { header: 'Alert Threshold (%)', kind: 'number' },
+          ],
+          rows: docs.map((b) => [
+            b.categoryId ? (categoryNameById.get(b.categoryId) ?? b.categoryId) : 'Overall',
+            b.period,
+            fromMinor(b.amount, workspaceCurrency as CurrencyCode),
+            b.alertThreshold,
+          ]),
+        });
+        break;
+      }
+    }
+  }
+
+  return datasets;
+}
+
+class GoogleSheetsService {
+  /**
+   * Returns current Google Sheets connection status, spreadsheet link, and sync preferences.
+   */
+  async getStatus(userId: string): Promise<GoogleConnectionStatusDTO> {
+    await connectToDatabase();
+    const doc = await googleConnectionRepository.findActiveByUserId(userId);
+    return toStatusDto(doc);
+  }
+
+  /**
+   * Initiates the Web Server OAuth 2.0 flow with least-privilege Sheets & Drive file scopes
+   * and offline access for refresh token issuance.
+   */
+  initiateOAuthConnect(userId: string): {
+    authorizeUrl: string;
+    nonce: string;
+    redirectUri: string;
+    scopes: string[];
+  } {
+    const { state, nonce } = createGoogleSheetsOAuthState(userId);
+    const authorizeUrl = buildGoogleSheetsAuthorizeUrl(state);
+    return {
+      authorizeUrl,
+      nonce,
+      redirectUri: getGoogleSheetsRedirectUri(),
+      scopes: [...GOOGLE_SHEETS_SCOPES],
+    };
+  }
+
+  /**
+   * Completes the Google OAuth 2.0 callback, verifies the single-use CSRF state + cookie nonce,
+   * encrypts the refresh token with AES-256-GCM, and saves the GoogleConnection record.
+   */
+  async completeOAuthCallback(params: {
+    code: string;
+    state: string | undefined;
+    cookieNonce: string | undefined;
+    sessionUserId?: string;
+    fallbackEmail?: string;
+  }): Promise<{ email: string | null }> {
+    const boundUserId = consumeGoogleSheetsOAuthState(params.state, params.cookieNonce);
+    if (!boundUserId) {
+      throw new UnauthorizedError('OAuth state verification failed or expired. Please try again.');
+    }
+
+    if (params.sessionUserId && params.sessionUserId !== boundUserId) {
+      throw new UnauthorizedError('OAuth callback user mismatch. Please reconnect.');
+    }
+
+    await connectToDatabase();
+    const existing = await googleConnectionRepository.findActiveByUserId(boundUserId);
+    const exchanged = await exchangeGoogleSheetsCode(params.code);
+
+    let encryptedRefreshToken = existing?.encryptedRefreshToken ?? null;
+    if (exchanged.refreshToken) {
+      encryptedRefreshToken = encryptSecret(exchanged.refreshToken);
+    }
+
+    if (!encryptedRefreshToken) {
+      throw new ExternalServiceError(
+        'Google Sheets OAuth',
+        'Google did not issue an offline refresh token. Please remove prior access in your Google Account security settings and reconnect.',
+      );
+    }
+
+    const email = exchanged.email ?? existing?.email ?? params.fallbackEmail ?? null;
+
+    await googleConnectionRepository.upsertByUserId(boundUserId, {
+      email,
+      encryptedRefreshToken,
+      authMode: 'oauth_offline',
+      status: 'connected',
+      lastError: null,
+    });
+
+    logger.info('Google Sheets OAuth connection established', {
+      userId: boundUserId,
+      authMode: 'oauth_offline',
+    });
+
+    return { email };
+  }
+
+  /**
+   * Registers a live AI Studio Workspace popup connection so connection status, email,
+   * selected modules, and spreadsheet link persist in MongoDB while the short-lived
+   * access token stays exclusively in browser memory.
+   */
+  async registerWorkspacePopupConnection(
+    userId: string,
+    email: string,
+  ): Promise<GoogleConnectionStatusDTO> {
+    await connectToDatabase();
+    const existing = await googleConnectionRepository.findActiveByUserId(userId);
+    const updated = await googleConnectionRepository.upsertByUserId(userId, {
+      email: email.toLowerCase(),
+      authMode: existing?.encryptedRefreshToken ? 'oauth_offline' : 'workspace_popup',
+      status: 'connected',
+      lastError: null,
+    });
+    return toStatusDto(updated);
+  }
+
+  /**
+   * Updates user preferences for which modules to sync and whether automatic daily cron sync is enabled.
+   */
+  async updatePreferences(
+    userId: string,
+    input: UpdateGoogleSettingsInput,
+  ): Promise<GoogleConnectionStatusDTO> {
+    await connectToDatabase();
+    const existing = await googleConnectionRepository.findActiveByUserId(userId);
+
+    if (input.autoDailySync && !existing?.encryptedRefreshToken) {
+      throw new ValidationError(
+        'Automatic daily sync requires a saved offline Google OAuth connection (configured via GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).',
+      );
+    }
+
+    const patch: Partial<GoogleConnectionDocument> = {};
+    if (input.selectedModules) {
+      patch.selectedModules = input.selectedModules;
+    }
+    if (input.autoDailySync !== undefined) {
+      patch.autoDailySync = input.autoDailySync;
+    }
+
+    const updated = await googleConnectionRepository.upsertByUserId(userId, patch);
+    return toStatusDto(updated);
+  }
+
+  /**
+   * Syncs the user's selected financial modules into their single 'FinFlow Data' Google Sheet.
+   * Uses the decrypted AES-256-GCM refresh token if stored, or a verified short-lived
+   * Workspace access token passed via header in live preview mode.
+   */
+  async syncNow(
+    userId: string,
+    options: {
+      modules?: readonly GoogleSheetsSyncModule[];
+      workspaceCurrency?: string;
+      googleAccessToken?: string | null;
+      userEmail?: string;
+      trigger: GoogleSyncTrigger;
+    },
+  ): Promise<GoogleSyncResultDTO> {
+    await connectToDatabase();
+    const startedAt = Date.now();
+    let connection = await googleConnectionRepository.findActiveByUserId(userId);
+
+    if (!connection && options.googleAccessToken) {
+      connection = await googleConnectionRepository.upsertByUserId(userId, {
+        email: options.userEmail ?? null,
+        authMode: 'workspace_popup',
+        status: 'connected',
+        lastError: null,
+      });
+    }
+
+    if (!connection || connection.status === 'disconnected') {
+      throw new ValidationError('Connect your Google account before syncing to Google Sheets.');
+    }
+
+    let decryptedRefreshToken: string | null = null;
+    if (connection.encryptedRefreshToken) {
+      try {
+        decryptedRefreshToken = decryptSecret(connection.encryptedRefreshToken);
+      } catch (err) {
+        logger.error('Failed to decrypt stored Google refresh token', { userId, error: err });
+        await googleConnectionRepository.upsertByUserId(userId, {
+          status: 'token_expired',
+          encryptedRefreshToken: null,
+          autoDailySync: false,
+          lastError: 'Stored Google token could not be decrypted. Please reconnect Google Sheets.',
+        });
+        throw new AppError(
+          'Your Google Sheets connection needs to be reauthorized. Please reconnect.',
+          ERROR_CODES.UNAUTHORIZED,
+          HTTP_STATUS.UNAUTHORIZED,
+        );
+      }
+    }
+
+    const accessToken = options.googleAccessToken?.trim() || null;
+    if (!decryptedRefreshToken && !accessToken) {
+      throw new AppError(
+        'Your Google session has expired. Please reconnect Google Sheets to sync.',
+        ERROR_CODES.UNAUTHORIZED,
+        HTTP_STATUS.UNAUTHORIZED,
+      );
+    }
+
+    const targetModules =
+      options.modules && options.modules.length > 0
+        ? options.modules
+        : connection.selectedModules.length > 0
+          ? connection.selectedModules
+          : [...GOOGLE_SHEETS_SYNC_MODULES];
+
+    const currencyCode = options.workspaceCurrency || DEFAULT_CURRENCY;
+
+    await googleConnectionRepository.upsertByUserId(userId, {
+      status: 'syncing',
+      selectedModules: [...targetModules],
+      lastError: null,
+    });
+
+    try {
+      const authClient = createSheetsAuthClient({
+        refreshToken: decryptedRefreshToken,
+        accessToken: decryptedRefreshToken ? null : accessToken,
+      });
+
+      const datasets = await buildModuleDatasets(userId, targetModules, currencyCode);
+      const syncedAt = new Date();
+      const result = await syncDatasetsToGoogleSheets({
+        authClient,
+        existingSpreadsheetId: connection.spreadsheetId,
+        currencyCode,
+        datasets,
+        syncedAtIso: syncedAt.toISOString(),
+      });
+
+      const durationMs = Date.now() - startedAt;
+
+      await googleConnectionRepository.upsertByUserId(userId, {
+        status: 'connected',
+        spreadsheetId: result.spreadsheetId,
+        spreadsheetUrl: result.spreadsheetUrl,
+        lastSyncedAt: syncedAt,
+        lastError: null,
+        lastSyncSummary: {
+          rowsWritten: result.rowsWritten,
+          tabsSynced: result.tabsSynced,
+          durationMs,
+          triggeredBy: options.trigger,
+        },
+      });
+
+      logger.info('Google Sheets sync completed', {
+        userId,
+        trigger: options.trigger,
+        rowsWritten: result.rowsWritten,
+        chunksWritten: result.chunksWritten,
+        durationMs,
+      });
+
+      return {
+        ...result,
+        durationMs,
+        syncedAt: syncedAt.toISOString(),
+      };
+    } catch (error) {
+      if (isGoogleTokenRevokedError(error)) {
+        const reconnectMessage =
+          'Your Google Sheets authorization expired or was revoked. Please reconnect Google Sheets.';
+        await googleConnectionRepository.upsertByUserId(userId, {
+          status: 'token_expired',
+          encryptedRefreshToken: decryptedRefreshToken ? null : connection.encryptedRefreshToken,
+          autoDailySync: false,
+          lastError: reconnectMessage,
+        });
+        throw new AppError(reconnectMessage, ERROR_CODES.UNAUTHORIZED, HTTP_STATUS.UNAUTHORIZED);
+      }
+
+      const safeMessage =
+        error instanceof Error
+          ? error.message.slice(0, 300)
+          : 'Google Sheets sync failed due to an upstream API error.';
+
+      await googleConnectionRepository.upsertByUserId(userId, {
+        status: 'error',
+        lastError: safeMessage,
+      });
+
+      if (error instanceof AppError) {
+        throw error;
+      }
+      throw new ExternalServiceError('Google Sheets', safeMessage);
+    }
+  }
+
+  /**
+   * Revokes any stored Google refresh token and disconnects FinFlow from Google Sheets.
+   * The user's existing 'FinFlow Data' spreadsheet remains untouched in their Google Drive.
+   */
+  async disconnect(userId: string): Promise<GoogleConnectionStatusDTO> {
+    await connectToDatabase();
+    const existing = await googleConnectionRepository.findActiveByUserId(userId);
+
+    if (existing?.encryptedRefreshToken) {
+      try {
+        const refreshToken = decryptSecret(existing.encryptedRefreshToken);
+        await revokeGoogleRefreshToken(refreshToken);
+      } catch {
+        // Proceed with local disconnect even if token decryption or remote revocation fails
+      }
+    }
+
+    const updated = await googleConnectionRepository.upsertByUserId(userId, {
+      status: 'disconnected',
+      email: null,
+      encryptedRefreshToken: null,
+      spreadsheetId: null,
+      spreadsheetUrl: null,
+      autoDailySync: false,
+      lastError: null,
+    });
+
+    logger.info('Google Sheets connection disconnected', { userId });
+    return toStatusDto(updated);
+  }
+
+  /**
+   * Daily Vercel Cron job syncing all connected accounts that opted into automatic daily sync
+   * and have a valid encrypted offline refresh token.
+   */
+  async runDailyCronSync(): Promise<{
+    evaluated: number;
+    synced: number;
+    tokenExpired: number;
+    failed: number;
+  }> {
+    await connectToDatabase();
+    const eligible = await googleConnectionRepository.findConnectionsEligibleForDailySync();
+    let synced = 0;
+    let tokenExpired = 0;
+    let failed = 0;
+
+    for (const connection of eligible) {
+      try {
+        const userDoc = await UserModel.findById(connection.userId)
+          .select('currency email')
+          .lean()
+          .exec();
+        await this.syncNow(connection.userId, {
+          modules: connection.selectedModules,
+          workspaceCurrency: userDoc?.currency ?? DEFAULT_CURRENCY,
+          userEmail: userDoc?.email,
+          trigger: 'cron',
+        });
+        synced += 1;
+      } catch (error) {
+        if (error instanceof AppError && error.statusCode === HTTP_STATUS.UNAUTHORIZED) {
+          tokenExpired += 1;
+        } else {
+          failed += 1;
+        }
+        logger.warn('Daily Google Sheets cron sync failed for user', {
+          userId: connection.userId,
+          error,
+        });
+      }
+    }
+
+    return {
+      evaluated: eligible.length,
+      synced,
+      tokenExpired,
+      failed,
+    };
+  }
+}
+
+export const googleSheetsService = new GoogleSheetsService();
