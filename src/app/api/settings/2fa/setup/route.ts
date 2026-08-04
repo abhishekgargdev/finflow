@@ -1,0 +1,11 @@
+import { apiSuccess } from '@/lib/api-response';
+import { withApi } from '@/lib/with-api';
+import { settingsService } from '@/modules/settings/server';
+
+export const POST = withApi(
+  async (_req, ctx) => {
+    const data = await settingsService.setupTotp(ctx.user!.id);
+    return apiSuccess(data, { requestId: ctx.requestId });
+  },
+  { requireAuth: true, rateLimit: 'AUTH_STRICT' },
+);
