@@ -1,0 +1,73 @@
+{
+  "documents": [
+    {
+      "id": "675c8a91e4b012a4f0001101",
+      "title": "HDFC Health Insurance Policy 2026-27",
+      "type": "policy",
+      "tags": ["health", "insurance", "80d", "hdfc"],
+      "linkedEntity": null,
+      "file": {
+        "url": "/api/documents/675c8a91e4b012a4f0001101/download",
+        "name": "hdfc-ergo-optima-2026.pdf",
+        "size": 482910,
+        "mimeType": "application/pdf",
+        "storageProvider": "s3",
+        "inlinePreviewable": true
+      },
+      "expiryDate": "2027-03-31T00:00:00.000Z",
+      "expiryStatus": "valid",
+      "daysUntilExpiry": 108,
+      "expiryReminderSentAt": null,
+      "notes": "Family floater policy #POL-992817; auto-renewal disabled.",
+      "createdAt": "2026-12-01T08:15:00.000Z",
+      "updatedAt": "2026-12-01T08:15:00.000Z"
+    },
+    {
+      "id": "675c8a91e4b012a4f0001102",
+      "title": "FY 2025-26 ITR-V Acknowledgement",
+      "type": "tax",
+      "tags": ["itr", "tax", "fy26"],
+      "linkedEntity": null,
+      "file": {
+        "url": "/api/documents/675c8a91e4b012a4f0001102/download",
+        "name": "itr-v-ay2026-27.pdf",
+        "size": 195400,
+        "mimeType": "application/pdf",
+        "storageProvider": "vercel_blob",
+        "inlinePreviewable": true
+      },
+      "expiryDate": null,
+      "expiryStatus": "none",
+      "daysUntilExpiry": null,
+      "expiryReminderSentAt": null,
+      "notes": "E-verified via Aadhaar OTP on 2026-07-18.",
+      "createdAt": "2026-07-18T11:30:00.000Z",
+      "updatedAt": "2026-07-18T11:30:00.000Z"
+    },
+    {
+      "id": "675c8a91e4b012a4f0001103",
+      "title": "Home Loan Amortization & Agreement",
+      "type": "agreement",
+      "tags": ["home-loan", "sbi", "property"],
+      "linkedEntity": {
+        "type": "loan",
+        "id": "675c1000e4b012a4f0009901"
+      },
+      "file": {
+        "url": "/api/documents/675c8a91e4b012a4f0001103/download",
+        "name": "sbi-home-loan-schedule.xlsx",
+        "size": 84120,
+        "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "storageProvider": "s3",
+        "inlinePreviewable": false
+      },
+      "expiryDate": "2026-12-25T00:00:00.000Z",
+      "expiryStatus": "expiring_soon",
+      "daysUntilExpiry": 12,
+      "expiryReminderSentAt": null,
+      "notes": "Interest rate reset scheduled at year-end.",
+      "createdAt": "2026-11-12T09:00:00.000Z",
+      "updatedAt": "2026-11-12T09:00:00.000Z"
+    }
+  ]
+}
