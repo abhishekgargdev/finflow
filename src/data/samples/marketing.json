@@ -1,0 +1,13 @@
+{
+  "contactMessage": {
+    "name": "Aarav Sharma",
+    "email": "aarav@example.com",
+    "subject": "Question about Google Sheets sync",
+    "message": "Does FinFlow support syncing multiple currencies into separate columns in the Summary tab?"
+  },
+  "subscriber": {
+    "email": "updates@example.com",
+    "source": "footer",
+    "status": "active"
+  }
+}
