@@ -1,0 +1,101 @@
+{
+  "bills": [
+    {
+      "name": "Apartment Rent",
+      "type": "rent",
+      "amount": 2500000,
+      "amountType": "fixed",
+      "currency": "INR",
+      "frequency": "monthly",
+      "dueDay": 5,
+      "reminderDaysBefore": [5, 2, 1],
+      "autoPay": false,
+      "status": "active",
+      "provider": "Landlord",
+      "notes": "NEFT transfer before 5th of every month",
+      "url": ""
+    },
+    {
+      "name": "Netflix Premium 4K",
+      "type": "subscription",
+      "amount": 64900,
+      "amountType": "fixed",
+      "currency": "INR",
+      "frequency": "monthly",
+      "dueDay": 14,
+      "reminderDaysBefore": [3, 1],
+      "autoPay": true,
+      "status": "active",
+      "provider": "Netflix",
+      "notes": "Family streaming plan",
+      "url": "https://www.netflix.com/YourAccount"
+    },
+    {
+      "name": "BESCOM Electricity",
+      "type": "utility",
+      "amount": 240000,
+      "amountType": "estimated",
+      "currency": "INR",
+      "frequency": "monthly",
+      "dueDay": 18,
+      "reminderDaysBefore": [7, 3, 1],
+      "autoPay": false,
+      "status": "active",
+      "provider": "BESCOM",
+      "notes": "Variable summer usage",
+      "url": "https://bescom.karnataka.gov.in"
+    },
+    {
+      "name": "Term Life Insurance",
+      "type": "insurance",
+      "amount": 1850000,
+      "amountType": "fixed",
+      "currency": "INR",
+      "frequency": "yearly",
+      "dueDay": 22,
+      "reminderDaysBefore": [30, 14, 7, 1],
+      "autoPay": false,
+      "status": "active",
+      "provider": "HDFC Life",
+      "notes": "Annual policy renewal eligible under 80C",
+      "url": "https://www.hdfclife.com"
+    }
+  ],
+  "sampleCalendarEvents": [
+    {
+      "kind": "salary",
+      "title": "Monthly Salary",
+      "date": "2026-12-01",
+      "amountMinor": 14500000,
+      "direction": "inflow"
+    },
+    {
+      "kind": "sip",
+      "title": "SIP · NIFTYBEES",
+      "date": "2026-12-05",
+      "amountMinor": 1500000,
+      "direction": "outflow"
+    },
+    {
+      "kind": "bill",
+      "title": "Apartment Rent",
+      "date": "2026-12-05",
+      "amountMinor": 2500000,
+      "direction": "outflow"
+    },
+    {
+      "kind": "subscription",
+      "title": "Netflix Premium 4K",
+      "date": "2026-12-14",
+      "amountMinor": 64900,
+      "direction": "outflow"
+    },
+    {
+      "kind": "credit_card",
+      "title": "HDFC Regalia Due",
+      "date": "2026-12-20",
+      "amountMinor": 1824000,
+      "direction": "outflow"
+    }
+  ]
+}
