@@ -1,0 +1,63 @@
+{
+  "savedReports": [
+    {
+      "name": "Quarterly Living & Utilities Breakdown",
+      "description": "Tracks housing, utilities, and grocery categories grouped by month with previous-period comparison.",
+      "reportType": "custom",
+      "isPinned": true,
+      "config": {
+        "datePreset": "last_3_months",
+        "compare": "previous_period",
+        "groupBy": "category",
+        "metric": "sum",
+        "dataSource": "expenses",
+        "chartType": "bar",
+        "filters": {
+          "accountIds": [],
+          "categoryIds": [],
+          "tags": [],
+          "deductibleCategoryIds": []
+        }
+      }
+    },
+    {
+      "name": "FY 2025-26 Tax Helper Snapshot",
+      "description": "April-to-March financial year income by source, interest/dividends, and flagged 80C/80D deductible categories.",
+      "reportType": "tax_helper",
+      "isPinned": true,
+      "config": {
+        "datePreset": "current_fy",
+        "financialYearStart": 2025,
+        "compare": "previous_year",
+        "groupBy": "category",
+        "metric": "sum",
+        "dataSource": "all",
+        "chartType": "bar",
+        "filters": {
+          "accountIds": [],
+          "categoryIds": [],
+          "tags": [],
+          "deductibleCategoryIds": []
+        }
+      }
+    }
+  ],
+  "schedules": [
+    {
+      "name": "Monthly Executive Summary PDF",
+      "reportType": "monthly_summary",
+      "frequency": "monthly",
+      "dayOfWeek": 1,
+      "dayOfMonth": 1,
+      "active": true
+    },
+    {
+      "name": "Weekly Cash Flow Pulse",
+      "reportType": "cash_flow",
+      "frequency": "weekly",
+      "dayOfWeek": 1,
+      "dayOfMonth": 1,
+      "active": true
+    }
+  ]
+}
