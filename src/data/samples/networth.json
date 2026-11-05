@@ -1,0 +1,102 @@
+{
+  "description": "Sample non-market assets, liabilities, and monthly net worth snapshots for FinFlow Net Worth module (values in integer paise / minor units; INR default)",
+  "currency": "INR",
+  "assets": [
+    {
+      "name": "TODO-VERIFY: 2BHK Apartment",
+      "type": "property",
+      "currency": "INR",
+      "purchaseDate": "2021-06-15T00:00:00.000Z",
+      "purchaseValue": 850000000,
+      "currentValue": 1080000000,
+      "appreciationRate": 6.5,
+      "depreciationRate": null,
+      "notes": "Sample residential property record",
+      "documents": [
+        {
+          "name": "Sale Deed Copy",
+          "url": "/documents/sample-sale-deed"
+        }
+      ],
+      "aiValuationReminderEnabled": true
+    },
+    {
+      "name": "TODO-VERIFY: Compact SUV",
+      "type": "vehicle",
+      "currency": "INR",
+      "purchaseDate": "2023-03-10T00:00:00.000Z",
+      "purchaseValue": 145000000,
+      "currentValue": 105000000,
+      "appreciationRate": null,
+      "depreciationRate": 15,
+      "notes": "Sample vehicle with IDV depreciation tracking",
+      "documents": [],
+      "aiValuationReminderEnabled": true
+    },
+    {
+      "name": "TODO-VERIFY: 24K Gold Coins (50g)",
+      "type": "gold_physical",
+      "currency": "INR",
+      "purchaseDate": "2022-10-20T00:00:00.000Z",
+      "purchaseValue": 26000000,
+      "currentValue": 39000000,
+      "appreciationRate": 8,
+      "depreciationRate": null,
+      "notes": "Hallmarked physical gold bullion",
+      "documents": [],
+      "aiValuationReminderEnabled": true
+    }
+  ],
+  "liabilities": [
+    {
+      "name": "TODO-VERIFY: Home Loan",
+      "type": "home_loan",
+      "currency": "INR",
+      "outstanding": 520000000,
+      "interestRate": 8.65,
+      "emi": 5400000,
+      "linkedLoanId": null,
+      "lenderName": "Sample Housing Bank",
+      "notes": "Floating rate mortgage"
+    },
+    {
+      "name": "TODO-VERIFY: Auto Loan",
+      "type": "car_loan",
+      "currency": "INR",
+      "outstanding": 62000000,
+      "interestRate": 9.1,
+      "emi": 1950000,
+      "linkedLoanId": null,
+      "lenderName": "Sample Auto Finance",
+      "notes": "5-year tenure"
+    }
+  ],
+  "snapshots": [
+    {
+      "monthKey": "2026-07",
+      "accountsMinor": 65000000,
+      "investmentsMinor": 185000000,
+      "assetsMinor": 1224000000,
+      "liabilitiesMinor": 595000000,
+      "borrowedLoansMinor": 15000000,
+      "creditCardDebtMinor": 3200000,
+      "totalAssetsMinor": 1474000000,
+      "totalLiabilitiesMinor": 613200000,
+      "netWorthMinor": 860800000,
+      "source": "cron"
+    },
+    {
+      "monthKey": "2026-08",
+      "accountsMinor": 71000000,
+      "investmentsMinor": 194000000,
+      "assetsMinor": 1224000000,
+      "liabilitiesMinor": 582000000,
+      "borrowedLoansMinor": 12000000,
+      "creditCardDebtMinor": 2500000,
+      "totalAssetsMinor": 1489000000,
+      "totalLiabilitiesMinor": 596500000,
+      "netWorthMinor": 892500000,
+      "source": "cron"
+    }
+  ]
+}
