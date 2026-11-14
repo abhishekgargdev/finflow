@@ -1,0 +1,61 @@
+{
+  "query": "hdfc",
+  "totalResults": 3,
+  "tookMs": 14,
+  "groups": [
+    {
+      "group": "accounts",
+      "label": "Accounts",
+      "totalMatched": 1,
+      "items": [
+        {
+          "id": "67f201000000000000000101",
+          "group": "accounts",
+          "subType": "bank",
+          "title": "HDFC Savings",
+          "subtitle": "HDFC Bank · •••• 4821 · bank",
+          "href": "/accounts",
+          "amountMinor": 24850000,
+          "currency": "INR",
+          "dateIso": null
+        }
+      ]
+    },
+    {
+      "group": "holdings",
+      "label": "Holdings",
+      "totalMatched": 1,
+      "items": [
+        {
+          "id": "67f201000000000000000201",
+          "group": "holdings",
+          "subType": "stock",
+          "title": "HDFC Bank Ltd",
+          "subtitle": "HDFCBANK · NSE · 25 units",
+          "href": "/investments",
+          "amountMinor": 4125000,
+          "currency": "INR",
+          "dateIso": null
+        }
+      ]
+    },
+    {
+      "group": "transactions",
+      "label": "Transactions",
+      "totalMatched": 1,
+      "items": [
+        {
+          "id": "67f201000000000000000301",
+          "group": "transactions",
+          "subType": "expense",
+          "title": "HDFC Ergo Health Insurance",
+          "subtitle": "Expense · UPI",
+          "href": "/expenses?search=HDFC%20Ergo%20Health%20Insurance",
+          "amountMinor": -1850000,
+          "currency": "INR",
+          "dateIso": "2026-04-02T09:15:00.000Z"
+        }
+      ]
+    }
+  ]
+}
