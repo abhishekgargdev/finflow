@@ -1,0 +1,49 @@
+{
+  "overview": {
+    "stats": {
+      "totalUsers": 148,
+      "activeUsers7d": 62,
+      "newUsersToday": 4,
+      "newUsers7d": 19,
+      "disabledUsers": 2,
+      "totalRecords": 18420,
+      "storageBytes": 48234496,
+      "storageDocumentCount": 214,
+      "openInboxCount": 5,
+      "activeSubscribers": 94
+    },
+    "dailySignups": [
+      { "date": "2026-12-10", "label": "10 Dec", "count": 2 },
+      { "date": "2026-12-11", "label": "11 Dec", "count": 4 },
+      { "date": "2026-12-12", "label": "12 Dec", "count": 3 },
+      { "date": "2026-12-13", "label": "13 Dec", "count": 5 },
+      { "date": "2026-12-14", "label": "14 Dec", "count": 1 },
+      { "date": "2026-12-15", "label": "15 Dec", "count": 4 }
+    ],
+    "recordsByModule": [
+      { "module": "expenses", "label": "Expenses", "count": 9840 },
+      { "module": "incomes", "label": "Incomes", "count": 1420 },
+      { "module": "accounts", "label": "Accounts", "count": 512 },
+      { "module": "bills", "label": "Bills & Subs", "count": 680 },
+      { "module": "documents", "label": "Documents", "count": 214 }
+    ],
+    "featureFlags": {
+      "showPricingPage": true,
+      "signupsOpen": true,
+      "aiEnabled": true,
+      "maintenanceMode": false,
+      "maintenanceMessage": "FinFlow is undergoing brief scheduled maintenance. Your data is safe and service will resume shortly.",
+      "updatedBy": "owner@finflow.app",
+      "updatedAt": "2026-12-15T01:00:00.000Z"
+    }
+  },
+  "sampleAnnouncement": {
+    "title": "FinFlow v1.9 Owner Console",
+    "message": "Scheduled maintenance is complete and all financial sync services are running normally.",
+    "severity": "info",
+    "ctaLabel": "Read changelog",
+    "ctaUrl": "/changelog",
+    "active": true,
+    "dismissible": true
+  }
+}
