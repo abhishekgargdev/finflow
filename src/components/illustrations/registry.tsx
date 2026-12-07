@@ -1,0 +1,142 @@
+'use client';
+
+import type { ComponentType } from 'react';
+import {
+  BankIllustration,
+  CashIllustration,
+  CategoryIllustration,
+  ExpenseIllustration,
+  HeroDashboardIllustration,
+  IncomeIllustration,
+  WalletIllustration,
+} from './finance-core';
+import {
+  ClockExpiredIllustration,
+  EmailEnvelopeIllustration,
+  EnvelopeCheckIllustration,
+  KeyLockIllustration,
+  LockedIllustration,
+  MobilePwaPhoneIllustration,
+  RocketGrowthIllustration,
+  SecurityShieldIllustration,
+  ShieldPhoneIllustration,
+} from './security-auth';
+import {
+  EmptyBoxIllustration,
+  ForbiddenIllustration,
+  MaintenanceIllustration,
+  OfflineIllustration,
+  SearchNotFoundIllustration,
+  ServerErrorIllustration,
+  SuccessCheckIllustration,
+} from './system-states';
+import type { IllustrationKey, IllustrationMeta, IllustrationProps } from './types';
+import {
+  AiOrbIllustration,
+  AssetVaultIllustration,
+  GoalTargetIllustration,
+  GroupSplitIllustration,
+  InvestmentGrowthIllustration,
+  LendingHandshakeIllustration,
+} from './wealth-collab';
+import {
+  ActivityLogIllustration,
+  CalendarBillsIllustration,
+  DocumentsIllustration,
+  HelpGuideIllustration,
+  InsightsChartIllustration,
+  NotificationsIllustration,
+  ReportsIllustration,
+  SettingsGearIllustration,
+  TrashBinIllustration,
+} from './workspace-analytics';
+
+export const ILLUSTRATION_COMPONENTS: Record<IllustrationKey, ComponentType<IllustrationProps>> = {
+  heroDashboard: HeroDashboardIllustration,
+  wallet: WalletIllustration,
+  bank: BankIllustration,
+  cash: CashIllustration,
+  income: IncomeIllustration,
+  expense: ExpenseIllustration,
+  category: CategoryIllustration,
+  groupSplit: GroupSplitIllustration,
+  lendingHandshake: LendingHandshakeIllustration,
+  investmentGrowth: InvestmentGrowthIllustration,
+  aiOrb: AiOrbIllustration,
+  reports: ReportsIllustration,
+  insightsChart: InsightsChartIllustration,
+  documents: DocumentsIllustration,
+  notifications: NotificationsIllustration,
+  calendarBills: CalendarBillsIllustration,
+  securityShield: SecurityShieldIllustration,
+  mobilePwaPhone: MobilePwaPhoneIllustration,
+  emailEnvelope: EmailEnvelopeIllustration,
+  envelopeCheck: EnvelopeCheckIllustration,
+  keyLock: KeyLockIllustration,
+  rocketGrowth: RocketGrowthIllustration,
+  shieldPhone: ShieldPhoneIllustration,
+  clockExpired: ClockExpiredIllustration,
+  successCheck: SuccessCheckIllustration,
+  emptyBox: EmptyBoxIllustration,
+  searchNotFound: SearchNotFoundIllustration,
+  offline: OfflineIllustration,
+  serverError: ServerErrorIllustration,
+  maintenance: MaintenanceIllustration,
+  locked: LockedIllustration,
+  forbidden: ForbiddenIllustration,
+  goalTarget: GoalTargetIllustration,
+  assetVault: AssetVaultIllustration,
+  trashBin: TrashBinIllustration,
+  activityLog: ActivityLogIllustration,
+  helpGuide: HelpGuideIllustration,
+  settingsGear: SettingsGearIllustration,
+};
+
+export const ILLUSTRATION_METADATA: readonly IllustrationMeta[] = [
+  { key: 'heroDashboard', label: 'Hero Dashboard', category: 'finance', defaultAlt: 'FinFlow personal finance dashboard overview' },
+  { key: 'wallet', label: 'Wallet', category: 'finance', defaultAlt: 'Multi-currency wallet and linked cards' },
+  { key: 'bank', label: 'Bank', category: 'finance', defaultAlt: 'Bank institution accounts ledger' },
+  { key: 'cash', label: 'Cash', category: 'finance', defaultAlt: 'Cash notes and reserve balance' },
+  { key: 'income', label: 'Income', category: 'finance', defaultAlt: 'Incoming salary and revenue streams' },
+  { key: 'expense', label: 'Expense', category: 'finance', defaultAlt: 'Expense receipt and spending tracker' },
+  { key: 'category', label: 'Category', category: 'finance', defaultAlt: 'Structured spending and income categories' },
+  { key: 'groupSplit', label: 'Group Split', category: 'wealth', defaultAlt: 'Shared group expense splitting network' },
+  { key: 'lendingHandshake', label: 'Lending Handshake', category: 'wealth', defaultAlt: 'Loans and personal lending settlements' },
+  { key: 'investmentGrowth', label: 'Investment Growth', category: 'wealth', defaultAlt: 'Portfolio compounding and XIRR growth' },
+  { key: 'goalTarget', label: 'Goal Target', category: 'wealth', defaultAlt: 'Savings goal milestone target' },
+  { key: 'assetVault', label: 'Asset Vault', category: 'wealth', defaultAlt: 'Net worth assets and liabilities vault' },
+  { key: 'aiOrb', label: 'AI Assistant Orb', category: 'wealth', defaultAlt: 'Grounded AI financial advisor orb' },
+  { key: 'reports', label: 'Reports', category: 'workspace', defaultAlt: 'Financial statements and Excel reports' },
+  { key: 'insightsChart', label: 'Insights Chart', category: 'workspace', defaultAlt: 'Custom Insights Studio chart builder' },
+  { key: 'documents', label: 'Documents', category: 'workspace', defaultAlt: 'Encrypted document vault archive' },
+  { key: 'notifications', label: 'Notifications', category: 'workspace', defaultAlt: 'Budget and bill reminder alerts' },
+  { key: 'calendarBills', label: 'Calendar & Bills', category: 'workspace', defaultAlt: 'Recurring bills and due date calendar' },
+  { key: 'trashBin', label: 'Trash Bin', category: 'workspace', defaultAlt: 'Recoverable soft-deleted records' },
+  { key: 'activityLog', label: 'Activity Log', category: 'workspace', defaultAlt: 'Audit history and record timeline' },
+  { key: 'helpGuide', label: 'Help Guide', category: 'workspace', defaultAlt: 'Help Center guides and documentation' },
+  { key: 'settingsGear', label: 'Settings Gear', category: 'workspace', defaultAlt: 'Workspace and security preferences' },
+  { key: 'securityShield', label: 'Security Shield', category: 'auth', defaultAlt: 'Session and cryptographic vault shield' },
+  { key: 'mobilePwaPhone', label: 'Mobile PWA Phone', category: 'auth', defaultAlt: 'Installable Progressive Web App mobile view' },
+  { key: 'emailEnvelope', label: 'Email Envelope', category: 'auth', defaultAlt: 'Encrypted recovery email message' },
+  { key: 'envelopeCheck', label: 'Envelope Verified', category: 'auth', defaultAlt: 'Verified email confirmation message' },
+  { key: 'keyLock', label: 'Key & Lock', category: 'auth', defaultAlt: 'Password reset key and security lock' },
+  { key: 'rocketGrowth', label: 'Rocket Growth', category: 'auth', defaultAlt: 'Launch your personal finance workspace' },
+  { key: 'shieldPhone', label: 'Shield & Phone (2FA)', category: 'auth', defaultAlt: 'Two-factor authenticator app verification' },
+  { key: 'locked', label: 'Locked', category: 'auth', defaultAlt: 'Account temporarily locked protection' },
+  { key: 'clockExpired', label: 'Clock Expired', category: 'auth', defaultAlt: 'Session expired clock indicator' },
+  { key: 'successCheck', label: 'Success Check', category: 'system', defaultAlt: 'Action verified and completed' },
+  { key: 'emptyBox', label: 'Empty Box', category: 'system', defaultAlt: 'No items added yet' },
+  { key: 'searchNotFound', label: 'Search Not Found', category: 'system', defaultAlt: 'No matching results or 404 page' },
+  { key: 'offline', label: 'Offline', category: 'system', defaultAlt: 'Offline mode with local sync queue' },
+  { key: 'serverError', label: 'Server Error', category: 'system', defaultAlt: 'Temporary system or network error' },
+  { key: 'maintenance', label: 'Maintenance', category: 'system', defaultAlt: 'Scheduled maintenance in progress' },
+  { key: 'forbidden', label: 'Forbidden', category: 'system', defaultAlt: 'Restricted resource access' },
+] as const;
+
+export function Illustration({
+  name,
+  ...props
+}: IllustrationProps & { name: IllustrationKey }) {
+  const Component = ILLUSTRATION_COMPONENTS[name];
+  return <Component {...props} />;
+}
