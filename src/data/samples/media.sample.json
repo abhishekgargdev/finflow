@@ -1,0 +1,93 @@
+{
+  "assets": [
+    {
+      "id": "6760a1000000000000000001",
+      "workspaceId": "ws_sample_01",
+      "userId": "user_sample_01",
+      "kind": "receipt",
+      "publicId": "finflow/production/ws_sample_01/receipt/9f3c7d10-receipt-01",
+      "folder": "finflow/production/ws_sample_01/receipt",
+      "resourceType": "image",
+      "deliveryType": "authenticated",
+      "format": "webp",
+      "mimeType": "image/webp",
+      "bytes": 248320,
+      "width": 1200,
+      "height": 1600,
+      "originalName": "grocery-bill-dec.webp",
+      "linkedEntity": {
+        "entityType": "expense",
+        "entityId": "6760a1000000000000000099"
+      },
+      "status": "active",
+      "temporary": false,
+      "expiresAt": null,
+      "createdAt": "2026-12-16T08:30:00.000Z"
+    },
+    {
+      "id": "6760a1000000000000000002",
+      "workspaceId": "ws_sample_01",
+      "userId": "user_sample_01",
+      "kind": "document",
+      "publicId": "finflow/production/ws_sample_01/document/4a11c820-policy-pdf",
+      "folder": "finflow/production/ws_sample_01/document",
+      "resourceType": "image",
+      "deliveryType": "authenticated",
+      "format": "pdf",
+      "mimeType": "application/pdf",
+      "bytes": 1420800,
+      "width": 595,
+      "height": 842,
+      "originalName": "health-insurance-fy26.pdf",
+      "linkedEntity": {
+        "entityType": "document",
+        "entityId": "6760a1000000000000000105"
+      },
+      "status": "active",
+      "temporary": false,
+      "expiresAt": null,
+      "createdAt": "2026-12-16T09:15:00.000Z"
+    },
+    {
+      "id": "6760a1000000000000000003",
+      "workspaceId": "ws_sample_01",
+      "userId": "user_sample_01",
+      "kind": "avatar",
+      "publicId": "finflow/production/ws_sample_01/avatar/2b90ef11-profile",
+      "folder": "finflow/production/ws_sample_01/avatar",
+      "resourceType": "image",
+      "deliveryType": "upload",
+      "format": "webp",
+      "mimeType": "image/webp",
+      "bytes": 46200,
+      "width": 512,
+      "height": 512,
+      "originalName": "profile-square.webp",
+      "linkedEntity": {
+        "entityType": "user",
+        "entityId": "user_sample_01"
+      },
+      "status": "active",
+      "temporary": false,
+      "expiresAt": null,
+      "createdAt": "2026-12-16T07:00:00.000Z"
+    }
+  ],
+  "usage": {
+    "workspaceUsedBytes": 1715320,
+    "workspaceAssetsCount": 3,
+    "breakdown": [
+      { "kind": "document", "count": 1, "bytes": 1420800 },
+      { "kind": "receipt", "count": 1, "bytes": 248320 },
+      { "kind": "avatar", "count": 1, "bytes": 46200 }
+    ],
+    "cloudinaryConfigured": true,
+    "planName": "Free",
+    "planUsedBytes": 1715320,
+    "planLimitBytes": 1073741824,
+    "usagePct": 0.16,
+    "warningThresholdPct": 80,
+    "isNearLimit": false,
+    "resourcesCount": 3
+  }
+}
