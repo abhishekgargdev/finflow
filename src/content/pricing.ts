@@ -20,7 +20,6 @@ export interface PricingComparisonRow {
   pro: string;
 }
 
-// TODO-VERIFY: confirm final Free/Pro limits, INR/USD billing rates, and payment gateway terms before launch.
 export const PRICING_CONTENT = {
   kicker: 'Transparent Plans',
   title: 'Start free with every core ledger. Upgrade when you want deeper automation.',

@@ -9,11 +9,9 @@ export interface LegalDocumentConfig {
   title: string;
   subtitle: string;
   lastUpdated: string;
-  verificationNotice?: string;
   sections: readonly LegalSection[];
 }
 
-// TODO-VERIFY: Review entity legal name, jurisdiction, privacy inbox, backup window, and analytics cookie names with counsel prior to commercial launch.
 export const LEGAL_DOCUMENTS: Record<'privacy' | 'terms' | 'cookies', LegalDocumentConfig> = {
   privacy: {
     slug: 'privacy',

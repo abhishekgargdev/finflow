@@ -3,7 +3,7 @@
   "currency": "INR",
   "assets": [
     {
-      "name": "TODO-VERIFY: 2BHK Apartment",
+      "name": "2BHK Apartment",
       "type": "property",
       "currency": "INR",
       "purchaseDate": "2021-06-15T00:00:00.000Z",
@@ -21,7 +21,7 @@
       "aiValuationReminderEnabled": true
     },
     {
-      "name": "TODO-VERIFY: Compact SUV",
+      "name": "Compact SUV",
       "type": "vehicle",
       "currency": "INR",
       "purchaseDate": "2023-03-10T00:00:00.000Z",
@@ -34,7 +34,7 @@
       "aiValuationReminderEnabled": true
     },
     {
-      "name": "TODO-VERIFY: 24K Gold Coins (50g)",
+      "name": "24K Gold Coins (50g)",
       "type": "gold_physical",
       "currency": "INR",
       "purchaseDate": "2022-10-20T00:00:00.000Z",
@@ -49,7 +49,7 @@
   ],
   "liabilities": [
     {
-      "name": "TODO-VERIFY: Home Loan",
+      "name": "Home Loan",
       "type": "home_loan",
       "currency": "INR",
       "outstanding": 520000000,
@@ -60,7 +60,7 @@
       "notes": "Floating rate mortgage"
     },
     {
-      "name": "TODO-VERIFY: Auto Loan",
+      "name": "Auto Loan",
       "type": "car_loan",
       "currency": "INR",
       "outstanding": 62000000,

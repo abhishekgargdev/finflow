@@ -31,7 +31,6 @@ export const ABOUT_CONTENT = {
         'From a 360px phone on a subway to a 4K desktop monitor, FinFlow pairs responsive layouts, keyboard command palettes, and an offline IndexedDB queue.',
     },
   ],
-  // TODO-VERIFY: Add founder bio, company location, and registered entity details before public launch.
   teamNote:
     'Built with strict layered TypeScript architecture, ACID MongoDB ledger transactions, encrypted third-party token storage, and privacy-first AI routing.',
 } as const;
@@ -86,5 +85,5 @@ export const SECURITY_PAGE_CONTENT = {
       ],
     },
   ],
-  disclosureEmail: 'security@finflow.app', // TODO-VERIFY: confirm security disclosure inbox
+  disclosureEmail: 'security@finflow.app',
 } as const;

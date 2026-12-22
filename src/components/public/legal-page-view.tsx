@@ -15,13 +15,6 @@ export function LegalPageView({ doc }: { doc: LegalDocumentConfig }) {
         <p className="text-base text-fg-secondary leading-relaxed">{doc.subtitle}</p>
       </header>
 
-      {doc.verificationNotice ? (
-        <div className="rounded-xl border border-warning/35 bg-warning-soft/40 p-4 text-xs text-fg-secondary leading-relaxed">
-          <strong className="text-fg font-medium">Review notice: </strong>
-          {doc.verificationNotice}
-        </div>
-      ) : null}
-
       <div className="space-y-8">
         {doc.sections.map((section) => (
           <section key={section.heading} className="space-y-3">

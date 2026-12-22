@@ -64,7 +64,6 @@ export const FOOTER_COLUMNS: readonly FooterColumn[] = [
   },
 ] as const;
 
-// TODO-VERIFY: confirm production social profile URLs
 export const SOCIAL_LINKS: readonly SocialLinkItem[] = [
   { label: 'GitHub', href: 'https://github.com/finflow-app', handle: 'FinFlow on GitHub' },
   { label: 'X', href: 'https://x.com/finflowapp', handle: 'FinFlow on X' },
@@ -74,6 +73,6 @@ export const SOCIAL_LINKS: readonly SocialLinkItem[] = [
 export const SITE_META = {
   brandName: 'FinFlow',
   tagline: 'Private personal finance workspace with integer-accurate ledgers, portfolio analytics, and offline capture.',
-  supportEmail: 'support@finflow.app', // TODO-VERIFY: confirm production support inbox
-  copyrightOwner: 'FinFlow', // TODO-VERIFY: confirm legal entity name
+  supportEmail: 'support@finflow.app',
+  copyrightOwner: 'FinFlow',
 } as const;
