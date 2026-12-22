@@ -7,7 +7,7 @@ import {
   buildNewsletterConfirmTemplate,
   sendEmail,
 } from '@/lib/email';
-import { BadRequestError, ForbiddenError } from '@/lib/errors';
+import { ForbiddenError, ValidationError } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { sanitizePlainText } from '@/lib/sanitize';
 import { getSiteUrl } from '@/lib/seo';
@@ -203,7 +203,7 @@ export async function confirmNewsletterSubscription(rawToken: string): Promise<{
   const tokenHash = hashToken(rawToken);
   const confirmed = await marketingRepository.confirmSubscriberByTokenHash(tokenHash);
   if (!confirmed) {
-    throw new BadRequestError('This confirmation link is invalid or has expired.');
+    throw new ValidationError('This confirmation link is invalid or has expired.');
   }
   return { email: confirmed.email };
 }
@@ -215,7 +215,7 @@ export async function unsubscribeNewsletter(rawToken: string): Promise<{ email: 
   const tokenHash = hashToken(rawToken);
   const updated = await marketingRepository.unsubscribeByTokenHash(tokenHash);
   if (!updated) {
-    throw new BadRequestError('This unsubscribe link is invalid or already inactive.');
+    throw new ValidationError('This unsubscribe link is invalid or already inactive.');
   }
   return { email: updated.email };
 }

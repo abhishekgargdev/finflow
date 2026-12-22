@@ -14,6 +14,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -76,6 +77,7 @@ const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastRecord[]>([]);
+  const itemsRef = useRef<ToastRecord[]>([]);
 
   const clearTimer = useCallback((id: string) => {
     const existing = toastTimers.get(id);
@@ -88,7 +90,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback(
     (id: string) => {
       clearTimer(id);
-      setItems((prev) => prev.filter((item) => item.id !== id));
+      setItems((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        itemsRef.current = next;
+        return next;
+      });
     },
     [clearTimer],
   );
@@ -107,8 +113,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const updateToast = useCallback(
     (id: string, patch: Partial<ToastInput>) => {
-      setItems((prev) =>
-        prev.map((item) => {
+      setItems((prev) => {
+        const next = prev.map((item) => {
           if (item.id !== id) return item;
           const nextVariant = patch.variant ?? item.variant;
           scheduleAutoDismiss(
@@ -118,8 +124,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             Boolean(patch.onAction ?? item.onAction),
           );
           return { ...item, ...patch, variant: nextVariant };
-        }),
-      );
+        });
+        itemsRef.current = next;
+        return next;
+      });
     },
     [scheduleAutoDismiss],
   );
@@ -128,21 +136,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (input: ToastInput): string => {
       const variant: ToastVariant = input.variant ?? 'info';
       const dedupeSignature = input.dedupeKey ?? `${variant}:${input.title}`;
-      let resolvedId = '';
+      const match = itemsRef.current.find(
+        (item) => (item.dedupeKey ?? `${item.variant}:${item.title}`) === dedupeSignature,
+      );
+      const resolvedId = match ? match.id : crypto.randomUUID();
 
       setItems((prev) => {
-        const match = prev.find(
-          (item) => (item.dedupeKey ?? `${item.variant}:${item.title}`) === dedupeSignature,
-        );
-        if (match) {
-          resolvedId = match.id;
-          return prev.map((item) =>
-            item.id === match.id ? { ...item, ...input, id: match.id, variant } : item,
-          );
-        }
-        resolvedId = crypto.randomUUID();
-        const record: ToastRecord = { ...input, id: resolvedId, variant };
-        return [...prev.slice(-(MAX_VISIBLE_TOASTS - 1)), record];
+        const existing = prev.find((item) => item.id === resolvedId);
+        const next = existing
+          ? prev.map((item) =>
+              item.id === resolvedId ? { ...item, ...input, id: resolvedId, variant } : item,
+            )
+          : [...prev.slice(-(MAX_VISIBLE_TOASTS - 1)), { ...input, id: resolvedId, variant }];
+        itemsRef.current = next;
+        return next;
       });
 
       scheduleAutoDismiss(resolvedId, variant, input.durationMs, Boolean(input.onAction));

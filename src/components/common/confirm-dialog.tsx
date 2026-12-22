@@ -17,7 +17,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Button } from '@/components/ui/button';
-import { fadeIn, scalePop } from '@/lib/motion';
+import { fadeIn, scaleIn } from '@/lib/motion';
 
 export type ConfirmDialogVariant = 'danger' | 'warning' | 'info' | 'success' | 'primary';
 
@@ -194,7 +194,7 @@ export function ConfirmDialog({
 
           <motion.div
             ref={panelRef}
-            variants={scalePop}
+            variants={scaleIn}
             initial="hidden"
             animate="visible"
             exit="exit"

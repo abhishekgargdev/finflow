@@ -261,5 +261,6 @@ export const API_ROUTES = {
   INSIGHTS_AI_GENERATE: '/api/insights/ai/generate',
   INSIGHTS_AI_EXPLAIN: '/api/insights/ai/explain',
   INSIGHTS_REPORTS: '/api/insights/reports',
+  INSIGHTS_SHARE: '/api/insights/share',
   DASHBOARDS: '/api/dashboards',
 } as const;

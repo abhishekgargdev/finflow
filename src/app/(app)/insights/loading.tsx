@@ -1,5 +1,3 @@
-import { getRouteSkeleton } from '@/components/skeletons';
+import { skeletonRegistry } from '@/components/skeletons';
 
-export default function InsightsLoading() {
-  return getRouteSkeleton('insights');
-}
+export default skeletonRegistry.insights;

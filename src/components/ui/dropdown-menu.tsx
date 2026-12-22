@@ -8,7 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import { scalePop } from '@/lib/motion';
+import { scaleIn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
 export interface DropdownMenuItem {
@@ -118,7 +118,7 @@ export function DropdownMenu({
           <motion.div
             role="menu"
             aria-label={label}
-            variants={scalePop}
+            variants={scaleIn}
             initial="hidden"
             animate="visible"
             exit="exit"

@@ -6,7 +6,8 @@ import { DataTable, type DataTableColumn } from '@/components/common/data-table'
 import { PageHeader } from '@/components/common/page-header';
 import { StatCard } from '@/components/common/stat-card';
 import { Button } from '@/components/ui/button';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Modal } from '@/components/ui/modal';
 import { StatCardSkeleton } from '@/components/ui/skeleton';
 import {

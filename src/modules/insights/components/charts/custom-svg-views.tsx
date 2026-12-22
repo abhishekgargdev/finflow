@@ -1,7 +1,8 @@
 'use client';
 
 import { motion } from 'motion/react';
-import { CHART_COLOR_PALETTES, type ChartOptionsInput, type ChartQueryResultDTO, type QuerySeriesMeta } from '@/modules/insights/schema';
+import { CHART_COLOR_PALETTES } from '@/constants/insights';
+import type { ChartOptionsInput, ChartQueryResultDTO, QuerySeriesMeta } from '@/modules/insights/schema';
 import { formatChartMetricValue } from './formatters';
 
 interface CustomSvgChartProps {

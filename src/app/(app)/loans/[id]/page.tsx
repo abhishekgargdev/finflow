@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import LoanDetailLoading from '@/app/loans/[id]/loading';
+import LoanDetailLoading from './loading';
 import { LoanDetailWorkspace } from '@/modules/loans/components';
 
 export default async function LoanDetailPage({

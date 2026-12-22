@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import InvestmentsLoading from '@/app/investments/loading';
+import InvestmentsLoading from './loading';
 import { PortfolioWorkspace } from '@/modules/investments/components';
 
 export default function InvestmentsPage() {

@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import GroupDetailLoading from '@/app/groups/[id]/loading';
+import GroupDetailLoading from './loading';
 import { GroupDetailWorkspace } from '@/modules/groups/components';
 
 export default async function GroupDetailPage({

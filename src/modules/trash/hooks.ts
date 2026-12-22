@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { API_ROUTES } from '@/constants/routes';
 import { TRASH_ENTITY_META, type TrashEntityType } from '@/constants/trash';
 import { http } from '@/lib/http';
-import { useToast } from '@/providers/toast-provider';
+import { useToast } from '@/components/ui/toast';
 import type {
   ListTrashQuery,
   TrashDeleteResultDTO,

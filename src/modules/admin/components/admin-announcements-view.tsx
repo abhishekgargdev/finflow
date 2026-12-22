@@ -6,7 +6,8 @@ import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { DataTable, type DataTableColumn } from '@/components/common/data-table';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Modal } from '@/components/ui/modal';
 import { ANNOUNCEMENT_SEVERITIES, type AnnouncementSeverity } from '@/constants/admin';
 import {

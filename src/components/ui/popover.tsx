@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { scalePop } from '@/lib/motion';
+import { scaleIn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
 export interface PopoverProps {
@@ -82,7 +82,7 @@ export function Popover({
         {isOpen ? (
           <motion.div
             role="dialog"
-            variants={scalePop}
+            variants={scaleIn}
             initial="hidden"
             animate="visible"
             exit="exit"

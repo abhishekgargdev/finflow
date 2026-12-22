@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import HoldingDetailLoading from '@/app/investments/[id]/loading';
+import HoldingDetailLoading from './loading';
 import { HoldingDetailWorkspace } from '@/modules/investments/components';
 
 interface HoldingDetailPageProps {

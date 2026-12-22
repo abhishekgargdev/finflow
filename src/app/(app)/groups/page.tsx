@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import GroupsLoading from '@/app/groups/loading';
+import GroupsLoading from './loading';
 import { GroupsWorkspace } from '@/modules/groups/components';
 
 export default function GroupsPage() {

@@ -4,7 +4,7 @@ import { Cookie, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { CONSENT_POLICY_VERSIONS } from '@/constants/privacy';
+import { POLICY_VERSIONS } from '@/constants/privacy';
 import { API_ROUTES, ROUTES } from '@/constants/routes';
 import { http } from '@/lib/http';
 
@@ -80,7 +80,7 @@ export function CookieBanner() {
         API_ROUTES.PRIVACY_CONSENTS,
         {
           documentType: 'cookies',
-          version: CONSENT_POLICY_VERSIONS.cookies,
+          version: POLICY_VERSIONS.COOKIES,
           accepted: choice === 'analytics',
           preferences: {
             essential: true,

@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { fadeIn, scalePop } from '@/lib/motion';
+import { fadeIn, scaleIn } from '@/lib/motion';
 
 export interface TypedConfirmDialogProps {
   open: boolean;
@@ -118,7 +118,7 @@ export function TypedConfirmDialog({
           />
 
           <motion.div
-            variants={scalePop}
+            variants={scaleIn}
             initial="hidden"
             animate="visible"
             exit="exit"
