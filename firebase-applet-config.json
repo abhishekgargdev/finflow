@@ -1,11 +1,11 @@
 {
-  "projectId": "onyx-antler-371607",
-  "appId": "1:264312529227:web:54f2d22c8c9f92652dc8ce",
-  "apiKey": "AIzaSyAwdkqxfBJSb1PGP4sPDw7jeAo8KTpOI38",
-  "authDomain": "onyx-antler-371607.firebaseapp.com",
-  "storageBucket": "onyx-antler-371607.firebasestorage.app",
-  "messagingSenderId": "264312529227",
-  "measurementId": "",
-  "oAuthClientId": "264312529227-mns4stpo5cgl3bm4r90mm4p7ma1pai9a.apps.googleusercontent.com",
+  "projectId": "gargportfolio",
+  "appId": "1:887344130605:web:87c97641f035b7fe8766a4",
+  "apiKey": "AIzaSyDY4Ng-p08-OMBzCiuBD7pFp_0tlQYShSo",
+  "authDomain": "gargportfolio.firebaseapp.com",
+  "storageBucket": "gargportfolio.firebasestorage.app",
+  "messagingSenderId": "887344130605",
+  "measurementId": "G-5KFYSPDDYB",
+  "oAuthClientId": "516295197000-em9ikqi77mul4rn1rp447c1la959k89v.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }
