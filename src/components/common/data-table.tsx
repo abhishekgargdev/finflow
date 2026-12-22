@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  Columns3,
-  Search,
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Search } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
@@ -75,6 +69,7 @@ export function DataTable<T>({
   initialPageSize = 10,
   emptyTitle = 'No matching records',
   emptyDescription = 'Try adjusting your search or filter criteria.',
+  emptyIllustration,
   emptyActionLabel,
   onEmptyAction,
   mobileCardTitle,
@@ -126,7 +121,16 @@ export function DataTable<T>({
     }
 
     return rows;
-  }, [data, activeFilter, filterPredicate, debouncedSearch, searchPredicate, sortBy, sortDir, columns]);
+  }, [
+    data,
+    activeFilter,
+    filterPredicate,
+    debouncedSearch,
+    searchPredicate,
+    sortBy,
+    sortDir,
+    columns,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(processed.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -171,8 +175,8 @@ export function DataTable<T>({
 
   return (
     <Card variant="glass" padding="md" className={cn('space-y-4', className)}>
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
+      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+        <div className="flex flex-1 flex-col gap-2.5 sm:flex-row sm:items-center">
           {searchPredicate ? (
             <div className="w-full sm:max-w-xs">
               <Input
@@ -188,7 +192,7 @@ export function DataTable<T>({
           ) : null}
 
           {filterOptions && filterOptions.length > 0 ? (
-            <div className="inline-flex items-center gap-1 rounded-xl bg-surface-subtle p-1 border border-line overflow-x-auto max-w-full">
+            <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-line bg-surface-subtle p-1">
               {filterOptions.map((opt) => {
                 const active = activeFilter === opt.value;
                 return (
@@ -200,9 +204,9 @@ export function DataTable<T>({
                       setPage(1);
                     }}
                     className={cn(
-                      'h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+                      'h-8 shrink-0 cursor-pointer rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-colors',
                       active
-                        ? 'bg-surface text-fg shadow-sm border border-line'
+                        ? 'border border-line bg-surface text-fg shadow-sm'
                         : 'text-fg-muted hover:text-fg',
                     )}
                   >
@@ -214,24 +218,24 @@ export function DataTable<T>({
           ) : null}
         </div>
 
-        <div className="relative hidden md:block shrink-0">
+        <div className="relative hidden shrink-0 md:block">
           <button
             type="button"
             onClick={() => setColumnsOpen((prev) => !prev)}
-            className="h-10 px-3 rounded-xl border border-line bg-surface text-xs font-medium text-fg-secondary hover:text-fg hover:border-line-strong inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-medium whitespace-nowrap text-fg-secondary hover:border-line-strong hover:text-fg"
           >
             <Columns3 className="h-3.5 w-3.5" aria-hidden="true" />
             Columns
           </button>
 
           {columnsOpen ? (
-            <div className="absolute right-0 z-40 mt-2 w-48 rounded-xl glass-elevated p-2 shadow-float space-y-1">
+            <div className="glass-elevated absolute right-0 z-40 mt-2 w-48 space-y-1 rounded-xl p-2 shadow-float">
               {columns.map((col) => {
                 const checked = visibleColumnIds.has(col.id);
                 return (
                   <label
                     key={col.id}
-                    className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-surface-subtle text-xs text-fg cursor-pointer"
+                    className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs text-fg hover:bg-surface-subtle"
                   >
                     <input
                       type="checkbox"
@@ -261,7 +265,7 @@ export function DataTable<T>({
       ) : (
         <>
           {/* Desktop Table View */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-line">
@@ -272,7 +276,7 @@ export function DataTable<T>({
                       <th
                         key={col.id}
                         className={cn(
-                          'py-3 px-3 text-xs font-medium text-fg-muted whitespace-nowrap',
+                          'px-3 py-3 text-xs font-medium whitespace-nowrap text-fg-muted',
                           col.align === 'right' && 'text-right',
                           col.className,
                         )}
@@ -282,7 +286,7 @@ export function DataTable<T>({
                             type="button"
                             onClick={() => toggleSort(col.id)}
                             className={cn(
-                              'inline-flex items-center gap-1 hover:text-fg transition-colors cursor-pointer',
+                              'inline-flex cursor-pointer items-center gap-1 transition-colors hover:text-fg',
                               col.align === 'right' && 'flex-row-reverse',
                             )}
                           >
@@ -307,15 +311,12 @@ export function DataTable<T>({
               </thead>
               <tbody className="divide-y divide-line">
                 {pagedRows.map((row) => (
-                  <tr
-                    key={rowKey(row)}
-                    className="hover:bg-surface-subtle/60 transition-colors"
-                  >
+                  <tr key={rowKey(row)} className="transition-colors hover:bg-surface-subtle/60">
                     {visibleColumns.map((col) => (
                       <td
                         key={col.id}
                         className={cn(
-                          'py-3.5 px-3 text-sm text-fg align-middle',
+                          'px-3 py-3.5 align-middle text-sm text-fg',
                           col.align === 'right' && 'text-right tabular-nums',
                           col.className,
                         )}
@@ -330,17 +331,17 @@ export function DataTable<T>({
           </div>
 
           {/* Mobile Responsive Card View */}
-          <div className="md:hidden divide-y divide-line">
+          <div className="divide-y divide-line md:hidden">
             {pagedRows.map((row) => (
-              <div key={rowKey(row)} className="py-3.5 space-y-2">
+              <div key={rowKey(row)} className="space-y-2 py-3.5">
                 {mobileCardTitle ? (
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-fg truncate">
+                      <div className="truncate text-sm font-medium text-fg">
                         {mobileCardTitle(row)}
                       </div>
                       {mobileCardSubtitle ? (
-                        <div className="text-xs text-fg-muted mt-0.5">
+                        <div className="mt-0.5 text-xs text-fg-muted">
                           {mobileCardSubtitle(row)}
                         </div>
                       ) : null}
@@ -353,12 +354,9 @@ export function DataTable<T>({
                   visibleColumns
                     .filter((col) => !col.hideOnMobileCard)
                     .map((col) => (
-                      <div
-                        key={col.id}
-                        className="flex items-center justify-between gap-3 text-sm"
-                      >
+                      <div key={col.id} className="flex items-center justify-between gap-3 text-sm">
                         <span className="text-xs text-fg-muted">{col.header}</span>
-                        <span className="text-fg font-medium text-right">{col.accessor(row)}</span>
+                        <span className="text-right font-medium text-fg">{col.accessor(row)}</span>
                       </div>
                     ))
                 )}

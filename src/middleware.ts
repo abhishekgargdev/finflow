@@ -43,7 +43,12 @@ const GUEST_ONLY_PATHS = new Set<string>([ROUTES.LOGIN, ROUTES.SIGNUP]);
 function isPublicPath(pathname: string): boolean {
   if (STATIC_PUBLIC_PATHS.has(pathname)) return true;
   if (process.env.NODE_ENV !== 'production' && pathname.startsWith('/dev/')) return true;
-  if (pathname.startsWith('/_next/') || pathname.startsWith('/api/')) return true;
+  if (
+    pathname.startsWith('/_next/') ||
+    pathname.startsWith('/api/') ||
+    pathname.startsWith('/.well-known/')
+  )
+    return true;
   return PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
@@ -98,7 +103,11 @@ async function verifyEdgeSession(token: string | undefined): Promise<VerifiedEdg
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  if (pathname.startsWith('/_next/') || pathname.startsWith('/api/')) {
+  if (
+    pathname.startsWith('/_next/') ||
+    pathname.startsWith('/api/') ||
+    pathname.startsWith('/.well-known/')
+  ) {
     return NextResponse.next();
   }
 

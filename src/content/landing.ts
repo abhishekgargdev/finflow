@@ -1,3 +1,4 @@
+import type { IllustrationKey } from '@/components/illustrations/types';
 import { ROUTES, type AppRoute } from '@/constants/routes';
 
 export type MarketingIconName =
@@ -32,6 +33,7 @@ export interface ModuleFeatureCardItem {
   summary: string;
   highlight: string;
   icon: MarketingIconName;
+  illustration: IllustrationKey;
   href: AppRoute;
   spanWide?: boolean;
 }
@@ -42,6 +44,7 @@ export interface StepItem {
   description: string;
   detail: string;
   metric: string;
+  illustration: IllustrationKey;
 }
 
 export interface TestimonialItem {
@@ -117,6 +120,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Net worth, cash-flow runway, savings rate, and customizable widgets streamed independently with zero layout shift.',
     highlight: 'Redis-cached summaries · Real-time invalidation',
     icon: 'layout-dashboard',
+    illustration: 'heroDashboard',
     href: ROUTES.FEATURES,
     spanWide: true,
   },
@@ -128,6 +132,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Log cash flow in seconds with smart merchant categorization, recurring automation, receipt parsing, and subscription detection.',
     highlight: 'Offline IndexedDB queue · Background Sync',
     icon: 'arrow-up-right',
+    illustration: 'expense',
     href: ROUTES.FEATURES,
   },
   {
@@ -138,6 +143,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Track bank accounts, cash wallets, credit cards, and UPI balances with atomic double-entry transfers.',
     highlight: 'INR default · Multi-currency support',
     icon: 'wallet',
+    illustration: 'wallet',
     href: ROUTES.FEATURES,
   },
   {
@@ -148,6 +154,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Set category envelopes with rollover rules, burn-rate alerts at 80% and 100%, and milestone goal trackers.',
     highlight: 'Automated email & push warnings',
     icon: 'piggy-bank',
+    illustration: 'goalTarget',
     href: ROUTES.FEATURES,
   },
   {
@@ -158,6 +165,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Monitor stocks, mutual funds, ETFs, crypto, and gold with real-time quotes, realized/unrealized P&L, and SIP reminders.',
     highlight: 'Pure-function XIRR · Allocation charts',
     icon: 'trending-up',
+    illustration: 'investmentGrowth',
     href: ROUTES.FEATURES,
     spanWide: true,
   },
@@ -169,6 +177,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Track money lent to friends or institutional loans with amortization schedules, partial payments, and overdue reminders.',
     highlight: 'Principal vs. interest breakdown',
     icon: 'hand-coins',
+    illustration: 'lendingHandshake',
     href: ROUTES.FEATURES,
   },
   {
@@ -179,6 +188,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Split rent, trips, and household bills by equal, exact, percentage, or shares with debt-simplification settlements.',
     highlight: 'Invite links · 1-click settlement reminders',
     icon: 'users',
+    illustration: 'groupSplit',
     href: ROUTES.FEATURES,
   },
   {
@@ -189,6 +199,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Ask natural-language questions over your actual database totals, run what-if SIP/prepayment simulations, and review weekly insights.',
     highlight: 'PII-stripped · Never invents numbers',
     icon: 'sparkles',
+    illustration: 'aiOrb',
     href: ROUTES.FEATURES,
   },
   {
@@ -199,6 +210,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Store bank statements, insurance policies, tax returns, and agreements with inline PDF/image previews and expiry alerts.',
     highlight: 'Signed download URLs · 10 MB verified uploads',
     icon: 'folder-lock',
+    illustration: 'documents',
     href: ROUTES.FEATURES,
   },
   {
@@ -209,6 +221,7 @@ export const MODULE_GRID_ITEMS: readonly ModuleFeatureCardItem[] = [
       'Import legacy workbooks with row-level validation, export clean Excel/CSV archives, or sync continuously to one structured Google Sheet.',
     highlight: '9 formatted tabs · Summary formulas & chart',
     icon: 'file-spreadsheet',
+    illustration: 'reports',
     href: ROUTES.FEATURES,
   },
 ] as const;
@@ -219,24 +232,30 @@ export const HOW_IT_WORKS_STEPS: readonly StepItem[] = [
     title: 'Set up accounts and import history in minutes',
     description:
       'Sign up with email or Google. FinFlow seeds default categories and a Cash account immediately, and lets you import existing CSV or Excel statements with automated validation.',
-    detail: 'Supports multi-currency accounts, custom salary month start days, and Indian lakh/crore or international number formatting.',
+    detail:
+      'Supports multi-currency accounts, custom salary month start days, and Indian lakh/crore or international number formatting.',
     metric: 'Under 3 minutes to first balance sheet',
+    illustration: 'bank',
   },
   {
     step: '02',
     title: 'Capture daily activity online or offline',
     description:
       'Add expenses, income, transfers, group splits, and SIP purchases from desktop or the installable mobile PWA. Offline entries queue safely in IndexedDB and sync automatically.',
-    detail: 'Every balance change runs inside a MongoDB transaction with integer minor-unit precision so totals never drift.',
+    detail:
+      'Every balance change runs inside a MongoDB transaction with integer minor-unit precision so totals never drift.',
     metric: 'Zero floating-point rounding drift',
+    illustration: 'mobilePwaPhone',
   },
   {
     step: '03',
     title: 'Review AI insights, XIRR, and Google Sheets snapshots',
     description:
       'Monitor your financial health score, run loan prepayment or SIP simulations, receive renewal and budget alerts, and mirror all nine modules to your private Google Spreadsheet.',
-    detail: 'Your data stays strictly yours — export everything or revoke third-party access in one click.',
+    detail:
+      'Your data stays strictly yours — export everything or revoke third-party access in one click.',
     metric: 'Full data portability anytime',
+    illustration: 'insightsChart',
   },
 ] as const;
 
@@ -253,7 +272,8 @@ export const AI_SHOWCASE = {
     'Zero PII sent to model providers — names, emails, and account numbers are redacted before inference',
   ],
   sampleExchange: {
-    question: 'If I put ₹15,000 extra toward my 11.5% personal loan vs. an index SIP, how much interest do I save?',
+    question:
+      'If I put ₹15,000 extra toward my 11.5% personal loan vs. an index SIP, how much interest do I save?',
     answer:
       'Based on your active loan ledger (₹3,40,000 principal at 11.5% APR, 24 months left), adding ₹15,000/month cuts repayment time by 10 months and saves roughly ₹19,420 in guaranteed interest while keeping your emergency runway above 6.2 months.',
   },
@@ -308,22 +328,26 @@ export const SECURITY_SECTION = {
     {
       icon: 'shield-check' as MarketingIconName,
       title: 'HttpOnly Sessions & 2FA',
-      detail: 'Rotating refresh sessions, bcrypt password hashing, sliding lockout windows, and optional TOTP two-factor authentication.',
+      detail:
+        'Rotating refresh sessions, bcrypt password hashing, sliding lockout windows, and optional TOTP two-factor authentication.',
     },
     {
       icon: 'lock' as MarketingIconName,
       title: 'AES-256-GCM Token Vault',
-      detail: 'Third-party Google OAuth tokens and TOTP secrets are encrypted with authenticated AES-256-GCM before hitting storage.',
+      detail:
+        'Third-party Google OAuth tokens and TOTP secrets are encrypted with authenticated AES-256-GCM before hitting storage.',
     },
     {
       icon: 'database' as MarketingIconName,
       title: 'ACID & Soft-Delete Ledgers',
-      detail: 'Balance mutations execute inside MongoDB transactions, and financial records support soft deletion with auditability.',
+      detail:
+        'Balance mutations execute inside MongoDB transactions, and financial records support soft deletion with auditability.',
     },
     {
       icon: 'key-round' as MarketingIconName,
       title: 'Strict Input & Header Hardening',
-      detail: 'Zod validation on every endpoint, NoSQL operator blocking, CSP & HSTS headers, and PII-redacted structured logs.',
+      detail:
+        'Zod validation on every endpoint, NoSQL operator blocking, CSP & HSTS headers, and PII-redacted structured logs.',
     },
   ],
 } as const;
