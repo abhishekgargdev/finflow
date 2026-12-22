@@ -1,10 +1,6 @@
-import {
-  HELP_CATEGORIES,
-  SUPPORT_LIMITS,
-  type HelpCategory,
-} from '@/constants/support';
+import { HELP_CATEGORIES, SUPPORT_LIMITS, type HelpCategory } from '@/constants/support';
 import { ValidationError } from '@/lib/errors';
-import { detectImageMimeFromBytes } from '@/lib/storage';
+import { detectImageMimeFromBytes } from '@/lib/image-bytes';
 import type { WhatsNewHighlightDTO, WhatsNewReleaseDTO } from './schema';
 
 export interface ParsedHelpArticle {
@@ -45,7 +41,10 @@ export function parseHelpMarkdown(raw: string, fallbackSlug: string): ParsedHelp
       const idx = line.indexOf(':');
       if (idx === -1) continue;
       const key = line.slice(0, idx).trim();
-      const value = line.slice(idx + 1).trim().replace(/^["']|["']$/g, '');
+      const value = line
+        .slice(idx + 1)
+        .trim()
+        .replace(/^["']|["']$/g, '');
       if (key) {
         meta[key] = value;
       }
@@ -60,9 +59,7 @@ export function parseHelpMarkdown(raw: string, fallbackSlug: string): ParsedHelp
 
   const parsedMinutes = Number.parseInt(meta.readMinutes ?? '3', 10);
   const readMinutes =
-    Number.isFinite(parsedMinutes) && parsedMinutes >= 1 && parsedMinutes <= 30
-      ? parsedMinutes
-      : 3;
+    Number.isFinite(parsedMinutes) && parsedMinutes >= 1 && parsedMinutes <= 30 ? parsedMinutes : 3;
 
   const fallbackHeading = /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? fallbackSlug;
 

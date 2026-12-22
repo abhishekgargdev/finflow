@@ -5,7 +5,7 @@ import {
   type NotificationType,
 } from '@/constants/notifications';
 import type { NotificationTypeKey } from '@/constants/settings';
-import { isWithinQuietHours } from '@/modules/settings/totp';
+import { isWithinQuietHours } from '@/modules/settings/quiet-hours';
 
 export interface NotificationChannelPrefs {
   inApp: boolean;
@@ -61,7 +61,8 @@ export function resolveChannelDecision(input: ChannelResolutionInput): ChannelRe
   const now = input.nowUtc ?? new Date();
   const quietHoursActive = isWithinQuietHours(input.quietHours, now, input.timezone);
   const bypassQuietHours =
-    input.severity === 'critical' && (meta.bypassQuietHoursWhenCritical || input.type === 'security');
+    input.severity === 'critical' &&
+    (meta.bypassQuietHoursWhenCritical || input.type === 'security');
 
   const pref: NotificationChannelPrefs = meta.preferenceKey
     ? (input.channelMap[meta.preferenceKey] ?? { inApp: true, email: true, push: false })

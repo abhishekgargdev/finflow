@@ -2,9 +2,10 @@ import crypto from 'node:crypto';
 import { getEnv } from '@/config/env';
 import { EXPENSE_LIMITS } from '@/constants/expenses';
 import { ExternalServiceError, ValidationError } from '@/lib/errors';
+import { detectImageMimeFromBytes, type ReceiptMimeType } from '@/lib/image-bytes';
 import { logger } from '@/lib/logger';
 
-export type ReceiptMimeType = (typeof EXPENSE_LIMITS.ALLOWED_RECEIPT_MIME_TYPES)[number];
+export { detectImageMimeFromBytes, type ReceiptMimeType };
 
 export interface StoredReceiptResult {
   name: string;
@@ -24,48 +25,6 @@ export interface ReceiptUploadInput {
 export interface StorageProvider {
   readonly name: 'base64' | 'vercel_blob';
   uploadReceipt(input: ReceiptUploadInput): Promise<StoredReceiptResult>;
-}
-
-/**
- * Verifies actual file header magic bytes so spoofed MIME headers or SVG/HTML files are rejected.
- */
-export function detectImageMimeFromBytes(bytes: Uint8Array): ReceiptMimeType | null {
-  if (bytes.length < 12) return null;
-
-  // JPEG: FF D8 FF
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return 'image/jpeg';
-  }
-
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return 'image/png';
-  }
-
-  // WebP: RIFF....WEBP
-  if (
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    return 'image/webp';
-  }
-
-  return null;
 }
 
 function sanitizeFileName(rawName: string): string {
@@ -102,7 +61,9 @@ export function validateReceiptBytes(input: ReceiptUploadInput): {
 
   const detected = detectImageMimeFromBytes(input.bytes);
   if (!detected || detected !== input.mimeType) {
-    throw new ValidationError('Receipt file signature does not match a valid JPEG, PNG, or WebP image');
+    throw new ValidationError(
+      'Receipt file signature does not match a valid JPEG, PNG, or WebP image',
+    );
   }
 
   return {
