@@ -42,7 +42,7 @@ export function openCookiePreferences(): void {
  * GDPR/DPDP-friendly cookie consent banner.
  * Analytics scripts are only initialized after explicit 'analytics' consent.
  */
-export function CookieBanner() {
+export function CookieBanner({ isAuthenticated = false }: { isAuthenticated?: boolean }) {
   const [consent, setConsent] = useState<CookieConsentLevel | null>(() => readConsentCookie());
   const [visible, setVisible] = useState(false);
 
@@ -74,22 +74,24 @@ export function CookieBanner() {
     setConsent(choice);
     setVisible(false);
 
-    // Best-effort server audit record for signed-in users; silently ignored for unauthenticated visitors
-    void http
-      .post(
-        API_ROUTES.PRIVACY_CONSENTS,
-        {
-          documentType: 'cookies',
-          version: POLICY_VERSIONS.COOKIES,
-          accepted: choice === 'analytics',
-          preferences: {
-            essential: true,
-            analytics: choice === 'analytics',
+    // Persist server-side consent audit record only for signed-in users
+    if (isAuthenticated) {
+      void http
+        .post(
+          API_ROUTES.PRIVACY_CONSENTS,
+          {
+            documentType: 'cookies',
+            version: POLICY_VERSIONS.COOKIES,
+            accepted: choice === 'analytics',
+            preferences: {
+              essential: true,
+              analytics: choice === 'analytics',
+            },
           },
-        },
-        { skipAuthRedirect: true, timeoutMs: 6000 },
-      )
-      .catch(() => undefined);
+          { skipAuthRedirect: true, timeoutMs: 6000 },
+        )
+        .catch(() => undefined);
+    }
   };
 
   if (!visible) return null;
@@ -97,11 +99,11 @@ export function CookieBanner() {
   return (
     <aside
       aria-label="Cookie preferences"
-      className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 sm:max-w-md z-50 rounded-2xl glass-elevated p-5 shadow-float"
+      className="glass-elevated fixed right-4 bottom-4 left-4 z-50 rounded-2xl p-5 shadow-float sm:right-6 sm:bottom-6 sm:left-auto sm:max-w-md"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-fg">
-          <Cookie className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
+          <Cookie className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
           <span>Cookie preferences</span>
         </div>
         {consent ? (
@@ -109,16 +111,16 @@ export function CookieBanner() {
             type="button"
             onClick={() => setVisible(false)}
             aria-label="Close cookie preferences"
-            className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle cursor-pointer"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-surface-subtle hover:text-fg"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         ) : null}
       </div>
 
-      <p className="text-xs text-fg-secondary leading-relaxed mt-2">
-        FinFlow uses essential cookies for secure sessions and theme preferences. Optional
-        analytics load only if you opt in.{' '}
+      <p className="mt-2 text-xs leading-relaxed text-fg-secondary">
+        FinFlow uses essential cookies for secure sessions and theme preferences. Optional analytics
+        load only if you opt in.{' '}
         <Link href={ROUTES.COOKIES} className="text-accent hover:underline">
           Read Cookie Policy
         </Link>

@@ -178,9 +178,9 @@ export function SignupForm() {
   }
 
   return (
-    <div className="space-y-5 w-full min-w-0">
+    <div className="w-full min-w-0 space-y-5">
       {/* Step Progress Indicator */}
-      <div className="flex items-center justify-between gap-3 pb-1 border-b border-line/70">
+      <div className="flex items-center justify-between gap-3 border-b border-line/70 pb-1">
         <div className="flex items-center gap-2.5" aria-label="Registration steps">
           {STEPS.map((item) => {
             const isActive = step === item.id;
@@ -215,16 +215,18 @@ export function SignupForm() {
 
       <form
         onSubmit={handleSubmit(onSubmit, handleInvalidSubmit)}
-        className="space-y-4 w-full min-w-0"
+        className="w-full min-w-0 space-y-4"
         noValidate
       >
-        {/* Honeypot anti-bot field */}
+        {/* Honeypot anti-bot field (display:none prevents browser/password-manager autofill) */}
         <input
           type="text"
           tabIndex={-1}
-          autoComplete="off"
+          autoComplete="new-password"
+          data-1p-ignore="true"
+          data-lpignore="true"
           aria-hidden="true"
-          className="sr-only"
+          className="hidden"
           {...register('website')}
         />
 
@@ -320,7 +322,7 @@ export function SignupForm() {
                 onClick={handleNextStep}
                 disabled={busy}
                 rightIcon={<ArrowRight className="h-4 w-4" />}
-                className="w-full h-11 min-h-[44px] bg-gradient-to-r from-accent to-accent-hover shadow-glow"
+                className="h-11 min-h-[44px] w-full bg-gradient-to-r from-accent to-accent-hover shadow-glow"
               >
                 Continue
               </Button>
@@ -366,7 +368,7 @@ export function SignupForm() {
                       disabled={busy}
                       label="I agree to the Terms of Service and Privacy Policy"
                     />
-                    <p className="text-xs text-fg-muted pl-8">
+                    <p className="pl-8 text-xs text-fg-muted">
                       Read our{' '}
                       <Link href={ROUTES.TERMS} className="text-accent hover:underline">
                         Terms of Service
@@ -381,14 +383,14 @@ export function SignupForm() {
                 )}
               />
 
-              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+              <div className="flex flex-col-reverse items-stretch gap-2.5 pt-1 sm:flex-row sm:items-center">
                 <Button
                   type="button"
                   variant="secondary"
                   disabled={busy}
                   onClick={() => setStep(1)}
                   leftIcon={<ArrowLeft className="h-4 w-4" />}
-                  className="w-full sm:w-auto h-11 min-h-[44px]"
+                  className="h-11 min-h-[44px] w-full sm:w-auto"
                 >
                   Back
                 </Button>

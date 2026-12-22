@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 export const GET = withApi(
   async (_req, ctx) => {
     const data = await privacyService.listConsents(ctx.user!.id);
-    return apiSuccess(data, { requestId: ctx.requestId, startedAt: ctx.startedAt });
+    return apiSuccess(data, { requestId: ctx.requestId, durationMs: Date.now() - ctx.startedAt });
   },
   { requireAuth: true },
 );
@@ -20,7 +20,7 @@ export const POST = withApi(
     return apiSuccess(data, {
       status: HTTP_STATUS.CREATED,
       requestId: ctx.requestId,
-      startedAt: ctx.startedAt,
+      durationMs: Date.now() - ctx.startedAt,
     });
   },
   {
