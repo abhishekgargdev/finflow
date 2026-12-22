@@ -13,7 +13,6 @@ interface StepCompleteProps {
   categoriesCount: number;
   budgetsCount: number;
   goalsCount: number;
-  hasDemoData: boolean;
 }
 
 const CONFETTI_PIECES = [
@@ -41,18 +40,17 @@ export function StepComplete({
   categoriesCount,
   budgetsCount,
   goalsCount,
-  hasDemoData,
 }: StepCompleteProps) {
   const prefersReducedMotion = useReducedMotion();
   const firstName = userName.trim().split(/\s+/)[0] || 'there';
 
   return (
-    <div className="relative py-6 sm:py-8 text-center space-y-6 overflow-hidden">
+    <div className="relative space-y-6 overflow-hidden py-6 text-center sm:py-8">
       {/* Respectful celebratory confetti burst */}
       {!prefersReducedMotion ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2"
+          className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2"
         >
           {CONFETTI_PIECES.map((piece) => (
             <motion.span
@@ -82,19 +80,19 @@ export function StepComplete({
         </IllustrationFrame>
       </div>
 
-      <div className="relative z-10 space-y-2 max-w-lg mx-auto">
+      <div className="relative z-10 mx-auto max-w-lg space-y-2">
         <p className="text-xs font-medium text-gain">Setup complete</p>
-        <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-fg text-balance">
+        <h2 className="text-2xl font-semibold tracking-tight text-balance text-fg sm:text-3xl">
           You&apos;re all set, {firstName}
         </h2>
-        <p className="text-sm text-fg-muted leading-relaxed">
+        <p className="text-sm leading-relaxed text-fg-muted">
           Your FinFlow workspace is ready. Jump straight into your financial command center or take
           a 60-second interactive tour of key shortcuts and widgets.
         </p>
       </div>
 
       {/* Compact numeric summary strip */}
-      <div className="relative z-10 max-w-xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+      <div className="relative z-10 mx-auto grid max-w-xl grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
         <div className="rounded-xl border border-line bg-surface-subtle/30 p-3">
           <p className="text-lg font-semibold text-fg tabular-nums">{accountsCount}</p>
           <p className="text-xs text-fg-muted">Accounts</p>
@@ -113,29 +111,19 @@ export function StepComplete({
         </div>
       </div>
 
-      {hasDemoData ? (
-        <p className="relative z-10 text-xs text-fg-muted">
-          Demo Mode sample records are active—remove them anytime in one click from{' '}
-          <Link href={`${ROUTES.SETTINGS}?tab=data`} className="text-accent hover:underline">
-            Settings → Data
-          </Link>
-          .
-        </p>
-      ) : null}
-
-      <div className="relative z-10 flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+      <div className="relative z-10 flex flex-col items-center justify-center gap-3 pt-2 sm:flex-row">
         <Link
           href={ROUTES.DASHBOARD}
           className={buttonVariants({ variant: 'primary', size: 'lg' })}
         >
           Open Dashboard
-          <ArrowRight className="h-4 w-4 ml-1.5" aria-hidden="true" />
+          <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
         </Link>
         <Link
           href={`${ROUTES.DASHBOARD}?tour=1`}
           className={buttonVariants({ variant: 'secondary', size: 'lg' })}
         >
-          <Compass className="h-4 w-4 mr-1.5" aria-hidden="true" />
+          <Compass className="mr-1.5 h-4 w-4" aria-hidden="true" />
           Take Interactive Tour
         </Link>
       </div>

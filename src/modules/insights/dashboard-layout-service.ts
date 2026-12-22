@@ -1,6 +1,6 @@
+import { CACHE_KEYS } from '@/constants/cache';
 import { DASHBOARD_WIDGET_IDS, type DashboardWidgetId } from '@/constants/dashboard';
 import { INSIGHTS_LIMITS } from '@/constants/insights';
-import { CACHE_KEYS } from '@/constants/cache';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
 import { connectToDatabase } from '@/lib/mongoose';
 import { cacheDelete } from '@/lib/redis';
@@ -32,7 +32,7 @@ function toDashboardDTO(doc: DashboardLayoutDocument): DashboardLayoutDTO {
     isDefault: Boolean(doc.isDefault),
     sortOrder: doc.sortOrder ?? 0,
     widgets: (doc.widgets ?? []).slice().sort((a, b) => a.order - b.order),
-    breakpoints: doc.breakpoints,
+    breakpoints: doc.breakpoints as DashboardLayoutDTO['breakpoints'],
     createdAt: doc.createdAt instanceof Date ? doc.createdAt.toISOString() : String(doc.createdAt),
     updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : String(doc.updatedAt),
   };
@@ -89,15 +89,10 @@ export class DashboardLayoutService {
     return toDashboardDTO(doc);
   }
 
-  async createDashboard(
-    userId: string,
-    input: CreateDashboardInput,
-  ): Promise<DashboardLayoutDTO> {
+  async createDashboard(userId: string, input: CreateDashboardInput): Promise<DashboardLayoutDTO> {
     const existing = await this.listDashboards(userId);
     if (existing.length >= INSIGHTS_LIMITS.MAX_DASHBOARDS) {
-      throw new ConflictError(
-        `You can create up to ${INSIGHTS_LIMITS.MAX_DASHBOARDS} dashboards.`,
-      );
+      throw new ConflictError(`You can create up to ${INSIGHTS_LIMITS.MAX_DASHBOARDS} dashboards.`);
     }
 
     let widgets = input.widgets ?? [];

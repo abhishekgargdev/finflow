@@ -7,18 +7,30 @@ import {
   type ConsentRecordDocument,
 } from './model';
 
-class ConsentRepository extends BaseRepository<ConsentRecordDocument> {
-  constructor() {
-    super(ConsentRecordModel, {
-      allowedSortFields: ['createdAt', 'documentType', 'version'],
-      defaultSortField: 'createdAt',
+class ConsentRepository {
+  async create(
+    userId: string,
+    payload: {
+      documentType: ConsentRecordDocument['documentType'];
+      version: string;
+      accepted: boolean;
+      preferences: ConsentRecordDocument['preferences'];
+      ipHash: string | null;
+      userAgent: string | null;
+    },
+  ): Promise<ConsentRecordDocument> {
+    await connectToDatabase();
+    const doc = await ConsentRecordModel.create({
+      ...payload,
+      userId,
+      deletedAt: null,
     });
+    return doc.toObject();
   }
 
   async findLatestByUser(userId: string): Promise<ConsentRecordDocument[]> {
     await connectToDatabase();
-    return this.model
-      .find({ userId, deletedAt: null })
+    return ConsentRecordModel.find({ userId, deletedAt: null })
       .sort({ createdAt: -1 })
       .limit(20)
       .lean<ConsentRecordDocument[]>()

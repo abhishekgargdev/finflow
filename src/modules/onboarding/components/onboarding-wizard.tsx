@@ -18,12 +18,7 @@ import {
 } from '@/constants/onboarding';
 import { ROUTES } from '@/constants/routes';
 import { cn } from '@/lib/utils';
-import {
-  useClearDemoDataMutation,
-  useLoadDemoDataMutation,
-  useOnboardingQuery,
-  useUpdateOnboardingMutation,
-} from '@/modules/onboarding/hooks';
+import { useOnboardingQuery, useUpdateOnboardingMutation } from '@/modules/onboarding/hooks';
 import type {
   OnboardingCategorySelectionInput,
   OnboardingStateDTO,
@@ -47,7 +42,7 @@ function defaultGoalDeadline(): string {
 
 export function OnboardingWizardSkeleton() {
   return (
-    <div className="max-w-4xl mx-auto space-y-6 py-4">
+    <div className="mx-auto max-w-4xl space-y-6 py-4">
       <div className="space-y-3">
         <Skeleton className="h-5 w-40" />
         <Skeleton className="h-2 w-full rounded-full" />
@@ -64,8 +59,6 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
   const { toast } = useToast();
 
   const updateMutation = useUpdateOnboardingMutation();
-  const loadDemoMutation = useLoadDemoDataMutation();
-  const clearDemoMutation = useClearDemoDataMutation();
 
   const [state, setState] = useState<OnboardingStateDTO>(initialState);
   const [currentStep, setCurrentStep] = useState<number>(() =>
@@ -142,8 +135,7 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
     pushEnabled: false,
   });
 
-  const busy =
-    updateMutation.isPending || loadDemoMutation.isPending || clearDemoMutation.isPending;
+  const busy = updateMutation.isPending;
 
   const progressPercent = useMemo(() => {
     if (currentStep === ONBOARDING_TOTAL_STEPS) return 100;
@@ -246,32 +238,8 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
     setCurrentStep(targetStep);
   };
 
-  const handleLoadDemo = async () => {
-    const res = await loadDemoMutation.mutateAsync();
-    setState((prev) => ({
-      ...prev,
-      demo: {
-        hasDemoData: res.loaded,
-        totalRecords: res.totalRecords,
-        counts: res.counts,
-      },
-      existingData: {
-        ...prev.existingData,
-        accountsCount: prev.existingData.accountsCount + (res.alreadyLoaded ? 0 : res.counts.accounts),
-        budgetsCount: prev.existingData.budgetsCount + (res.alreadyLoaded ? 0 : res.counts.budgets),
-        goalsCount: prev.existingData.goalsCount + (res.alreadyLoaded ? 0 : res.counts.goals),
-      },
-    }));
-  };
-
-  const handleClearDemo = async () => {
-    await clearDemoMutation.mutateAsync();
-    const fresh = await updateMutation.mutateAsync({ step: currentStep });
-    setState(fresh);
-  };
-
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-8">
+    <div className="mx-auto max-w-4xl space-y-6 pb-8">
       {/* Top Progress Header */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -304,10 +272,10 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
           aria-valuemin={0}
           aria-valuemax={100}
           aria-label="Onboarding progress"
-          className="h-2 w-full rounded-full bg-surface-subtle overflow-hidden"
+          className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle"
         >
           <motion.div
-            className="h-full bg-accent rounded-full"
+            className="h-full rounded-full bg-accent"
             initial={false}
             animate={{ width: `${progressPercent}%` }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.28, ease: [0.16, 1, 0.3, 1] }}
@@ -315,7 +283,7 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
         </div>
 
         {/* Clickable Step Rail */}
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
           {ONBOARDING_STEPS.map((meta) => {
             const isCurrent = meta.step === currentStep;
             const isDone =
@@ -328,12 +296,12 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
                 onClick={() => handleJumpToStep(meta.step)}
                 aria-current={isCurrent ? 'step' : undefined}
                 className={cn(
-                  'min-h-[38px] px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer truncate',
+                  'flex min-h-[38px] cursor-pointer items-center justify-center gap-1 truncate rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors',
                   isCurrent
                     ? 'bg-accent text-accent-fg'
                     : isDone
                       ? 'bg-gain-soft/70 text-gain hover:bg-gain-soft'
-                      : 'bg-surface border border-line text-fg-muted hover:text-fg',
+                      : 'border border-line bg-surface text-fg-muted hover:text-fg',
                 )}
               >
                 {isDone && !isCurrent ? (
@@ -341,7 +309,7 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
                 ) : (
                   <span className="tabular-nums">{meta.step}.</span>
                 )}
-                <span className="hidden sm:inline truncate">{meta.shortTitle}</span>
+                <span className="hidden truncate sm:inline">{meta.shortTitle}</span>
               </button>
             );
           })}
@@ -349,7 +317,7 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
       </div>
 
       {/* Main Step Card */}
-      <Card padding="lg" className="min-h-[380px] flex flex-col justify-between gap-8">
+      <Card padding="lg" className="flex min-h-[380px] flex-col justify-between gap-8">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentStep}
@@ -411,14 +379,7 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
                 disabled={busy}
               />
             ) : currentStep === 7 ? (
-              <StepImportDemo
-                hasDemoData={state.demo.hasDemoData}
-                demoTotalRecords={state.demo.totalRecords}
-                loadingDemo={loadDemoMutation.isPending}
-                clearingDemo={clearDemoMutation.isPending}
-                onLoadDemo={() => void handleLoadDemo()}
-                onClearDemo={() => void handleClearDemo()}
-              />
+              <StepImportDemo />
             ) : (
               <StepComplete
                 userName={state.profile.name}
@@ -426,7 +387,6 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
                 categoriesCount={state.existingData.categoriesCount}
                 budgetsCount={state.existingData.budgetsCount}
                 goalsCount={state.existingData.goalsCount}
-                hasDemoData={state.demo.hasDemoData}
               />
             )}
           </motion.div>
@@ -434,7 +394,7 @@ function OnboardingWizardInner({ initialState }: { initialState: OnboardingState
 
         {/* Footer Controls */}
         {currentStep < ONBOARDING_TOTAL_STEPS ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-5 border-t border-line">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
             <Button
               type="button"
               variant="secondary"

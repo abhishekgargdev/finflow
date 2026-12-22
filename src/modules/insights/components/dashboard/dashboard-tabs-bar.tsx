@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import {
   Check,
   Copy,
@@ -12,6 +11,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { Button } from '@/components/ui/button';
@@ -67,8 +67,10 @@ export function DashboardTabsBar({
     if (!newName.trim()) return;
     const created = await createMutation.mutateAsync({
       name: newName.trim(),
+      description: '',
       duplicateFromId: duplicateCurrent && activeDashboard ? activeDashboard.id : undefined,
       isDefault: false,
+      widgets: [],
     });
     setNewName('');
     setDuplicateCurrent(false);
@@ -105,8 +107,10 @@ export function DashboardTabsBar({
             void createMutation
               .mutateAsync({
                 name: `${activeDashboard.name} (Copy)`,
+                description: '',
                 duplicateFromId: activeDashboard.id,
                 isDefault: false,
+                widgets: [],
               })
               .then((created) => onSelectDashboard(created.id));
           },
@@ -143,10 +147,10 @@ export function DashboardTabsBar({
                 type="button"
                 onClick={() => onSelectDashboard(dash.id)}
                 className={cn(
-                  'h-9 px-3.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer',
+                  'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-sm font-medium whitespace-nowrap transition-colors',
                   isActive
-                    ? 'bg-accent text-bg shadow-xs'
-                    : 'text-fg-secondary hover:text-fg hover:bg-surface-subtle',
+                    ? 'text-bg bg-accent shadow-xs'
+                    : 'text-fg-secondary hover:bg-surface-subtle hover:text-fg',
                 )}
               >
                 <span>{dash.name}</span>
@@ -161,7 +165,7 @@ export function DashboardTabsBar({
             type="button"
             onClick={() => setCreateOpen(true)}
             aria-label="Create new dashboard tab"
-            className="h-9 px-3 rounded-xl text-xs font-medium text-fg-muted hover:text-fg hover:bg-surface-subtle border border-dashed border-line transition-colors inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl border border-dashed border-line px-3 text-xs font-medium whitespace-nowrap text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>New Tab</span>
@@ -171,29 +175,25 @@ export function DashboardTabsBar({
         <div className="flex flex-wrap items-center gap-1.5">
           <Link href={ROUTES.INSIGHTS_NEW}>
             <Button variant="ghost" size="sm">
-              <Sparkles className="h-3.5 w-3.5 mr-1.5 text-accent" />
+              <Sparkles className="mr-1.5 h-3.5 w-3.5 text-accent" />
               New Chart
             </Button>
           </Link>
 
           <Button variant="secondary" size="sm" onClick={onOpenAddWidget}>
-            <Plus className="h-3.5 w-3.5 mr-1.5" />
+            <Plus className="mr-1.5 h-3.5 w-3.5" />
             Add Widget
           </Button>
 
-          <Button
-            variant={editMode ? 'primary' : 'secondary'}
-            size="sm"
-            onClick={onToggleEditMode}
-          >
+          <Button variant={editMode ? 'primary' : 'secondary'} size="sm" onClick={onToggleEditMode}>
             {editMode ? (
               <>
-                <Check className="h-3.5 w-3.5 mr-1.5" />
+                <Check className="mr-1.5 h-3.5 w-3.5" />
                 Done Editing
               </>
             ) : (
               <>
-                <SlidersHorizontal className="h-3.5 w-3.5 mr-1.5" />
+                <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
                 Edit Layout
               </>
             )}
@@ -249,7 +249,7 @@ export function DashboardTabsBar({
             />
           </div>
           {activeDashboard ? (
-            <label className="flex items-center gap-2 text-xs text-fg-secondary cursor-pointer">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-secondary">
               <input
                 type="checkbox"
                 checked={duplicateCurrent}

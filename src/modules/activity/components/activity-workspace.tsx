@@ -78,7 +78,9 @@ export function ActivityWorkspace() {
     [],
   );
 
-  const hasActiveFilters = Boolean(entityFilter || actionFilter || searchInput || fromDate || toDate);
+  const hasActiveFilters = Boolean(
+    entityFilter || actionFilter || searchInput || fromDate || toDate,
+  );
 
   const handleResetFilters = () => {
     setEntityFilter('');
@@ -117,13 +119,13 @@ export function ActivityWorkspace() {
 
       {/* KPI Overview */}
       {query.isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatCard
             label="Total Logged Events"
             value={summary?.totalEvents ?? 0}
@@ -150,7 +152,7 @@ export function ActivityWorkspace() {
 
       {/* Filter Bar */}
       <Card padding="md" className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="lg:col-span-2">
             <Input
               value={searchInput}
@@ -159,7 +161,7 @@ export function ActivityWorkspace() {
                 setPage(1);
               }}
               placeholder="Search record name, ID, or changed field..."
-              leftIcon={<Search className="h-4 w-4 text-fg-muted" aria-hidden="true" />}
+              leftSlot={<Search className="h-4 w-4 text-fg-muted" aria-hidden="true" />}
             />
           </div>
           <Select
@@ -239,40 +241,40 @@ export function ActivityWorkspace() {
         />
       ) : (
         <Card padding="none" className="overflow-hidden">
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-line text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-                  <th className="py-3 px-4">When</th>
-                  <th className="py-3 px-4">Action</th>
-                  <th className="py-3 px-4">Record</th>
-                  <th className="py-3 px-4">Changes</th>
-                  <th className="py-3 px-4">Device & IP Hash</th>
-                  <th className="py-3 px-4 text-right">History</th>
+                <tr className="border-b border-line text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
+                  <th className="px-4 py-3">When</th>
+                  <th className="px-4 py-3">Action</th>
+                  <th className="px-4 py-3">Record</th>
+                  <th className="px-4 py-3">Changes</th>
+                  <th className="px-4 py-3">Device & IP Hash</th>
+                  <th className="px-4 py-3 text-right">History</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-sm">
                 {query.data.items.map((row) => {
                   const meta = AUDIT_ACTION_META[row.action];
                   return (
-                    <tr key={row.id} className="hover:bg-surface-subtle/50 transition-colors">
-                      <td className="py-3 px-4 text-xs text-fg-muted whitespace-nowrap tabular-nums">
+                    <tr key={row.id} className="transition-colors hover:bg-surface-subtle/50">
+                      <td className="px-4 py-3 text-xs whitespace-nowrap text-fg-muted tabular-nums">
                         {formatEventTime(row.createdAt)}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <span className={cn('text-xs font-semibold', meta.toneClass)}>
                           {meta.label}
                         </span>
                       </td>
-                      <td className="py-3 px-4 min-w-0 max-w-[260px]">
-                        <p className="font-medium text-fg truncate">{row.entityLabel}</p>
-                        <p className="text-xs text-fg-muted truncate">
+                      <td className="max-w-[260px] min-w-0 px-4 py-3">
+                        <p className="truncate font-medium text-fg">{row.entityLabel}</p>
+                        <p className="truncate text-xs text-fg-muted">
                           {AUDIT_ENTITY_LABELS[row.entity]} · #{row.entityId.slice(-6)}
                         </p>
                       </td>
-                      <td className="py-3 px-4 text-xs text-fg-secondary max-w-[260px]">
+                      <td className="max-w-[260px] px-4 py-3 text-xs text-fg-secondary">
                         {row.changes.length > 0 ? (
-                          <span className="truncate block">
+                          <span className="block truncate">
                             {row.changes
                               .slice(0, 3)
                               .map((c) => c.label)
@@ -283,11 +285,11 @@ export function ActivityWorkspace() {
                           <span className="text-fg-muted">Metadata event</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-fg-muted whitespace-nowrap">
+                      <td className="px-4 py-3 text-xs whitespace-nowrap text-fg-muted">
                         <p>{summarizeUserAgent(row.userAgent)}</p>
                         <p className="font-mono text-[11px]">IP #{row.ipHash.slice(0, 8)}</p>
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
                         <Button
                           variant="ghost"
                           size="sm"
@@ -305,14 +307,14 @@ export function ActivityWorkspace() {
           </div>
 
           {/* Mobile Card Rows */}
-          <ul className="md:hidden divide-y divide-line">
+          <ul className="divide-y divide-line md:hidden">
             {query.data.items.map((row) => {
               const meta = AUDIT_ACTION_META[row.action];
               return (
-                <li key={row.id} className="p-4 space-y-2">
+                <li key={row.id} className="space-y-2 p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-fg truncate">{row.entityLabel}</p>
+                      <p className="truncate text-sm font-medium text-fg">{row.entityLabel}</p>
                       <p className="text-xs text-fg-muted">
                         <span className={cn('font-semibold', meta.toneClass)}>{meta.label}</span>
                         {' · '}

@@ -1,15 +1,7 @@
 'use client';
 
+import { Copy, Edit3, Maximize2, MoreHorizontal, Pin, Star, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import {
-  Copy,
-  Edit3,
-  Maximize2,
-  MoreHorizontal,
-  Pin,
-  Star,
-  Trash2,
-} from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { LazyRender } from '@/components/common/lazy-render';
@@ -44,7 +36,7 @@ function ThumbnailChartPreview({ chart }: { chart: ChartDefinitionDTO }) {
   }
   if (query.isError || !query.data) {
     return (
-      <div className="h-44 rounded-xl bg-surface-subtle/50 flex items-center justify-center text-xs text-fg-muted px-4 text-center">
+      <div className="flex h-44 items-center justify-center rounded-xl bg-surface-subtle/50 px-4 text-center text-xs text-fg-muted">
         Preview unavailable right now
       </div>
     );
@@ -135,27 +127,29 @@ export function ChartThumbnailCard({
     <>
       <article
         className={cn(
-          'glass-panel rounded-2xl border border-line transition-colors hover:border-accent/40 flex',
-          isList ? 'flex-col sm:flex-row items-stretch sm:items-center gap-4 p-4' : 'flex-col p-4 gap-3',
+          'glass-panel flex rounded-2xl border border-line transition-colors hover:border-accent/40',
+          isList
+            ? 'flex-col items-stretch gap-4 p-4 sm:flex-row sm:items-center'
+            : 'flex-col gap-3 p-4',
         )}
       >
-        <div className={cn('flex items-start justify-between gap-2', isList && 'sm:w-64 shrink-0')}>
+        <div className={cn('flex items-start justify-between gap-2', isList && 'shrink-0 sm:w-64')}>
           <div className="min-w-0">
             <button
               type="button"
               onClick={() => onOpenFullscreen(chart)}
-              className="text-left text-sm font-semibold text-fg hover:text-accent transition-colors truncate block max-w-full cursor-pointer"
+              className="block max-w-full cursor-pointer truncate text-left text-sm font-semibold text-fg transition-colors hover:text-accent"
             >
               {chart.name}
             </button>
-            <p className="text-xs text-fg-muted mt-0.5 truncate">
+            <p className="mt-0.5 truncate text-xs text-fg-muted">
               {sourceMeta.label} · {typeMeta.label}
-              {chart.pinnedDashboardsCount > 0
-                ? ` · Pinned (${chart.pinnedDashboardsCount})`
+              {chart.pinnedDashboardIds.length > 0
+                ? ` · Pinned (${chart.pinnedDashboardIds.length})`
                 : ''}
             </p>
             {chart.description ? (
-              <p className="text-xs text-fg-secondary mt-1 line-clamp-1">{chart.description}</p>
+              <p className="mt-1 line-clamp-1 text-xs text-fg-secondary">{chart.description}</p>
             ) : null}
           </div>
 
@@ -166,10 +160,10 @@ export function ChartThumbnailCard({
             }
             aria-label={chart.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
             className={cn(
-              'h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer',
+              'inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors',
               chart.isFavorite
-                ? 'text-warning bg-warning-soft/50'
-                : 'text-fg-muted hover:text-fg hover:bg-surface-subtle',
+                ? 'bg-warning-soft/50 text-warning'
+                : 'text-fg-muted hover:bg-surface-subtle hover:text-fg',
             )}
           >
             <Star className={cn('h-4 w-4', chart.isFavorite && 'fill-current')} />
@@ -188,8 +182,8 @@ export function ChartThumbnailCard({
             }
           }}
           className={cn(
-            'rounded-xl bg-surface-subtle/35 border border-line/60 p-2.5 cursor-pointer overflow-hidden',
-            isList ? 'flex-1 min-w-0' : 'w-full',
+            'cursor-pointer overflow-hidden rounded-xl border border-line/60 bg-surface-subtle/35 p-2.5',
+            isList ? 'min-w-0 flex-1' : 'w-full',
           )}
         >
           <LazyRender
@@ -203,21 +197,18 @@ export function ChartThumbnailCard({
         <div
           className={cn(
             'flex items-center justify-between gap-2 pt-1',
-            isList ? 'sm:flex-col sm:items-end sm:pt-0 shrink-0' : 'border-t border-line/70 pt-2.5',
+            isList ? 'shrink-0 sm:flex-col sm:items-end sm:pt-0' : 'border-t border-line/70 pt-2.5',
           )}
         >
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex min-w-0 items-center gap-1.5">
             {chart.tags.slice(0, 2).map((tag) => (
-              <span
-                key={tag}
-                className="text-[11px] text-fg-muted font-mono truncate max-w-[90px]"
-              >
+              <span key={tag} className="max-w-[90px] truncate font-mono text-[11px] text-fg-muted">
                 #{tag}
               </span>
             ))}
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex shrink-0 items-center gap-1">
             <Link href={`${ROUTES.INSIGHTS}/${chart.id}/edit`}>
               <Button variant="ghost" size="sm" aria-label={`Edit ${chart.name}`}>
                 <Edit3 className="h-3.5 w-3.5" />

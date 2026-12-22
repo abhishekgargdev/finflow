@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { getEnv } from '@/config/env';
 import { APP_CONFIG } from '@/constants/app';
 import { CACHE_KEYS } from '@/constants/cache';
-import { DEFAULT_CURRENCY, type CurrencyCode } from '@/constants/currencies';
+import { DEFAULT_CURRENCY } from '@/constants/currencies';
 import {
   DEFAULT_PAYMENT_METHOD_ITEMS,
   SETTINGS_LIMITS,
@@ -22,7 +22,6 @@ import {
 import { logger } from '@/lib/logger';
 import { connectToDatabase } from '@/lib/mongoose';
 import { bumpCacheVersion, cacheDelete } from '@/lib/redis';
-import { mediaService } from '@/modules/media/service';
 import { AccountModel, BalanceAdjustmentModel, TransferModel } from '@/modules/accounts/model';
 import { ConversationModel, GoalModel, InsightModel, MessageModel } from '@/modules/advisor/model';
 import { AuthTokenModel, UserModel, type UserDocument } from '@/modules/auth/model';
@@ -39,6 +38,7 @@ import {
   WatchlistModel,
 } from '@/modules/investments/model';
 import { LoanModel, LoanNotificationModel, LoanPaymentModel } from '@/modules/loans/model';
+import { mediaService } from '@/modules/media/service';
 import { AssetModel, LiabilityModel, NetWorthSnapshotModel } from '@/modules/networth/model';
 import { NotificationModel } from '@/modules/notifications/model';
 import { notificationService } from '@/modules/notifications/service';
@@ -78,11 +78,7 @@ import {
   generateTotpSecret,
   verifyTotpCode,
 } from './totp';
-import {
-  getPublicVapidKey,
-  isWebPushConfigured,
-  validatePushEndpointUrl,
-} from './web-push';
+import { getPublicVapidKey, isWebPushConfigured, validatePushEndpointUrl } from './web-push';
 
 function parseDeviceLabel(userAgent: string): string {
   const ua = userAgent || '';
@@ -209,7 +205,7 @@ class SettingsService {
         hasPassword: Boolean(user.passwordHash),
       },
       preferences: {
-        currency: (settings.preferences?.currency ?? user.currency ?? DEFAULT_CURRENCY) as CurrencyCode,
+        currency: settings.preferences?.currency ?? user.currency ?? DEFAULT_CURRENCY,
         numberFormat: settings.preferences?.numberFormat ?? 'indian',
         dateFormat: settings.preferences?.dateFormat ?? 'DD MMM YYYY',
         firstDayOfWeek: settings.preferences?.firstDayOfWeek ?? 'monday',
@@ -337,7 +333,10 @@ class SettingsService {
         userSet.locale = input.preferences.language;
       }
       if (input.preferences.defaultAccountId !== undefined) {
-        if (input.preferences.defaultAccountId === null || input.preferences.defaultAccountId === '') {
+        if (
+          input.preferences.defaultAccountId === null ||
+          input.preferences.defaultAccountId === ''
+        ) {
           settingsSet['preferences.defaultAccountId'] = null;
         } else {
           if (!mongoose.Types.ObjectId.isValid(input.preferences.defaultAccountId)) {
@@ -502,7 +501,7 @@ class SettingsService {
       fileName: file.fileName,
       mimeType: file.mimeType,
       buffer: Buffer.from(file.bytes),
-      linkedEntity: { entityType: 'user', entityId: userId },
+      linkedEntity: { entityType: 'user_profile', entityId: userId },
     });
 
     const existingUser = await UserModel.findOne({ _id: userId, deletedAt: null })
@@ -815,7 +814,9 @@ class SettingsService {
 
     const pendingSecret = decryptSecret(pendingEncrypted);
     if (!verifyTotpCode(pendingSecret, input.code)) {
-      throw new ValidationError('Invalid 6-digit authenticator code. Check your device clock and try again.');
+      throw new ValidationError(
+        'Invalid 6-digit authenticator code. Check your device clock and try again.',
+      );
     }
 
     const { plainCodes, hashedCodes } = generateBackupCodes();
@@ -902,7 +903,11 @@ class SettingsService {
   ): Promise<{ twoFactorEnabled: boolean }> {
     await connectToDatabase();
     const user = await this.loadActiveUserWithPassword(userId);
-    await this.verifyUserPasswordIfSet(user, input.currentPassword, 'disable two-factor authentication');
+    await this.verifyUserPasswordIfSet(
+      user,
+      input.currentPassword,
+      'disable two-factor authentication',
+    );
 
     const settings = await userSettingsRepository.findOrCreateByUserId(userId);
     if (!settings.security?.twoFactorEnabled || !settings.security.twoFactorSecretEncrypted) {
@@ -976,7 +981,10 @@ class SettingsService {
     await connectToDatabase();
     const now = new Date();
     const [convRes, msgRes] = await Promise.all([
-      ConversationModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }).exec(),
+      ConversationModel.updateMany(
+        { userId, deletedAt: null },
+        { $set: { deletedAt: now } },
+      ).exec(),
       MessageModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }).exec(),
     ]);
 
@@ -1163,8 +1171,14 @@ class SettingsService {
 
     await Promise.all([
       AuthTokenModel.updateMany({ userId, usedAt: null }, { $set: { usedAt: now } }).exec(),
-      PushSubscriptionModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }).exec(),
-      UserSettingsModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }).exec(),
+      PushSubscriptionModel.updateMany(
+        { userId, deletedAt: null },
+        { $set: { deletedAt: now } },
+      ).exec(),
+      UserSettingsModel.updateMany(
+        { userId, deletedAt: null },
+        { $set: { deletedAt: now } },
+      ).exec(),
       UserModel.updateOne(
         { _id: userId, deletedAt: null },
         {

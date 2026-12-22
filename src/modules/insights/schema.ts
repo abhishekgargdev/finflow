@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CurrencyCode } from '@/constants/currencies';
 import {
   CHART_COLOR_SCHEMES,
   CHART_COMPARISON_MODES,
@@ -22,7 +23,6 @@ import {
   type InsightChartType,
   type InsightsDataSource,
 } from '@/constants/insights';
-import type { CurrencyCode } from '@/constants/currencies';
 
 // ---------------------------------------------------------------------------
 // 1. Nested Filter Tree Schema (AND / OR, bounded depth)
@@ -67,7 +67,10 @@ export const chartMetricSchema = z.object({
     .trim()
     .min(1)
     .max(48)
-    .regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/, 'Metric identifier must use letters, digits, or underscores'),
+    .regex(
+      /^[a-zA-Z_][a-zA-Z0-9_]*$/,
+      'Metric identifier must use letters, digits, or underscores',
+    ),
   field: z.string().trim().min(1).max(64),
   aggregation: z.enum(CHART_METRIC_AGGREGATIONS).default('sum'),
   label: z.string().trim().min(1).max(80),
@@ -170,7 +173,10 @@ export const chartDefinitionCoreSchema = z.object({
   description: z.string().trim().max(400).default(''),
   source: z.enum(INSIGHTS_DATA_SOURCES),
   chartType: z.enum(CHART_TYPES),
-  dimensions: z.array(z.string().trim().min(1).max(64)).max(INSIGHTS_LIMITS.MAX_DIMENSIONS).default([]),
+  dimensions: z
+    .array(z.string().trim().min(1).max(64))
+    .max(INSIGHTS_LIMITS.MAX_DIMENSIONS)
+    .default([]),
   metrics: z
     .array(chartMetricSchema)
     .min(1, 'Select at least one metric')
@@ -301,7 +307,10 @@ export const chartDefinitionSchema = chartDefinitionCoreSchema.superRefine((val,
   }
 
   // Specific structural constraints
-  if ((val.chartType === 'pie' || val.chartType === 'donut') && (val.dimensions.length !== 1 || val.metrics.length !== 1)) {
+  if (
+    (val.chartType === 'pie' || val.chartType === 'donut') &&
+    (val.dimensions.length !== 1 || val.metrics.length !== 1)
+  ) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['chartType'],
@@ -322,7 +331,12 @@ export const chartDefinitionSchema = chartDefinitionCoreSchema.superRefine((val,
       message: 'Bubble chart requires 3 numeric metrics (X, Y, and bubble size)',
     });
   }
-  if ((val.chartType === 'heatmap' || val.chartType === 'pivot_table' || val.chartType === 'sankey') && val.dimensions.length !== 2) {
+  if (
+    (val.chartType === 'heatmap' ||
+      val.chartType === 'pivot_table' ||
+      val.chartType === 'sankey') &&
+    val.dimensions.length !== 2
+  ) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['dimensions'],
@@ -388,10 +402,9 @@ export type ChartDefinitionInput = z.infer<typeof chartDefinitionSchema>;
 
 export const createChartSchema = chartDefinitionSchema;
 
-export const updateChartSchema = chartDefinitionCoreSchema.partial().refine(
-  (obj) => Object.keys(obj).length > 0,
-  'Provide at least one field to update',
-);
+export const updateChartSchema = chartDefinitionCoreSchema
+  .partial()
+  .refine((obj) => Object.keys(obj).length > 0, 'Provide at least one field to update');
 export type UpdateChartInput = z.infer<typeof updateChartSchema>;
 
 export const listChartsQuerySchema = z.object({
@@ -418,28 +431,30 @@ export const restoreChartVersionSchema = z.object({
   version: z.number().int().min(1),
 });
 
-export const executeQuerySchema = z.object({
-  chartId: z.string().trim().max(64).optional(),
-  definition: chartDefinitionSchema.optional(),
-  dateRangeOverride: z
-    .object({
-      preset: z.enum(CHART_DATE_PRESETS).optional(),
-      from: z.string().trim().max(32).optional(),
-      to: z.string().trim().max(32).optional(),
-    })
-    .optional(),
-  comparisonOverride: z.enum(CHART_COMPARISON_MODES).optional(),
-  bypassCache: z.boolean().default(false),
-  drillDown: z
-    .object({
-      dimensionKey: z.string().trim().min(1).max(64),
-      dimensionValue: z.string().trim().max(160),
-      limit: z.number().int().min(1).max(100).default(50),
-    })
-    .optional(),
-}).refine((val) => Boolean(val.chartId || val.definition), {
-  message: 'Provide either chartId or a chart definition to query',
-});
+export const executeQuerySchema = z
+  .object({
+    chartId: z.string().trim().max(64).optional(),
+    definition: chartDefinitionSchema.optional(),
+    dateRangeOverride: z
+      .object({
+        preset: z.enum(CHART_DATE_PRESETS).optional(),
+        from: z.string().trim().max(32).optional(),
+        to: z.string().trim().max(32).optional(),
+      })
+      .optional(),
+    comparisonOverride: z.enum(CHART_COMPARISON_MODES).optional(),
+    bypassCache: z.boolean().optional(),
+    drillDown: z
+      .object({
+        dimensionKey: z.string().trim().min(1).max(64),
+        dimensionValue: z.string().trim().max(160),
+        limit: z.number().int().min(1).max(100).default(50),
+      })
+      .optional(),
+  })
+  .refine((val) => Boolean(val.chartId || val.definition), {
+    message: 'Provide either chartId or a chart definition to query',
+  });
 
 export type ExecuteQueryInput = z.infer<typeof executeQuerySchema>;
 
@@ -519,9 +534,42 @@ export const dashboardWidgetSchema = z.object({
 export type DashboardWidgetConfig = z.infer<typeof dashboardWidgetSchema>;
 
 export const breakpointLayoutsSchema = z.object({
-  mobile: z.array(z.object({ id: z.string(), x: z.number().int().min(0).max(0), y: z.number().int().min(0), w: z.literal(1), h: z.number().int().min(1).max(12), order: z.number().int().min(0) })).optional(),
-  tablet: z.array(z.object({ id: z.string(), x: z.number().int().min(0).max(1), y: z.number().int().min(0), w: z.number().int().min(1).max(2), h: z.number().int().min(1).max(12), order: z.number().int().min(0) })).optional(),
-  desktop: z.array(z.object({ id: z.string(), x: z.number().int().min(0).max(11), y: z.number().int().min(0), w: z.number().int().min(1).max(12), h: z.number().int().min(1).max(12), order: z.number().int().min(0) })).optional(),
+  mobile: z
+    .array(
+      z.object({
+        id: z.string(),
+        x: z.number().int().min(0).max(0),
+        y: z.number().int().min(0),
+        w: z.literal(1),
+        h: z.number().int().min(1).max(12),
+        order: z.number().int().min(0),
+      }),
+    )
+    .optional(),
+  tablet: z
+    .array(
+      z.object({
+        id: z.string(),
+        x: z.number().int().min(0).max(1),
+        y: z.number().int().min(0),
+        w: z.number().int().min(1).max(2),
+        h: z.number().int().min(1).max(12),
+        order: z.number().int().min(0),
+      }),
+    )
+    .optional(),
+  desktop: z
+    .array(
+      z.object({
+        id: z.string(),
+        x: z.number().int().min(0).max(11),
+        y: z.number().int().min(0),
+        w: z.number().int().min(1).max(12),
+        h: z.number().int().min(1).max(12),
+        order: z.number().int().min(0),
+      }),
+    )
+    .optional(),
 });
 
 export const createDashboardSchema = z.object({

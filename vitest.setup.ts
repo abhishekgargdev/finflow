@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll } from 'vitest';
 import { mswServer } from './tests/setup/msw-server';
 
 beforeAll(() => {
-  mswServer.listen({ onUnhandledRequest: 'bypass' });
+  mswServer.listen();
 });
 
 afterEach(() => {

@@ -1,9 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
-import { useMemo, useState } from 'react';
-import Link from 'next/link';
-import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -21,17 +17,21 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
 import { AmountText } from '@/components/common/amount-text';
 import { EmptyState } from '@/components/common/empty-state';
-import { InvestmentAssetGlyph } from '@/components/illustrations';
 import { ErrorState } from '@/components/common/error-state';
 import { PageHeader } from '@/components/common/page-header';
 import { StatCard } from '@/components/common/stat-card';
+import { InvestmentAssetGlyph } from '@/components/illustrations';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import { ChartSkeleton, Skeleton, StatCardSkeleton } from '@/components/ui/skeleton';
+import { ChartSkeleton, StatCardSkeleton } from '@/components/ui/skeleton';
 import {
   ASSET_TYPE_LABELS,
   ASSET_TYPES,
@@ -184,7 +184,7 @@ export function PortfolioWorkspace() {
 
       {/* Unread Loss Alerts & SIP Reminders Banner */}
       {portfolio && portfolio.unreadAlerts.length > 0 ? (
-        <Card className="p-4 border-amber-500/30 bg-amber-500/5 space-y-2.5">
+        <Card className="space-y-2.5 border-amber-500/30 bg-amber-500/5 p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
               <Bell className="h-4 w-4" aria-hidden="true" />
@@ -205,7 +205,7 @@ export function PortfolioWorkspace() {
             {portfolio.unreadAlerts.slice(0, 4).map((alert) => (
               <div
                 key={alert.id}
-                className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs"
+                className="flex items-start justify-between gap-3 py-2 text-xs first:pt-0 last:pb-0"
               >
                 <div className="space-y-0.5">
                   <div className="font-medium text-fg">{alert.title}</div>
@@ -215,7 +215,7 @@ export function PortfolioWorkspace() {
                   type="button"
                   aria-label="Dismiss alert"
                   onClick={() => dismissAlertsMutation.mutate({ alertIds: [alert.id] })}
-                  className="p-1 text-fg-muted hover:text-fg rounded-md shrink-0"
+                  className="shrink-0 rounded-md p-1 text-fg-muted hover:text-fg"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -227,7 +227,7 @@ export function PortfolioWorkspace() {
 
       {/* Top KPI Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {Array.from({ length: 5 }).map((_, i) => (
             <StatCardSkeleton key={i} />
           ))}
@@ -236,7 +236,7 @@ export function PortfolioWorkspace() {
         <ErrorState message={error.message} onRetry={() => void refetch()} />
       ) : portfolio ? (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <StatCard
               label="Current Value"
               value={portfolio.currentValueMinor}
@@ -299,7 +299,7 @@ export function PortfolioWorkspace() {
           {/* Animated Movers Ticker Strip (Gainers & Losers) */}
           {movers.length > 0 ? (
             <div className="overflow-x-auto pb-1">
-              <div className="flex items-center gap-3 min-w-max">
+              <div className="flex min-w-max items-center gap-3">
                 {movers.map((item, idx) => {
                   const isGain = item.unrealizedPnlPercent >= 0;
                   return (
@@ -311,16 +311,16 @@ export function PortfolioWorkspace() {
                     >
                       <Link
                         href={`${ROUTES.INVESTMENTS}/${item.id}`}
-                        className="flex items-center gap-3 rounded-xl border border-line bg-surface/80 px-3.5 py-2 hover:border-accent/40 transition-colors"
+                        className="flex items-center gap-3 rounded-xl border border-line bg-surface/80 px-3.5 py-2 transition-colors hover:border-accent/40"
                       >
-                        <span className="text-xs font-semibold font-mono text-fg">
+                        <span className="font-mono text-xs font-semibold text-fg">
                           {item.symbol}
                         </span>
-                        <span className="text-xs font-mono tabular-nums text-fg-muted">
+                        <span className="font-mono text-xs text-fg-muted tabular-nums">
                           {formatMoney(item.currentPriceMinor, { currency: item.currency })}
                         </span>
                         <span
-                          className={`flex items-center gap-0.5 text-xs font-mono font-medium tabular-nums ${
+                          className={`flex items-center gap-0.5 font-mono text-xs font-medium tabular-nums ${
                             isGain ? 'text-emerald-400' : 'text-rose-400'
                           }`}
                         >
@@ -341,11 +341,11 @@ export function PortfolioWorkspace() {
           ) : null}
 
           {/* Segmented Tabs + Stale Price Note */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div
               role="tablist"
               aria-label="Investments sections"
-              className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface-muted/40 p-1"
+              className="bg-surface-muted/40 inline-flex flex-wrap items-center gap-1 rounded-xl border border-line p-1"
             >
               {TAB_ITEMS.map((item) => {
                 const active = tab === item.id;
@@ -356,10 +356,8 @@ export function PortfolioWorkspace() {
                     type="button"
                     aria-selected={active}
                     onClick={() => setTab(item.id)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-accent text-white shadow-sm'
-                        : 'text-fg-muted hover:text-fg'
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                      active ? 'bg-accent text-white shadow-sm' : 'text-fg-muted hover:text-fg'
                     }`}
                   >
                     {item.label}
@@ -382,10 +380,10 @@ export function PortfolioWorkspace() {
           {/* TAB 1: HOLDINGS */}
           {tab === 'holdings' ? (
             <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row">
                 <div className="relative flex-1">
                   <Search
-                    className="h-4 w-4 text-fg-muted absolute left-3 top-1/2 -translate-y-1/2"
+                    className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-muted"
                     aria-hidden="true"
                   />
                   <Input
@@ -407,7 +405,9 @@ export function PortfolioWorkspace() {
 
               {filteredHoldings.length === 0 ? (
                 <EmptyState
-                  illustration={searchQuery || assetFilter !== 'all' ? 'searchNotFound' : 'investmentGrowth'}
+                  illustration={
+                    search || assetFilter !== 'all' ? 'searchNotFound' : 'investmentGrowth'
+                  }
                   illustrationTone="gain"
                   title="No holdings found"
                   description="Add Indian stocks, mutual funds (AMFI code), ETFs, crypto, gold, or fixed deposits to track live P&L and XIRR."
@@ -420,17 +420,17 @@ export function PortfolioWorkspace() {
               ) : (
                 <Card className="overflow-hidden">
                   {/* Desktop Table */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full border-collapse text-left">
                       <thead>
                         <tr className="border-b border-line text-xs text-fg-muted">
-                          <th className="py-3 px-4 font-medium">Asset</th>
-                          <th className="py-3 px-3 font-medium text-right">Qty · Avg</th>
-                          <th className="py-3 px-3 font-medium text-right">LTP · Day</th>
-                          <th className="py-3 px-3 font-medium text-right">Current Value</th>
-                          <th className="py-3 px-3 font-medium text-right">Unrealized P&L</th>
-                          <th className="py-3 px-3 font-medium text-right">XIRR</th>
-                          <th className="py-3 px-4 font-medium text-right">Actions</th>
+                          <th className="px-4 py-3 font-medium">Asset</th>
+                          <th className="px-3 py-3 text-right font-medium">Qty · Avg</th>
+                          <th className="px-3 py-3 text-right font-medium">LTP · Day</th>
+                          <th className="px-3 py-3 text-right font-medium">Current Value</th>
+                          <th className="px-3 py-3 text-right font-medium">Unrealized P&L</th>
+                          <th className="px-3 py-3 text-right font-medium">XIRR</th>
+                          <th className="px-4 py-3 text-right font-medium">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line text-sm">
@@ -438,24 +438,27 @@ export function PortfolioWorkspace() {
                           const isDayUp = h.dayChangePercent >= 0;
                           const isPnlUp = h.unrealizedPnlMinor >= 0;
                           return (
-                            <tr
-                              key={h.id}
-                              className="hover:bg-surface-muted/30 transition-colors"
-                            >
-                              <td className="py-3 px-4">
+                            <tr key={h.id} className="hover:bg-surface-muted/30 transition-colors">
+                              <td className="px-4 py-3">
                                 <Link
                                   href={`${ROUTES.INVESTMENTS}/${h.id}`}
                                   className="group flex items-center gap-3"
                                 >
-                                  <span className="h-8 w-8 rounded-lg bg-accent-soft/80 text-accent flex items-center justify-center shrink-0">
-                                    <InvestmentAssetGlyph assetType={h.assetType} className="h-4 w-4" />
+                                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft/80 text-accent">
+                                    <InvestmentAssetGlyph
+                                      assetType={h.assetType}
+                                      className="h-4 w-4"
+                                    />
                                   </span>
                                   <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 font-semibold text-fg group-hover:text-accent transition-colors">
+                                    <div className="flex items-center gap-1.5 font-semibold text-fg transition-colors group-hover:text-accent">
                                       <span>{h.symbol}</span>
-                                      <ChevronRight className="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
+                                      <ChevronRight
+                                        className="h-3.5 w-3.5 text-fg-muted"
+                                        aria-hidden="true"
+                                      />
                                     </div>
-                                    <div className="text-xs text-fg-muted truncate max-w-[240px]">
+                                    <div className="max-w-[240px] truncate text-xs text-fg-muted">
                                       {h.name} · {ASSET_TYPE_LABELS[h.assetType]}
                                       {h.isStalePrice ? (
                                         <span className="text-amber-400"> · Stale price</span>
@@ -464,13 +467,13 @@ export function PortfolioWorkspace() {
                                   </div>
                                 </Link>
                               </td>
-                              <td className="py-3 px-3 text-right font-mono tabular-nums text-xs">
+                              <td className="px-3 py-3 text-right font-mono text-xs tabular-nums">
                                 <div className="text-fg">{h.quantity.toLocaleString()}</div>
                                 <div className="text-fg-muted">
                                   {formatMoney(h.avgBuyPriceMinor, { currency: h.currency })}
                                 </div>
                               </td>
-                              <td className="py-3 px-3 text-right font-mono tabular-nums text-xs">
+                              <td className="px-3 py-3 text-right font-mono text-xs tabular-nums">
                                 <div className="text-fg">
                                   {formatMoney(h.currentPriceMinor, { currency: h.currency })}
                                 </div>
@@ -479,7 +482,7 @@ export function PortfolioWorkspace() {
                                   {h.dayChangePercent.toFixed(2)}%
                                 </div>
                               </td>
-                              <td className="py-3 px-3 text-right font-mono tabular-nums">
+                              <td className="px-3 py-3 text-right font-mono tabular-nums">
                                 <div className="font-medium text-fg">
                                   {formatMoney(h.currentValueMinor, { currency: h.currency })}
                                 </div>
@@ -487,12 +490,12 @@ export function PortfolioWorkspace() {
                                   {h.allocationPercent.toFixed(1)}% weight
                                 </div>
                               </td>
-                              <td className="py-3 px-3 text-right font-mono tabular-nums">
+                              <td className="px-3 py-3 text-right font-mono tabular-nums">
                                 <AmountText
                                   minorUnits={h.unrealizedPnlMinor}
                                   currency={h.currency}
                                   showSign
-                                  className="font-medium text-sm"
+                                  className="text-sm font-medium"
                                 />
                                 <div
                                   className={`text-xs ${
@@ -503,12 +506,12 @@ export function PortfolioWorkspace() {
                                   {h.unrealizedPnlPercent.toFixed(2)}%
                                 </div>
                               </td>
-                              <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-fg">
+                              <td className="px-3 py-3 text-right font-mono text-xs text-fg tabular-nums">
                                 {h.xirrPercent !== null
                                   ? `${h.xirrPercent >= 0 ? '+' : ''}${h.xirrPercent.toFixed(1)}%`
                                   : '—'}
                               </td>
-                              <td className="py-3 px-4 text-right">
+                              <td className="px-4 py-3 text-right">
                                 <div className="inline-flex items-center gap-1.5">
                                   <Button
                                     size="sm"
@@ -535,15 +538,15 @@ export function PortfolioWorkspace() {
                   </div>
 
                   {/* Mobile Cards */}
-                  <div className="md:hidden divide-y divide-line">
+                  <div className="divide-y divide-line md:hidden">
                     {filteredHoldings.map((h) => {
                       const isPnlUp = h.unrealizedPnlMinor >= 0;
                       return (
-                        <div key={h.id} className="p-4 space-y-2.5">
+                        <div key={h.id} className="space-y-2.5 p-4">
                           <div className="flex items-start justify-between gap-2">
                             <Link href={`${ROUTES.INVESTMENTS}/${h.id}`} className="min-w-0">
                               <div className="text-sm font-semibold text-fg">{h.symbol}</div>
-                              <div className="text-xs text-fg-muted truncate">
+                              <div className="truncate text-xs text-fg-muted">
                                 {h.name} · {ASSET_TYPE_LABELS[h.assetType]}
                                 {h.isStalePrice ? (
                                   <span className="text-amber-400"> · Stale</span>
@@ -604,8 +607,8 @@ export function PortfolioWorkspace() {
                 currency={portfolio.currency}
               />
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <Card className="p-4 space-y-3">
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                <Card className="space-y-3 p-4">
                   <h3 className="text-sm font-semibold text-fg">Top Gainers</h3>
                   {portfolio.topGainers.length === 0 ? (
                     <p className="text-xs text-fg-muted">No holdings currently in profit.</p>
@@ -615,14 +618,14 @@ export function PortfolioWorkspace() {
                         <Link
                           key={g.id}
                           href={`${ROUTES.INVESTMENTS}/${g.id}`}
-                          className="py-2.5 flex items-center justify-between text-xs hover:text-accent"
+                          className="flex items-center justify-between py-2.5 text-xs hover:text-accent"
                         >
                           <div>
                             <div className="font-semibold text-fg">{g.symbol}</div>
                             <div className="text-fg-muted">{g.name}</div>
                           </div>
                           <div className="text-right font-mono tabular-nums">
-                            <div className="text-emerald-400 font-medium">
+                            <div className="font-medium text-emerald-400">
                               +{g.unrealizedPnlPercent.toFixed(2)}%
                             </div>
                             <div className="text-fg-muted">
@@ -635,7 +638,7 @@ export function PortfolioWorkspace() {
                   )}
                 </Card>
 
-                <Card className="p-4 space-y-3">
+                <Card className="space-y-3 p-4">
                   <h3 className="text-sm font-semibold text-fg">Top Losers</h3>
                   {portfolio.topLosers.length === 0 ? (
                     <p className="text-xs text-fg-muted">No holdings currently in loss.</p>
@@ -645,14 +648,14 @@ export function PortfolioWorkspace() {
                         <Link
                           key={l.id}
                           href={`${ROUTES.INVESTMENTS}/${l.id}`}
-                          className="py-2.5 flex items-center justify-between text-xs hover:text-accent"
+                          className="flex items-center justify-between py-2.5 text-xs hover:text-accent"
                         >
                           <div>
                             <div className="font-semibold text-fg">{l.symbol}</div>
                             <div className="text-fg-muted">{l.name}</div>
                           </div>
                           <div className="text-right font-mono tabular-nums">
-                            <div className="text-rose-400 font-medium">
+                            <div className="font-medium text-rose-400">
                               {l.unrealizedPnlPercent.toFixed(2)}%
                             </div>
                             <div className="text-fg-muted">
@@ -671,10 +674,10 @@ export function PortfolioWorkspace() {
           {/* TAB 3: SIP TRACKER */}
           {tab === 'sips' ? (
             <div className="space-y-4">
-              <Card className="p-4 flex flex-wrap items-center justify-between gap-4">
+              <Card className="flex flex-wrap items-center justify-between gap-4 p-4">
                 <div>
                   <div className="text-xs text-fg-muted">Monthly SIP Commitment</div>
-                  <div className="text-xl font-semibold font-mono tabular-nums text-fg">
+                  <div className="font-mono text-xl font-semibold text-fg tabular-nums">
                     {formatMoney(portfolio.monthlySipCommitmentMinor, {
                       currency: portfolio.currency,
                     })}
@@ -694,14 +697,14 @@ export function PortfolioWorkspace() {
                   description="Enable the SIP Tracker on any mutual fund, stock, or ETF holding to get upcoming reminders and one-click installment logging."
                 />
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {portfolio.upcomingSips.map((sip) => {
                     const holding = portfolio.holdings.find((h) => h.id === sip.holdingId);
                     return (
-                      <Card key={sip.holdingId} className="p-4 flex flex-col justify-between gap-3">
+                      <Card key={sip.holdingId} className="flex flex-col justify-between gap-3 p-4">
                         <div>
                           <div className="text-sm font-semibold text-fg">{sip.symbol}</div>
-                          <div className="text-xs text-fg-muted truncate">
+                          <div className="truncate text-xs text-fg-muted">
                             {sip.name} · {sip.frequency === 'monthly' ? 'Monthly' : 'Weekly'}
                           </div>
                         </div>
@@ -746,8 +749,8 @@ export function PortfolioWorkspace() {
           {tab === 'news' ? <MarketNewsPanel limit={14} /> : null}
 
           {/* Educational Disclaimer Footer */}
-          <p className="flex items-center gap-1.5 text-xs text-fg-muted pt-2">
-            <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+          <p className="flex items-center gap-1.5 pt-2 text-xs text-fg-muted">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
             <span>{INVESTMENT_DISCLAIMER}</span>
           </p>
         </>

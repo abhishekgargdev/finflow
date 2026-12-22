@@ -67,23 +67,28 @@ export function StepBudget({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-2">
           <p className="text-xs font-medium text-accent">Step 4 of 8 · Budget style</p>
           <h2 className="text-2xl font-semibold tracking-tight text-fg">
             Set your monthly income &amp; budget style
           </h2>
-          <p className="text-sm text-fg-muted max-w-2xl">
+          <p className="max-w-2xl text-sm text-fg-muted">
             We&apos;ll calculate your monthly spending cap and savings target using exact minor-unit
             math. Existing budgets are never overwritten.
           </p>
         </div>
-        <IllustrationFrame size="sm" tone="warning" floating={false} className="self-start sm:self-center">
+        <IllustrationFrame
+          size="sm"
+          tone="warning"
+          floating={false}
+          className="self-start sm:self-center"
+        >
           <Illustration name="expense" size="sm" decorative animated={false} />
         </IllustrationFrame>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+      <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-2">
         <FieldWrapper
           label="Estimated Monthly Take-Home Income"
           htmlFor="onboarding-monthly-income"
@@ -109,7 +114,7 @@ export function StepBudget({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {BUDGET_STYLE_OPTIONS.map((opt) => {
           const active = budgetStyle === opt.id;
           return (
@@ -120,14 +125,14 @@ export function StepBudget({
               aria-pressed={active}
               onClick={() => onChangeStyle(opt.id)}
               className={cn(
-                'rounded-xl border p-4 text-left space-y-1.5 transition-colors cursor-pointer',
+                'cursor-pointer space-y-1.5 rounded-xl border p-4 text-left transition-colors',
                 active
                   ? 'border-accent bg-accent-soft/70'
                   : 'border-line bg-surface hover:border-line-strong',
               )}
             >
               <p className="text-sm font-semibold text-fg">{opt.label}</p>
-              <p className="text-xs text-fg-muted leading-relaxed">{opt.tagline}</p>
+              <p className="text-xs leading-relaxed text-fg-muted">{opt.tagline}</p>
             </button>
           );
         })}
@@ -158,48 +163,52 @@ export function StepBudget({
             />
           </FieldWrapper>
           <FieldWrapper label="Savings %" htmlFor="custom-savings-pct">
-            <Input
-              id="custom-savings-pct"
-              type="number"
-              value={split.savingsPct}
-              disabled
-            />
+            <Input id="custom-savings-pct" type="number" value={split.savingsPct} disabled />
           </FieldWrapper>
         </div>
       ) : null}
 
       {/* Live Split Breakdown */}
-      <div className="rounded-xl border border-line bg-surface-subtle/30 p-4 space-y-3">
+      <div className="space-y-3 rounded-xl border border-line bg-surface-subtle/30 p-4">
         <div className="flex items-center justify-between text-xs text-fg-muted">
           <span>Monthly spending cap ({split.needsPct + split.wantsPct}%)</span>
           <span className="font-semibold text-fg tabular-nums">
-            {formatMoney(split.overallSpendingCapMinor, currency)}
+            {formatMoney(split.overallSpendingCapMinor, { currency })}
           </span>
         </div>
 
-        <div className="h-2.5 w-full rounded-full bg-surface-subtle overflow-hidden flex">
-          <div className="h-full bg-accent transition-all" style={{ width: `${split.needsPct}%` }} />
-          <div className="h-full bg-warning transition-all" style={{ width: `${split.wantsPct}%` }} />
-          <div className="h-full bg-gain transition-all" style={{ width: `${split.savingsPct}%` }} />
+        <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle">
+          <div
+            className="h-full bg-accent transition-all"
+            style={{ width: `${split.needsPct}%` }}
+          />
+          <div
+            className="h-full bg-warning transition-all"
+            style={{ width: `${split.wantsPct}%` }}
+          />
+          <div
+            className="h-full bg-gain transition-all"
+            style={{ width: `${split.savingsPct}%` }}
+          />
         </div>
 
         <div className="grid grid-cols-3 gap-3 pt-1">
           <div>
             <p className="text-xs text-fg-muted">Needs ({split.needsPct}%)</p>
             <p className="text-sm font-semibold text-fg tabular-nums">
-              {formatMoney(split.needsMinor, currency)}
+              {formatMoney(split.needsMinor, { currency })}
             </p>
           </div>
           <div>
             <p className="text-xs text-fg-muted">Wants ({split.wantsPct}%)</p>
             <p className="text-sm font-semibold text-fg tabular-nums">
-              {formatMoney(split.wantsMinor, currency)}
+              {formatMoney(split.wantsMinor, { currency })}
             </p>
           </div>
           <div>
             <p className="text-xs text-fg-muted">Savings ({split.savingsPct}%)</p>
             <p className="text-sm font-semibold text-gain tabular-nums">
-              {formatMoney(split.savingsMinor, currency)}
+              {formatMoney(split.savingsMinor, { currency })}
             </p>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import type { FilterQuery } from 'mongoose';
+import type { QueryFilter } from 'mongoose';
 import { AUDIT_LIMITS, type AuditAction, type AuditEntityType } from '@/constants/activity';
 import { connectToDatabase, escapeRegex } from '@/lib/mongoose';
 import { AuditLogModel, type AuditLogDocument } from './model';
@@ -50,7 +50,7 @@ class ActivityRepository {
   }> {
     await connectToDatabase();
 
-    const filter: FilterQuery<AuditLogDocument> = { userId };
+    const filter: QueryFilter<AuditLogDocument> = { userId };
 
     if (query.entity) {
       filter.entity = query.entity;

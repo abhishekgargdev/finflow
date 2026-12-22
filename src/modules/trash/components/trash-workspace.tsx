@@ -105,13 +105,13 @@ export function TrashWorkspace() {
       />
 
       {query.isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatCard
             label="Items in Trash"
             value={query.data?.totalDeleted ?? 0}
@@ -138,7 +138,7 @@ export function TrashWorkspace() {
 
       {/* Filter Bar */}
       <Card padding="md">
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_240px] gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_240px]">
           <Input
             value={searchInput}
             onChange={(e) => {
@@ -146,7 +146,7 @@ export function TrashWorkspace() {
               setPage(1);
             }}
             placeholder="Search deleted expenses, accounts, loans, documents..."
-            leftIcon={<Search className="h-4 w-4 text-fg-muted" aria-hidden="true" />}
+            leftSlot={<Search className="h-4 w-4 text-fg-muted" aria-hidden="true" />}
           />
           <Select
             options={entityOptions}
@@ -192,16 +192,16 @@ export function TrashWorkspace() {
         />
       ) : (
         <Card padding="none" className="overflow-hidden">
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-line text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-                  <th className="py-3 px-4">Record</th>
-                  <th className="py-3 px-4">Module</th>
-                  <th className="py-3 px-4 text-right">Amount</th>
-                  <th className="py-3 px-4">Deleted</th>
-                  <th className="py-3 px-4">Auto-Purge</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="border-b border-line text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
+                  <th className="px-4 py-3">Record</th>
+                  <th className="px-4 py-3">Module</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3">Deleted</th>
+                  <th className="px-4 py-3">Auto-Purge</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-sm">
@@ -209,27 +209,27 @@ export function TrashWorkspace() {
                   const key = `${item.entity}:${item.id}`;
                   const isRestoring = restoringKey === key;
                   return (
-                    <tr key={key} className="hover:bg-surface-subtle/50 transition-colors">
-                      <td className="py-3 px-4 max-w-[280px]">
-                        <p className="font-medium text-fg truncate">{item.title}</p>
-                        <p className="text-xs text-fg-muted truncate">
+                    <tr key={key} className="transition-colors hover:bg-surface-subtle/50">
+                      <td className="max-w-[280px] px-4 py-3">
+                        <p className="truncate font-medium text-fg">{item.title}</p>
+                        <p className="truncate text-xs text-fg-muted">
                           {item.subtitle}
                           {item.affectsBalance ? ' · Re-applies balance on restore' : ''}
                         </p>
                       </td>
-                      <td className="py-3 px-4 text-xs font-medium text-fg-secondary whitespace-nowrap">
+                      <td className="px-4 py-3 text-xs font-medium whitespace-nowrap text-fg-secondary">
                         {item.entityLabel}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
                         {item.amountMinor !== null && item.currency ? (
                           <AmountText
                             minorUnits={item.amountMinor}
                             currency={item.currency}
                             kind={
                               item.entity === 'income'
-                                ? 'gain'
+                                ? 'income'
                                 : item.entity === 'expense'
-                                  ? 'loss'
+                                  ? 'expense'
                                   : 'neutral'
                             }
                             className="text-xs font-semibold tabular-nums"
@@ -238,10 +238,10 @@ export function TrashWorkspace() {
                           <span className="text-xs text-fg-muted">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-fg-muted whitespace-nowrap tabular-nums">
+                      <td className="px-4 py-3 text-xs whitespace-nowrap text-fg-muted tabular-nums">
                         {formatShortDate(item.deletedAt)}
                       </td>
-                      <td className="py-3 px-4 text-xs whitespace-nowrap tabular-nums">
+                      <td className="px-4 py-3 text-xs whitespace-nowrap tabular-nums">
                         <span
                           className={cn(
                             'font-medium',
@@ -253,7 +253,7 @@ export function TrashWorkspace() {
                             : `${item.daysRemaining}d left`}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <Button
                             variant="ghost"
@@ -293,16 +293,16 @@ export function TrashWorkspace() {
           </div>
 
           {/* Mobile Card Rows */}
-          <ul className="md:hidden divide-y divide-line">
+          <ul className="divide-y divide-line md:hidden">
             {query.data.items.map((item) => {
               const key = `${item.entity}:${item.id}`;
               const isRestoring = restoringKey === key;
               return (
-                <li key={key} className="p-4 space-y-3">
+                <li key={key} className="space-y-3 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-fg truncate">{item.title}</p>
-                      <p className="text-xs text-fg-muted truncate">
+                      <p className="truncate text-sm font-medium text-fg">{item.title}</p>
+                      <p className="truncate text-xs text-fg-muted">
                         {item.entityLabel} · {item.subtitle}
                       </p>
                     </div>
@@ -312,12 +312,12 @@ export function TrashWorkspace() {
                         currency={item.currency}
                         kind={
                           item.entity === 'income'
-                            ? 'gain'
+                            ? 'income'
                             : item.entity === 'expense'
-                              ? 'loss'
+                              ? 'expense'
                               : 'neutral'
                         }
-                        className="text-xs font-semibold shrink-0 tabular-nums"
+                        className="shrink-0 text-xs font-semibold tabular-nums"
                       />
                     ) : null}
                   </div>
@@ -326,7 +326,7 @@ export function TrashWorkspace() {
                       <Clock className="h-3 w-3" aria-hidden="true" />
                       Deleted {formatShortDate(item.deletedAt)}
                     </span>
-                    <span className={cn(item.isExpiringSoon ? 'text-warning font-medium' : '')}>
+                    <span className={cn(item.isExpiringSoon ? 'font-medium text-warning' : '')}>
                       {item.daysRemaining === 0 ? 'Purging soon' : `${item.daysRemaining}d left`}
                     </span>
                   </div>

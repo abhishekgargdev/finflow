@@ -58,7 +58,9 @@ export const deliveryUrlQuerySchema = z.object({
 export type SignMediaUploadInput = z.infer<typeof signMediaUploadSchema>;
 export type RegisterMediaUploadInput = z.infer<typeof registerMediaUploadSchema>;
 export type MediaLinkedEntity = z.infer<typeof mediaLinkedEntitySchema>;
-export type DeliveryUrlOptions = z.infer<typeof deliveryUrlQuerySchema>;
+export type DeliveryUrlOptions = Omit<z.infer<typeof deliveryUrlQuerySchema>, 'attachment'> & {
+  attachment?: boolean;
+};
 
 export interface SignedMediaUploadDTO {
   mode: 'cloudinary' | 'local';

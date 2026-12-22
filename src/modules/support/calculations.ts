@@ -258,7 +258,7 @@ export function validateFeedbackScreenshot(input: {
   }
 
   const detected = detectImageMimeFromBytes(input.bytes);
-  if (!detected || detected !== input.mimeType) {
+  if (!detected || detected === 'application/pdf' || detected !== input.mimeType) {
     throw new ValidationError(
       'Screenshot file contents do not match a valid PNG, JPEG, or WebP image',
     );

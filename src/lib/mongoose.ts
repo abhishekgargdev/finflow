@@ -69,9 +69,6 @@ export async function connectToDatabase(): Promise<Mongoose> {
     cached.conn = mongoose;
     return mongoose;
   }
-  if (cached.conn && mongoose.connection.readyState === mongoose.ConnectionStates.connected) {
-    return cached.conn;
-  }
 
   if (!cached.promise) {
     const uri = requireEnvKey('MONGODB_URI');

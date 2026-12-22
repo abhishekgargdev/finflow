@@ -10,7 +10,7 @@ export const POST = withApi(
     const data = await supportService.castVote(ctx.user!.id, ctx.body);
     return apiSuccess(data, {
       requestId: ctx.requestId,
-      startedAt: ctx.startedAt,
+      durationMs: Date.now() - ctx.startedAt,
     });
   },
   {

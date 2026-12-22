@@ -30,7 +30,11 @@ import {
   ZAxis,
 } from 'recharts';
 import { CHART_COLOR_PALETTES } from '@/constants/insights';
-import type { ChartOptionsInput, ChartQueryResultDTO, QuerySeriesMeta } from '@/modules/insights/schema';
+import type {
+  ChartOptionsInput,
+  ChartQueryResultDTO,
+  QuerySeriesMeta,
+} from '@/modules/insights/schema';
 import { formatChartMetricValue } from './formatters';
 
 export interface ChartViewProps {
@@ -57,8 +61,8 @@ function CustomTooltipContent({
   const seriesMap = new Map(result.series.map((s) => [s.key, s]));
 
   return (
-    <div className="rounded-xl border border-line bg-surface/95 backdrop-blur-md px-3 py-2.5 shadow-lg text-xs">
-      {label ? <p className="font-semibold text-fg mb-1.5">{label}</p> : null}
+    <div className="rounded-xl border border-line bg-surface/95 px-3 py-2.5 text-xs shadow-lg backdrop-blur-md">
+      {label ? <p className="mb-1.5 font-semibold text-fg">{label}</p> : null}
       <div className="space-y-1">
         {payload.map((entry, idx) => {
           const meta = entry.dataKey ? seriesMap.get(String(entry.dataKey)) : undefined;
@@ -71,12 +75,12 @@ function CustomTooltipContent({
             <div key={`${entry.name}-${idx}`} className="flex items-center justify-between gap-4">
               <span className="flex items-center gap-1.5 text-fg-secondary">
                 <span
-                  className="h-2 w-2 rounded-full shrink-0"
+                  className="h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: entry.color ?? meta?.color ?? '#38BDF8' }}
                 />
                 {entry.name ?? meta?.label}
               </span>
-              <span className="font-mono tabular-nums font-medium text-fg">{formatted}</span>
+              <span className="font-mono font-medium text-fg tabular-nums">{formatted}</span>
             </div>
           );
         })}
@@ -99,10 +103,17 @@ export function RechartsChartView({
   const primarySeries = visibleSeries[0] ?? result.series[0];
   const hasRightAxis = visibleSeries.some((s) => s.axis === 'right');
 
+  const toSafeText = (value: unknown): string =>
+    typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : '';
+
   const handleRowClick = (row: Record<string, unknown> | undefined) => {
     if (!onPointClick || !row) return;
-    const val = String(row[dimKey] ?? '');
-    const rawVal = row[`__raw_${dimKey}`] ? String(row[`__raw_${dimKey}`]) : val;
+    const val = toSafeText(row[dimKey]);
+    const rawCandidate = row[`__raw_${dimKey}`];
+    const rawVal =
+      rawCandidate !== undefined && rawCandidate !== null ? toSafeText(rawCandidate) : val;
     if (val) onPointClick(dimKey, val, rawVal);
   };
 
@@ -110,7 +121,10 @@ export function RechartsChartView({
   const chartRows =
     result.chartType === 'stacked_bar_100'
       ? result.rows.map((row) => {
-          const rowSum = visibleSeries.reduce((acc, s) => acc + Math.abs(Number(row[s.key] ?? 0)), 0);
+          const rowSum = visibleSeries.reduce(
+            (acc, s) => acc + Math.abs(Number(row[s.key] ?? 0)),
+            0,
+          );
           const next: Record<string, string | number | null> = { ...row };
           for (const s of visibleSeries) {
             next[s.key] =
@@ -123,9 +137,21 @@ export function RechartsChartView({
   const yTickFmt = (val: number) =>
     result.chartType === 'stacked_bar_100'
       ? `${val}%`
-      : formatChartMetricValue(val, primarySeries?.format ?? options.numberFormat, result.currency, true);
+      : formatChartMetricValue(
+          val,
+          primarySeries?.format ?? options.numberFormat,
+          result.currency,
+          true,
+        );
 
   const axisTick = { fill: 'var(--color-fg-muted)', fontSize: compact ? 10 : 11 };
+
+  const handleStateClick = (state: { activeTooltipIndex?: number | string | null } | undefined) => {
+    const idx = Number(state?.activeTooltipIndex);
+    if (Number.isInteger(idx) && idx >= 0 && chartRows[idx]) {
+      handleRowClick(chartRows[idx]);
+    }
+  };
 
   switch (result.chartType) {
     case 'sparkline':
@@ -134,8 +160,16 @@ export function RechartsChartView({
           <AreaChart data={chartRows} margin={{ top: 6, right: 6, left: 6, bottom: 6 }}>
             <defs>
               <linearGradient id="insightSparkFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor={primarySeries?.color ?? palette[0]} stopOpacity={0.35} />
-                <stop offset="95%" stopColor={primarySeries?.color ?? palette[0]} stopOpacity={0.02} />
+                <stop
+                  offset="5%"
+                  stopColor={primarySeries?.color ?? palette[0]}
+                  stopOpacity={0.35}
+                />
+                <stop
+                  offset="95%"
+                  stopColor={primarySeries?.color ?? palette[0]}
+                  stopOpacity={0.02}
+                />
               </linearGradient>
             </defs>
             <Tooltip content={<CustomTooltipContent result={result} />} />
@@ -160,17 +194,39 @@ export function RechartsChartView({
           <LineChart
             data={chartRows}
             margin={{ top: 10, right: hasRightAxis ? 16 : 12, left: 4, bottom: 4 }}
-            onClick={(state) => handleRowClick(state?.activePayload?.[0]?.payload as Record<string, unknown>)}
+            onClick={(state) => handleStateClick(state)}
           >
-            {options.showGrid ? <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} /> : null}
+            {options.showGrid ? (
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} />
+            ) : null}
             <XAxis dataKey={dimKey} tick={axisTick} axisLine={false} tickLine={false} />
-            <YAxis yAxisId="left" tickFormatter={yTickFmt} tick={axisTick} axisLine={false} tickLine={false} width={compact ? 48 : 64} />
+            <YAxis
+              yAxisId="left"
+              tickFormatter={yTickFmt}
+              tick={axisTick}
+              axisLine={false}
+              tickLine={false}
+              width={compact ? 48 : 64}
+            />
             {hasRightAxis ? (
-              <YAxis yAxisId="right" orientation="right" tick={axisTick} axisLine={false} tickLine={false} width={48} />
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                tick={axisTick}
+                axisLine={false}
+                tickLine={false}
+                width={48}
+              />
             ) : null}
             <Tooltip content={<CustomTooltipContent result={result} />} />
             {typeof options.goalLine === 'number' ? (
-              <ReferenceLine yAxisId="left" y={options.goalLine} stroke="#F59E0B" strokeDasharray="4 4" label="Goal" />
+              <ReferenceLine
+                yAxisId="left"
+                y={options.goalLine}
+                stroke="#F59E0B"
+                strokeDasharray="4 4"
+                label="Goal"
+              />
             ) : null}
             {visibleSeries.map((s) => (
               <Line
@@ -197,7 +253,7 @@ export function RechartsChartView({
           <AreaChart
             data={chartRows}
             margin={{ top: 10, right: 12, left: 4, bottom: 4 }}
-            onClick={(state) => handleRowClick(state?.activePayload?.[0]?.payload as Record<string, unknown>)}
+            onClick={(state) => handleStateClick(state)}
           >
             <defs>
               {visibleSeries.map((s, idx) => (
@@ -207,9 +263,17 @@ export function RechartsChartView({
                 </linearGradient>
               ))}
             </defs>
-            {options.showGrid ? <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} /> : null}
+            {options.showGrid ? (
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} />
+            ) : null}
             <XAxis dataKey={dimKey} tick={axisTick} axisLine={false} tickLine={false} />
-            <YAxis tickFormatter={yTickFmt} tick={axisTick} axisLine={false} tickLine={false} width={compact ? 48 : 64} />
+            <YAxis
+              tickFormatter={yTickFmt}
+              tick={axisTick}
+              axisLine={false}
+              tickLine={false}
+              width={compact ? 48 : 64}
+            />
             <Tooltip content={<CustomTooltipContent result={result} />} />
             {typeof options.goalLine === 'number' ? (
               <ReferenceLine y={options.goalLine} stroke="#F59E0B" strokeDasharray="4 4" />
@@ -220,7 +284,9 @@ export function RechartsChartView({
                 type={options.smooth ? 'monotone' : 'linear'}
                 dataKey={s.key}
                 name={s.label}
-                stackId={result.chartType === 'stacked_area' || options.stacked ? 'stack' : undefined}
+                stackId={
+                  result.chartType === 'stacked_area' || options.stacked ? 'stack' : undefined
+                }
                 stroke={s.color}
                 strokeWidth={2}
                 fill={`url(#insightArea-${idx})`}
@@ -238,11 +304,26 @@ export function RechartsChartView({
             data={chartRows}
             layout="vertical"
             margin={{ top: 6, right: 20, left: 8, bottom: 6 }}
-            onClick={(state) => handleRowClick(state?.activePayload?.[0]?.payload as Record<string, unknown>)}
+            onClick={(state) => handleStateClick(state)}
           >
-            {options.showGrid ? <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" horizontal={false} /> : null}
-            <XAxis type="number" tickFormatter={yTickFmt} tick={axisTick} axisLine={false} tickLine={false} />
-            <YAxis type="category" dataKey={dimKey} tick={axisTick} axisLine={false} tickLine={false} width={compact ? 80 : 112} />
+            {options.showGrid ? (
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" horizontal={false} />
+            ) : null}
+            <XAxis
+              type="number"
+              tickFormatter={yTickFmt}
+              tick={axisTick}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              type="category"
+              dataKey={dimKey}
+              tick={axisTick}
+              axisLine={false}
+              tickLine={false}
+              width={compact ? 80 : 112}
+            />
             <Tooltip content={<CustomTooltipContent result={result} />} />
             {visibleSeries.map((s) => (
               <Bar
@@ -264,13 +345,29 @@ export function RechartsChartView({
           <ComposedChart
             data={chartRows}
             margin={{ top: 10, right: hasRightAxis ? 16 : 12, left: 4, bottom: 4 }}
-            onClick={(state) => handleRowClick(state?.activePayload?.[0]?.payload as Record<string, unknown>)}
+            onClick={(state) => handleStateClick(state)}
           >
-            {options.showGrid ? <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} /> : null}
+            {options.showGrid ? (
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} />
+            ) : null}
             <XAxis dataKey={dimKey} tick={axisTick} axisLine={false} tickLine={false} />
-            <YAxis yAxisId="left" tickFormatter={yTickFmt} tick={axisTick} axisLine={false} tickLine={false} width={compact ? 48 : 64} />
+            <YAxis
+              yAxisId="left"
+              tickFormatter={yTickFmt}
+              tick={axisTick}
+              axisLine={false}
+              tickLine={false}
+              width={compact ? 48 : 64}
+            />
             {hasRightAxis ? (
-              <YAxis yAxisId="right" orientation="right" tick={axisTick} axisLine={false} tickLine={false} width={48} />
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                tick={axisTick}
+                axisLine={false}
+                tickLine={false}
+                width={48}
+              />
             ) : null}
             <Tooltip content={<CustomTooltipContent result={result} />} />
             {visibleSeries.map((s, idx) =>
@@ -326,8 +423,10 @@ export function RechartsChartView({
               paddingAngle={result.chartType === 'donut' ? 2 : 0}
               isAnimationActive={animate}
               onClick={(entry) => {
-                if (onPointClick && entry?.name) {
-                  onPointClick(dimKey, String(entry.name), String(entry.raw ?? entry.name));
+                const pieEntry = entry as { name?: string; raw?: unknown } | undefined;
+                if (onPointClick && pieEntry?.name) {
+                  const rawLabel = toSafeText(pieEntry.raw) || pieEntry.name;
+                  onPointClick(dimKey, pieEntry.name, rawLabel);
                 }
               }}
             >
@@ -377,10 +476,14 @@ export function RechartsChartView({
       return (
         <ResponsiveContainer width="100%" height="100%">
           <ScatterChart margin={{ top: 10, right: 16, left: 8, bottom: 8 }}>
-            {options.showGrid ? <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" /> : null}
+            {options.showGrid ? (
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" />
+            ) : null}
             <XAxis type="number" dataKey="x" name={xSeries?.label ?? 'X'} tick={axisTick} />
             <YAxis type="number" dataKey="y" name={ySeries?.label ?? 'Y'} tick={axisTick} />
-            {result.chartType === 'bubble' ? <ZAxis type="number" dataKey="z" range={[60, 500]} /> : null}
+            {result.chartType === 'bubble' ? (
+              <ZAxis type="number" dataKey="z" range={[60, 500]} />
+            ) : null}
             <Tooltip cursor={{ strokeDasharray: '3 3' }} />
             <Scatter
               name={result.dimensions[0]?.label ?? 'Points'}
@@ -458,11 +561,19 @@ export function RechartsChartView({
           <BarChart
             data={chartRows}
             margin={{ top: 10, right: 12, left: 4, bottom: 4 }}
-            onClick={(state) => handleRowClick(state?.activePayload?.[0]?.payload as Record<string, unknown>)}
+            onClick={(state) => handleStateClick(state)}
           >
-            {options.showGrid ? <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} /> : null}
+            {options.showGrid ? (
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} />
+            ) : null}
             <XAxis dataKey={dimKey} tick={axisTick} axisLine={false} tickLine={false} />
-            <YAxis tickFormatter={yTickFmt} tick={axisTick} axisLine={false} tickLine={false} width={compact ? 48 : 64} />
+            <YAxis
+              tickFormatter={yTickFmt}
+              tick={axisTick}
+              axisLine={false}
+              tickLine={false}
+              width={compact ? 48 : 64}
+            />
             <Tooltip content={<CustomTooltipContent result={result} />} />
             {typeof options.goalLine === 'number' ? (
               <ReferenceLine y={options.goalLine} stroke="#F59E0B" strokeDasharray="4 4" />

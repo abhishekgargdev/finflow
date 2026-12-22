@@ -1,5 +1,6 @@
 'use client';
 
+import { Inbox } from 'lucide-react';
 import type { ComponentType, ReactNode } from 'react';
 import { EmptyState, type EmptyStateProps } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
@@ -19,7 +20,7 @@ export interface DataBoundaryProps<T> {
   /** Matching skeleton node rendered while loading. */
   skeleton: ReactNode;
   /** Empty state configuration or custom ReactNode. */
-  empty?: ReactNode | Omit<EmptyStateProps, 'icon'> & { icon?: ReactNode };
+  empty?: ReactNode | (Omit<EmptyStateProps, 'icon'> & { icon?: ReactNode });
   /** Override error title. */
   errorTitle?: string;
   /** Delay before showing skeleton (ms); set 0 to show immediately. */
@@ -61,7 +62,11 @@ export function DataBoundary<T>({
   if (isLoading && data === undefined) {
     return (
       <div aria-busy="true" aria-live="polite">
-        {showSkeleton || delayMs === 0 ? skeleton : <div className="min-h-[120px]" aria-hidden="true" />}
+        {showSkeleton || delayMs === 0 ? (
+          skeleton
+        ) : (
+          <div className="min-h-[120px]" aria-hidden="true" />
+        )}
       </div>
     );
   }
@@ -69,10 +74,12 @@ export function DataBoundary<T>({
   if (error) {
     const message =
       error instanceof Error ? error.message : 'Something went wrong while loading this section.';
-    const code =
+    const rawCode =
       typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code ?? '')
+        ? (error as { code?: unknown }).code
         : undefined;
+    const code =
+      typeof rawCode === 'string' || typeof rawCode === 'number' ? String(rawCode) : undefined;
 
     return (
       <div aria-live="assertive">
@@ -86,9 +93,7 @@ export function DataBoundary<T>({
     );
   }
 
-  const checkEmpty = isEmpty
-    ? data === undefined || isEmpty(data)
-    : defaultIsEmpty(data);
+  const checkEmpty = isEmpty ? data === undefined || isEmpty(data) : defaultIsEmpty(data);
 
   if (checkEmpty || data === undefined) {
     if (!empty) {
@@ -102,7 +107,7 @@ export function DataBoundary<T>({
     }
 
     if (typeof empty === 'object' && empty !== null && 'title' in empty && 'description' in empty) {
-      const cfg = empty as Omit<EmptyStateProps, 'icon'> & { icon?: ReactNode };
+      const cfg = empty;
       return (
         <EmptyState
           icon={cfg.icon}

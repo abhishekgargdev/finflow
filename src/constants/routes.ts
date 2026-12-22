@@ -228,7 +228,6 @@ export const API_ROUTES = {
   PUSH_SUBSCRIBE: '/api/push/subscribe',
   CRON_DIGEST: '/api/cron/digest',
   ONBOARDING: '/api/onboarding',
-  ONBOARDING_DEMO: '/api/onboarding/demo',
   REPORTS: '/api/reports',
   REPORTS_SAVED: '/api/reports/saved',
   REPORTS_EXPORT: '/api/reports/export',

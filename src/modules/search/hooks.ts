@@ -18,7 +18,7 @@ export function useGlobalSearchQuery(debouncedQuery: string, enabled: boolean) {
     queryKey: SEARCH_QUERY_KEYS.global(trimmed),
     queryFn: async ({ signal }) => {
       const response = await http.get<GlobalSearchResponseDTO>(API_ROUTES.SEARCH, {
-        query: {
+        params: {
           q: trimmed,
           limit: SEARCH_LIMITS.DEFAULT_PER_GROUP_LIMIT,
         },

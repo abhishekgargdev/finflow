@@ -1,16 +1,6 @@
 'use client';
 
-import {
-  ArrowLeft,
-  Copy,
-  History,
-  Pin,
-  Redo2,
-  RotateCcw,
-  Save,
-  Trash2,
-  Undo2,
-} from 'lucide-react';
+import { ArrowLeft, Copy, History, Pin, Redo2, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -121,7 +111,7 @@ export function ChartBuilderWorkspace({ existingChart }: ChartBuilderWorkspacePr
             field: spec.key,
             aggregation: spec.allowedAggregations[0] ?? 'sum',
             label: spec.label,
-            axis: 'left',
+            axis: 'left' as const,
           },
         ].slice(0, 6),
       };
@@ -133,11 +123,11 @@ export function ChartBuilderWorkspace({ existingChart }: ChartBuilderWorkspacePr
       <PageHeader
         title={isEditing ? `Edit Chart · ${existingChart?.name}` : 'New Custom Chart'}
         description="Build custom charts, KPI cards, and pivot tables from any FinFlow module and pin them to your dashboards."
-        action={
+        actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={ROUTES.INSIGHTS}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-line text-xs font-medium text-fg-secondary hover:text-fg hover:bg-surface-subtle transition-colors"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line px-3 text-xs font-medium text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Library
@@ -181,7 +171,7 @@ export function ChartBuilderWorkspace({ existingChart }: ChartBuilderWorkspacePr
                     Pin
                   </Button>
                   {pinMenuOpen ? (
-                    <div className="absolute right-0 mt-2 w-56 rounded-xl border border-line bg-surface shadow-xl p-1.5 z-40">
+                    <div className="absolute right-0 z-40 mt-2 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-xl">
                       <p className="px-2.5 py-1 text-[11px] font-medium text-fg-muted">
                         Pin to dashboard
                       </p>
@@ -190,7 +180,7 @@ export function ChartBuilderWorkspace({ existingChart }: ChartBuilderWorkspacePr
                           key={dash.id}
                           type="button"
                           onClick={() => handlePinToDashboard(dash.id)}
-                          className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-fg hover:bg-surface-subtle transition-colors cursor-pointer"
+                          className="w-full cursor-pointer rounded-lg px-2.5 py-2 text-left text-xs text-fg transition-colors hover:bg-surface-subtle"
                         >
                           {dash.name}
                           {dash.isDefault ? ' (Default)' : ''}
@@ -239,8 +229,8 @@ export function ChartBuilderWorkspace({ existingChart }: ChartBuilderWorkspacePr
       />
 
       {/* 3-Pane Desktop / Stacked Mobile Builder Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className="xl:col-span-3 order-2 xl:order-1">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+        <div className="order-2 xl:order-1 xl:col-span-3">
           <FieldsPanel
             definition={builder.definition}
             onSelectSource={builder.setSource}
@@ -251,7 +241,7 @@ export function ChartBuilderWorkspace({ existingChart }: ChartBuilderWorkspacePr
           />
         </div>
 
-        <div className="xl:col-span-4 order-3 xl:order-2">
+        <div className="order-3 xl:order-2 xl:col-span-4">
           <ConfigPanel
             definition={builder.definition}
             recommendedChartTypes={builder.recommendedChartTypes}
@@ -260,7 +250,7 @@ export function ChartBuilderWorkspace({ existingChart }: ChartBuilderWorkspacePr
           />
         </div>
 
-        <div className="xl:col-span-5 order-1 xl:order-3">
+        <div className="order-1 xl:order-3 xl:col-span-5">
           <PreviewPanel
             definition={builder.definition}
             debouncedDefinition={builder.debouncedDefinition}
@@ -280,7 +270,7 @@ export function ChartBuilderWorkspace({ existingChart }: ChartBuilderWorkspacePr
           {(versionsQuery.data ?? []).map((v) => (
             <div
               key={v.id}
-              className="rounded-xl border border-line bg-surface-subtle/60 p-3 flex items-center justify-between gap-3"
+              className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-subtle/60 p-3"
             >
               <div>
                 <p className="text-sm font-semibold text-fg">

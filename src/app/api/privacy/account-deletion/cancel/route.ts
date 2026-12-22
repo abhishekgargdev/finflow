@@ -16,7 +16,7 @@ export const POST = withApi(
       userId: ctx.user?.id,
       token,
     });
-    return apiSuccess(data, { requestId: ctx.requestId, startedAt: ctx.startedAt });
+    return apiSuccess(data, { requestId: ctx.requestId, durationMs: Date.now() - ctx.startedAt });
   },
   {
     requireAuth: false,

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import {
   Check,
   Copy,
@@ -12,6 +11,7 @@ import {
   Share2,
   Sparkles,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ErrorState } from '@/components/common/error-state';
 import { ChartCardSkeleton } from '@/components/skeletons';
@@ -74,12 +74,16 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
 
   const [presetOverride, setPresetOverride] = useState<ChartDatePreset | null>(null);
-  const [compareOverride, setCompareOverride] = useState<'none' | 'previous_period' | 'previous_year' | null>(null);
+  const [compareOverride, setCompareOverride] = useState<
+    'none' | 'previous_period' | 'previous_year' | null
+  >(null);
   const [drillOpen, setDrillOpen] = useState(false);
   const [drillData, setDrillData] = useState<DrillDownResultDTO | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
-  const [aiExplanation, setAiExplanation] = useState<{ text: string; disclaimer?: string } | null>(null);
+  const [aiExplanation, setAiExplanation] = useState<{ text: string; disclaimer?: string } | null>(
+    null,
+  );
 
   const activePreset = presetOverride ?? chart?.dateRange.preset ?? '6m';
   const activeCompare = compareOverride ?? chart?.comparison ?? 'none';
@@ -104,7 +108,11 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
               metrics: chart.metrics,
               groupBy: chart.groupBy,
               timeGrain: chart.timeGrain,
-              dateRange: { preset: activePreset, from: chart.dateRange.from, to: chart.dateRange.to },
+              dateRange: {
+                preset: activePreset,
+                from: chart.dateRange.from,
+                to: chart.dateRange.to,
+              },
               filters: chart.filters,
               sort: chart.sort,
               limit: chart.limit,
@@ -133,7 +141,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
         const res = await drillMutation.mutateAsync({
           chartId: chart.id,
           dateRangeOverride: { preset: activePreset },
-          drillDown: { dimensionKey, value, limit: 50 },
+          drillDown: { dimensionKey, dimensionValue: value, limit: 50 },
         });
         setDrillData(res);
       } catch {
@@ -182,7 +190,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
       chartType: chart.chartType,
       currency: query.data.currency,
       periodLabel: query.data.period.label,
-      summary: query.data.summary,
+      summary: query.data.totals,
       rows: query.data.rows.slice(0, 30),
     });
     setAiExplanation({ text: res.explanation, disclaimer: res.disclaimer });
@@ -215,7 +223,9 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
         void copyChartImageToClipboard(chartContainerRef.current).then((ok) => {
           toast({
             variant: ok ? 'success' : 'info',
-            title: ok ? 'Chart copied to clipboard' : 'Clipboard image copy unavailable in this browser',
+            title: ok
+              ? 'Chart copied to clipboard'
+              : 'Clipboard image copy unavailable in this browser',
           });
         });
       },
@@ -285,7 +295,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
         className="max-w-5xl"
       >
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="w-40">
                 <Select
@@ -300,7 +310,9 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
                   aria-label="Period comparison"
                   value={activeCompare}
                   onChange={(e) =>
-                    setCompareOverride(e.target.value as 'none' | 'previous_period' | 'previous_year')
+                    setCompareOverride(
+                      e.target.value as 'none' | 'previous_period' | 'previous_year',
+                    )
                   }
                   options={COMPARE_OPTIONS}
                 />
@@ -315,7 +327,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
                 disabled={!query.data}
                 onClick={() => void handleExplain()}
               >
-                <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                <Sparkles className="mr-1.5 h-3.5 w-3.5" />
                 Explain
               </Button>
 
@@ -325,7 +337,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
                 loading={shareMutation.isPending}
                 onClick={() => void handleCreateShare()}
               >
-                <Share2 className="h-3.5 w-3.5 mr-1.5" />
+                <Share2 className="mr-1.5 h-3.5 w-3.5" />
                 Share
               </Button>
 
@@ -335,7 +347,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
                   items={pinItems}
                   trigger={
                     <Button variant="secondary" size="sm" loading={pinMutation.isPending}>
-                      <Pin className="h-3.5 w-3.5 mr-1.5" />
+                      <Pin className="mr-1.5 h-3.5 w-3.5" />
                       Pin
                     </Button>
                   }
@@ -347,7 +359,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
                 items={exportItems}
                 trigger={
                   <Button variant="secondary" size="sm">
-                    <Download className="h-3.5 w-3.5 mr-1.5" />
+                    <Download className="mr-1.5 h-3.5 w-3.5" />
                     Export
                   </Button>
                 }
@@ -355,7 +367,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
 
               <Link href={`${ROUTES.INSIGHTS}/${chart.id}/edit`}>
                 <Button variant="primary" size="sm">
-                  <Edit3 className="h-3.5 w-3.5 mr-1.5" />
+                  <Edit3 className="mr-1.5 h-3.5 w-3.5" />
                   Edit
                 </Button>
               </Link>
@@ -363,13 +375,17 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
           </div>
 
           {shareUrl ? (
-            <div className="rounded-xl border border-accent/30 bg-accent-soft/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="min-w-0 flex items-center gap-2">
-                <ExternalLink className="h-3.5 w-3.5 text-accent shrink-0" />
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent-soft/20 px-3.5 py-2.5 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-accent" />
                 <span className="truncate font-mono text-fg">{shareUrl}</span>
               </div>
               <Button variant="ghost" size="sm" onClick={() => void handleCopyShare()}>
-                {copiedShare ? <Check className="h-3.5 w-3.5 mr-1" /> : <Copy className="h-3.5 w-3.5 mr-1" />}
+                {copiedShare ? (
+                  <Check className="mr-1 h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="mr-1 h-3.5 w-3.5" />
+                )}
                 {copiedShare ? 'Copied' : 'Copy 7-day link'}
               </Button>
             </div>
@@ -377,7 +393,7 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
 
           <div
             ref={chartContainerRef}
-            className="rounded-2xl border border-line bg-surface-subtle/30 p-4 min-h-[380px]"
+            className="min-h-[380px] rounded-2xl border border-line bg-surface-subtle/30 p-4"
           >
             {query.isPending ? (
               <ChartCardSkeleton className="h-96 border-0 bg-transparent p-0" />
@@ -398,16 +414,16 @@ export function ChartFullscreenModal({ chart, dashboards, onClose }: ChartFullsc
           </div>
 
           {aiExplanation ? (
-            <div className="rounded-xl border border-accent/30 bg-surface-subtle/60 p-4 space-y-2">
+            <div className="space-y-2 rounded-xl border border-accent/30 bg-surface-subtle/60 p-4">
               <div className="flex items-center gap-2 text-xs font-semibold text-accent">
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>AI Narrative Summary</span>
               </div>
-              <p className="text-sm text-fg-secondary whitespace-pre-line leading-relaxed">
+              <p className="text-sm leading-relaxed whitespace-pre-line text-fg-secondary">
                 {aiExplanation.text}
               </p>
               {aiExplanation.disclaimer ? (
-                <p className="text-[11px] text-fg-muted border-t border-line pt-2">
+                <p className="border-t border-line pt-2 text-[11px] text-fg-muted">
                   {aiExplanation.disclaimer}
                 </p>
               ) : null}

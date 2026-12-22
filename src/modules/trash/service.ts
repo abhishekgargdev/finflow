@@ -67,7 +67,7 @@ interface TrashCollectionModel {
 }
 
 function asTrashModel<T>(model: Model<T>): TrashCollectionModel {
-  return model as unknown as TrashCollectionModel;
+  return model;
 }
 
 interface TrashModelDescriptor {
@@ -376,7 +376,8 @@ class TrashService {
 
         const meta = TRASH_ENTITY_META[entity];
         return docs.map((doc): TrashItemDTO => {
-          const deletedAtRaw = doc.deletedAt instanceof Date ? doc.deletedAt : new Date(String(doc.deletedAt));
+          const deletedAtRaw =
+            doc.deletedAt instanceof Date ? doc.deletedAt : new Date(String(doc.deletedAt));
           const retention = computeTrashRetention(deletedAtRaw, now, TRASH_RETENTION_DAYS);
           const summary = descriptor.toSummary(doc);
           return {
@@ -518,9 +519,7 @@ class TrashService {
           .lean()
           .exec();
         if (!account) {
-          throw new ConflictError(
-            'Restore the linked account first before restoring this income.',
-          );
+          throw new ConflictError('Restore the linked account first before restoring this income.');
         }
 
         const restored = await IncomeModel.findOneAndUpdate(
@@ -669,7 +668,9 @@ class TrashService {
       }
 
       if (!restoredDoc) {
-        throw new NotFoundError(`Deleted ${TRASH_ENTITY_META[entity].label.toLowerCase()} not found in Trash`);
+        throw new NotFoundError(
+          `Deleted ${TRASH_ENTITY_META[entity].label.toLowerCase()} not found in Trash`,
+        );
       }
 
       const summary = descriptor.toSummary(restoredDoc);
@@ -725,10 +726,7 @@ class TrashService {
       deletedAt: { $ne: null },
     };
 
-    const existing = await descriptor.model
-      .findOne(filter)
-      .lean<Record<string, unknown>>()
-      .exec();
+    const existing = await descriptor.model.findOne(filter).lean<Record<string, unknown>>().exec();
 
     if (!existing) {
       throw new NotFoundError('Record not found in Trash');
@@ -737,7 +735,8 @@ class TrashService {
     const summary = descriptor.toSummary(existing);
 
     if (entity === 'document') {
-      const file = existing.file as { storageKey?: string; mediaId?: string } | undefined;
+      const file = existing.file as
+        { storageKey?: string; url?: string; mediaId?: string } | undefined;
       if (file?.mediaId) {
         try {
           const { mediaService } = await import('@/modules/media/service');
@@ -750,7 +749,7 @@ class TrashService {
         }
       } else if (file?.storageKey) {
         try {
-          await getDocumentStorageProvider().delete(file.storageKey);
+          await getDocumentStorageProvider().delete(file.storageKey, String(file.url ?? ''));
         } catch (error) {
           logger.warn('Failed to delete underlying document file during permanent trash purge', {
             documentId: id,
@@ -839,7 +838,7 @@ class TrashService {
               }
             } else if (doc.file?.storageKey) {
               try {
-                await storage.delete(doc.file.storageKey);
+                await storage.delete(doc.file.storageKey, String(doc.file.url ?? ''));
               } catch (error) {
                 logger.warn('Failed to purge expired document blob', {
                   documentId: String(doc._id),

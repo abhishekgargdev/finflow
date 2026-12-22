@@ -1,6 +1,6 @@
 'use client';
 
-import { FileText, Plus, Printer, Trash2 } from 'lucide-react';
+import { Plus, Printer, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { EmptyState } from '@/components/common/empty-state';
@@ -27,7 +27,7 @@ interface MultiChartReportsPanelProps {
 function ReportChartBlock({ chart }: { chart: ChartDefinitionDTO }) {
   const query = useExecuteChartQuery({ chartId: chart.id }, { enabled: true });
   return (
-    <div className="rounded-xl border border-line bg-surface-subtle/30 p-4 space-y-2">
+    <div className="space-y-2 rounded-xl border border-line bg-surface-subtle/30 p-4">
       <div>
         <h4 className="text-sm font-semibold text-fg">{chart.name}</h4>
         {chart.description ? <p className="text-xs text-fg-muted">{chart.description}</p> : null}
@@ -42,7 +42,7 @@ function ReportChartBlock({ chart }: { chart: ChartDefinitionDTO }) {
           showTableToggle={false}
         />
       ) : (
-        <p className="text-xs text-fg-muted py-6 text-center">Unable to load chart data.</p>
+        <p className="py-6 text-center text-xs text-fg-muted">Unable to load chart data.</p>
       )}
     </div>
   );
@@ -76,22 +76,17 @@ export function MultiChartReportsPanel({ charts }: MultiChartReportsPanelProps) 
 
   const handleCreate = async () => {
     if (!name.trim() || selectedChartIds.length === 0) return;
-    const blocks: Array<{
-      id: string;
-      kind: 'chart' | 'text';
-      chartId?: string;
-      title?: string;
-      body?: string;
-      span: 6 | 12;
-    }> = [];
+    const blocks: Array<
+      | { id: string; kind: 'text'; heading: string; body: string }
+      | { id: string; kind: 'chart'; chartId: string; width: 'full' | 'half' }
+    > = [];
 
     if (introNote.trim()) {
       blocks.push({
         id: 'intro-note',
         kind: 'text',
-        title: 'Executive Notes',
+        heading: 'Executive Notes',
         body: introNote.trim(),
-        span: 12,
       });
     }
 
@@ -99,14 +94,14 @@ export function MultiChartReportsPanel({ charts }: MultiChartReportsPanelProps) 
       blocks.push({
         id: `chart-${idx}-${chartId}`,
         kind: 'chart',
-        chartId,
-        span: selectedChartIds.length === 1 ? 12 : 6,
+        chartId: chartId ?? '',
+        width: selectedChartIds.length === 1 ? 'full' : 'half',
       });
     });
 
     await createMutation.mutateAsync({
       name: name.trim(),
-      description: description.trim() || undefined,
+      description: description.trim(),
       blocks,
       scheduleFrequency: 'none',
     });
@@ -144,7 +139,7 @@ export function MultiChartReportsPanel({ charts }: MultiChartReportsPanelProps) 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-fg">Composed Multi-Chart Reports</h2>
-          <p className="text-xs text-fg-muted mt-0.5">
+          <p className="mt-0.5 text-xs text-fg-muted">
             Assemble saved charts and executive notes into print-ready financial review packets.
           </p>
         </div>
@@ -154,7 +149,7 @@ export function MultiChartReportsPanel({ charts }: MultiChartReportsPanelProps) 
           disabled={charts.length === 0}
           onClick={() => setComposeOpen(true)}
         >
-          <Plus className="h-4 w-4 mr-1.5" />
+          <Plus className="mr-1.5 h-4 w-4" />
           Compose Report
         </Button>
       </div>
@@ -173,24 +168,24 @@ export function MultiChartReportsPanel({ charts }: MultiChartReportsPanelProps) 
           onAction={charts.length > 0 ? () => setComposeOpen(true) : undefined}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {reports.map((report) => {
             const chartCount = report.blocks.filter((b) => b.kind === 'chart').length;
             return (
               <div
                 key={report.id}
-                className="glass-panel rounded-2xl border border-line p-4 flex flex-col justify-between gap-3"
+                className="glass-panel flex flex-col justify-between gap-3 rounded-2xl border border-line p-4"
               >
                 <div>
-                  <h3 className="text-sm font-semibold text-fg truncate">{report.name}</h3>
+                  <h3 className="truncate text-sm font-semibold text-fg">{report.name}</h3>
                   {report.description ? (
-                    <p className="text-xs text-fg-muted mt-1 line-clamp-2">{report.description}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{report.description}</p>
                   ) : null}
-                  <p className="text-xs text-fg-secondary mt-2">
+                  <p className="mt-2 text-xs text-fg-secondary">
                     {chartCount} chart{chartCount === 1 ? '' : 's'} · {report.blocks.length} blocks
                   </p>
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-line">
+                <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
                   <Button variant="secondary" size="sm" onClick={() => setViewingReport(report)}>
                     Open Report
                   </Button>
@@ -274,7 +269,7 @@ export function MultiChartReportsPanel({ charts }: MultiChartReportsPanelProps) 
             <p className="text-xs font-medium text-fg-secondary">
               Select charts to include ({selectedChartIds.length} selected)
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+            <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
               {charts.map((chart) => {
                 const selected = selectedChartIds.includes(chart.id);
                 return (
@@ -283,14 +278,14 @@ export function MultiChartReportsPanel({ charts }: MultiChartReportsPanelProps) 
                     type="button"
                     onClick={() => toggleChart(chart.id)}
                     className={cn(
-                      'text-left rounded-xl border p-3 transition-colors cursor-pointer',
+                      'cursor-pointer rounded-xl border p-3 text-left transition-colors',
                       selected
                         ? 'border-accent bg-accent-soft/25 text-fg'
                         : 'border-line bg-surface-subtle/30 text-fg-secondary hover:border-line-strong',
                     )}
                   >
-                    <p className="text-xs font-semibold truncate">{chart.name}</p>
-                    <p className="text-[11px] text-fg-muted mt-0.5 truncate">
+                    <p className="truncate text-xs font-semibold">{chart.name}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-fg-muted">
                       {chart.source} · {chart.chartType.replace(/_/g, ' ')}
                     </p>
                   </button>
@@ -311,28 +306,31 @@ export function MultiChartReportsPanel({ charts }: MultiChartReportsPanelProps) 
         className="max-w-5xl"
         footer={
           <Button variant="secondary" onClick={() => window.print()}>
-            <Printer className="h-4 w-4 mr-1.5" />
+            <Printer className="mr-1.5 h-4 w-4" />
             Print / Save as PDF
           </Button>
         }
       >
         {viewingReport ? (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
             {viewingReport.blocks.map((block) => {
-              const spanClass = block.span === 12 ? 'md:col-span-12' : 'md:col-span-6';
+              const spanClass =
+                block.kind === 'chart' && block.width === 'full'
+                  ? 'md:col-span-12'
+                  : 'md:col-span-6';
               if (block.kind === 'text') {
                 return (
                   <div
                     key={block.id}
                     className={cn(
                       spanClass,
-                      'rounded-xl border border-line bg-surface-subtle/40 p-4 space-y-1.5',
+                      'space-y-1.5 rounded-xl border border-line bg-surface-subtle/40 p-4',
                     )}
                   >
-                    {block.title ? (
-                      <h4 className="text-sm font-semibold text-fg">{block.title}</h4>
+                    {block.heading ? (
+                      <h4 className="text-sm font-semibold text-fg">{block.heading}</h4>
                     ) : null}
-                    <p className="text-sm text-fg-secondary whitespace-pre-line">{block.body}</p>
+                    <p className="text-sm whitespace-pre-line text-fg-secondary">{block.body}</p>
                   </div>
                 );
               }

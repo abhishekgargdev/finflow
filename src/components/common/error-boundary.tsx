@@ -32,7 +32,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+  override componentDidCatch(_error: Error, _info: ErrorInfo): void {
     // Error details are surfaced cleanly via fallback UI without leaking internals
   }
 
@@ -41,15 +41,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     this.props.onReset?.();
   };
 
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.hasError) {
       return (
         <ErrorState
           title={this.props.fallbackTitle ?? 'This widget ran into an issue'}
           message={
-            this.props.fallbackMessage ??
-            this.state.errorMessage ??
-            'Please reload this section.'
+            this.props.fallbackMessage ?? this.state.errorMessage ?? 'Please reload this section.'
           }
           onRetry={this.handleReset}
         />

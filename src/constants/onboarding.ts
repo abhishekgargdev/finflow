@@ -103,7 +103,7 @@ export const STARTER_ACCOUNT_TEMPLATES: readonly StarterAccountTemplate[] = [
     name: 'Cash on Hand',
     type: 'cash',
     bankName: '',
-    icon: 'banknote',
+    icon: 'wallet',
     color: 'emerald',
     defaultBalanceMinor: 500000, // 5,000.00
   },
@@ -112,7 +112,7 @@ export const STARTER_ACCOUNT_TEMPLATES: readonly StarterAccountTemplate[] = [
     name: 'Digital Wallet / UPI',
     type: 'wallet',
     bankName: 'UPI Wallet',
-    icon: 'smartphone',
+    icon: 'credit-card',
     color: 'violet',
     defaultBalanceMinor: 250000, // 2,500.00
   },
@@ -141,16 +141,28 @@ export const STARTER_CATEGORY_OPTIONS: readonly StarterCategoryOption[] = [
   { name: 'Groceries', type: 'expense', icon: 'shopping-cart', color: 'emerald', bucket: 'needs' },
   { name: 'Utilities & Bills', type: 'expense', icon: 'zap', color: 'amber', bucket: 'needs' },
   { name: 'Transport & Fuel', type: 'expense', icon: 'car', color: 'cyan', bucket: 'needs' },
-  { name: 'Health & Medical', type: 'expense', icon: 'heart-pulse', color: 'rose', bucket: 'needs' },
+  {
+    name: 'Health & Medical',
+    type: 'expense',
+    icon: 'heart-pulse',
+    color: 'rose',
+    bucket: 'needs',
+  },
   { name: 'Food & Dining', type: 'expense', icon: 'utensils', color: 'orange', bucket: 'wants' },
   { name: 'Shopping', type: 'expense', icon: 'shopping-bag', color: 'pink', bucket: 'wants' },
-  { name: 'Subscriptions', type: 'expense', icon: 'tv', color: 'violet', bucket: 'wants' },
+  { name: 'Subscriptions', type: 'expense', icon: 'repeat', color: 'violet', bucket: 'wants' },
   { name: 'Travel & Leisure', type: 'expense', icon: 'plane', color: 'indigo', bucket: 'wants' },
-  { name: 'Education', type: 'expense', icon: 'graduation-cap', color: 'blue', bucket: 'needs' },
-  { name: 'Personal Care', type: 'expense', icon: 'sparkles', color: 'teal', bucket: 'wants' },
+  { name: 'Education', type: 'expense', icon: 'graduation-cap', color: 'sky', bucket: 'needs' },
+  { name: 'Personal Care', type: 'expense', icon: 'heart-pulse', color: 'teal', bucket: 'wants' },
   { name: 'Salary', type: 'income', icon: 'briefcase', color: 'emerald', bucket: 'income' },
   { name: 'Freelance', type: 'income', icon: 'laptop', color: 'sky', bucket: 'income' },
-  { name: 'Investments & Dividends', type: 'income', icon: 'trending-up', color: 'violet', bucket: 'income' },
+  {
+    name: 'Investments & Dividends',
+    type: 'income',
+    icon: 'trending-up',
+    color: 'violet',
+    bucket: 'income',
+  },
 ] as const;
 
 export interface BudgetStyleOption {
@@ -228,7 +240,8 @@ export const GETTING_STARTED_ITEMS = [
   {
     id: 'create_custom_chart',
     title: 'Create your first custom chart',
-    description: 'Design a custom graph or KPI card in Insights Studio and pin it to your dashboard.',
+    description:
+      'Design a custom graph or KPI card in Insights Studio and pin it to your dashboard.',
     href: ROUTES.INSIGHTS_NEW as AppRoute,
     actionLabel: 'Open Studio',
   },

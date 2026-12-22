@@ -30,11 +30,7 @@ import { HoldingModel, PriceSnapshotModel } from '@/modules/investments/model';
 import { LoanModel } from '@/modules/loans/model';
 import { NetWorthSnapshotModel } from '@/modules/networth/model';
 import { exportInsightChartPayload } from './exporters';
-import type {
-  ChartDefinitionDocument,
-  ChartVersionDocument,
-  InsightReportDocument,
-} from './model';
+import type { ChartDefinitionDocument, ChartVersionDocument, InsightReportDocument } from './model';
 import {
   compileAggregationPipeline,
   compileFilterGroup,
@@ -224,7 +220,7 @@ async function executeEnrichedSourceQuery(
     const totalSpent = spentAgg.reduce((acc, r) => acc + r.total, 0);
 
     const syntheticDocs: Record<string, unknown>[] = budgets.map((b) => {
-      const actual = b.categoryId ? spentByCat.get(b.categoryId) ?? 0 : totalSpent;
+      const actual = b.categoryId ? (spentByCat.get(b.categoryId) ?? 0) : totalSpent;
       const remaining = Math.max(0, b.amount - actual);
       const utilizationPct = b.amount > 0 ? Math.round((actual / b.amount) * 1000) / 10 : 0;
 
@@ -268,7 +264,10 @@ async function executeEnrichedSourceQuery(
     }
   }
 
-  const bucketMap = new Map<string, { idObj: Record<string, unknown>; values: Record<string, number[]> }>();
+  const bucketMap = new Map<
+    string,
+    { idObj: Record<string, unknown>; values: Record<string, number[]> }
+  >();
   for (const h of holdings) {
     const invested = Math.round(h.quantity * h.avgBuyPrice);
     const livePrice = priceBySymbol.get(h.symbol) ?? h.avgBuyPrice;
@@ -301,26 +300,28 @@ async function executeEnrichedSourceQuery(
     bucketMap.set(bucketKey, entry);
   }
 
-  const rawDocs: Record<string, unknown>[] = Array.from(bucketMap.values()).map(({ idObj, values }) => {
-    const doc: Record<string, unknown> = { _id: idObj };
-    for (const { input } of metricSpecs) {
-      const arr = values[input.id] ?? [0];
-      if (input.aggregation === 'avg') {
-        doc[input.id] = arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
-      } else if (input.aggregation === 'min') {
-        doc[input.id] = Math.min(...arr);
-      } else if (input.aggregation === 'max') {
-        doc[input.id] = Math.max(...arr);
-      } else if (input.aggregation === 'median') {
-        doc[input.id] = arr;
-      } else if (input.aggregation === 'count') {
-        doc[input.id] = arr.length;
-      } else {
-        doc[input.id] = arr.reduce((a, b) => a + b, 0);
+  const rawDocs: Record<string, unknown>[] = Array.from(bucketMap.values()).map(
+    ({ idObj, values }) => {
+      const doc: Record<string, unknown> = { _id: idObj };
+      for (const { input } of metricSpecs) {
+        const arr = values[input.id] ?? [0];
+        if (input.aggregation === 'avg') {
+          doc[input.id] = arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+        } else if (input.aggregation === 'min') {
+          doc[input.id] = Math.min(...arr);
+        } else if (input.aggregation === 'max') {
+          doc[input.id] = Math.max(...arr);
+        } else if (input.aggregation === 'median') {
+          doc[input.id] = arr;
+        } else if (input.aggregation === 'count') {
+          doc[input.id] = arr.length;
+        } else {
+          doc[input.id] = arr.reduce((a, b) => a + b, 0);
+        }
       }
-    }
-    return doc;
-  });
+      return doc;
+    },
+  );
 
   if (metricSpecs[0]) {
     const primaryKey = metricSpecs[0].input.id;
@@ -351,7 +352,10 @@ export class InsightsService {
     };
   }
 
-  async listCharts(userId: string, query: ListChartsQuery): Promise<PaginatedResult<ChartDefinitionDTO>> {
+  async listCharts(
+    userId: string,
+    query: ListChartsQuery,
+  ): Promise<PaginatedResult<ChartDefinitionDTO>> {
     const [result, dashboards] = await Promise.all([
       chartDefinitionRepository.listFiltered(userId, query),
       dashboardLayoutRepository.listAllForUser(userId),
@@ -403,7 +407,6 @@ export class InsightsService {
     const created = await chartDefinitionRepository.create(userId, {
       ...validated,
       groupBy: validated.groupBy ?? null,
-      version: 1,
     });
 
     const chartId = String(created._id);
@@ -439,7 +442,7 @@ export class InsightsService {
       chartType: patch.chartType ?? existing.chartType,
       dimensions: patch.dimensions ?? existing.dimensions ?? [],
       metrics: patch.metrics ?? existing.metrics ?? [],
-      groupBy: patch.groupBy !== undefined ? patch.groupBy : existing.groupBy ?? null,
+      groupBy: patch.groupBy !== undefined ? patch.groupBy : (existing.groupBy ?? null),
       timeGrain: patch.timeGrain ?? existing.timeGrain ?? 'month',
       dateRange: patch.dateRange ?? existing.dateRange ?? { preset: '6m' },
       filters: patch.filters ?? existing.filters ?? { logic: 'AND', conditions: [], groups: [] },
@@ -447,7 +450,9 @@ export class InsightsService {
       limit: patch.limit ?? existing.limit ?? INSIGHTS_LIMITS.DEFAULT_QUERY_LIMIT,
       comparison: patch.comparison ?? existing.comparison ?? 'none',
       calculatedFields: patch.calculatedFields ?? existing.calculatedFields ?? [],
-      options: patch.options ? { ...(existing.options ?? {}), ...patch.options } : existing.options ?? {},
+      options: patch.options
+        ? { ...(existing.options ?? {}), ...patch.options }
+        : (existing.options ?? {}),
       tags: patch.tags ?? existing.tags ?? [],
       isFavorite: patch.isFavorite !== undefined ? patch.isFavorite : Boolean(existing.isFavorite),
     });
@@ -696,10 +701,7 @@ export class InsightsService {
   /**
    * Returns underlying expense/income transactions when the user clicks a bar, slice, or point.
    */
-  async executeDrillDown(
-    userId: string,
-    input: ExecuteQueryInput,
-  ): Promise<DrillDownResultDTO> {
+  async executeDrillDown(userId: string, input: ExecuteQueryInput): Promise<DrillDownResultDTO> {
     if (!input.drillDown) {
       throw new ValidationError('drillDown parameters are required');
     }
@@ -866,7 +868,6 @@ ${JSON.stringify(chartTypesSummary)}`;
       systemInstruction,
       userPrompt: `Build a ChartDefinition JSON for: "${prompt}". Return ONLY JSON matching the schema with name, description, source, chartType, dimensions, metrics (each with id, field, aggregation, label, axis), timeGrain, dateRange, filters ({logic:"AND",conditions:[],groups:[]}), limit, comparison, calculatedFields, options, tags.`,
       schema: chartDefinitionSchema,
-      temperature: 0.2,
       cacheContext: 'insights-studio-chart-gen-v1',
     });
 
@@ -908,14 +909,14 @@ ${isInvestment ? `- End with: "${INSIGHTS_LIMITS.INVESTMENT_DISCLAIMER}"` : ''}`
       userId,
       systemInstruction,
       userPrompt: `Explain this chart:\n${JSON.stringify(payload)}`,
-      temperature: 0.3,
-      maxTokens: 450,
       cacheContext: `insights-explain:${payload.source}:${payload.chartType}`,
     });
 
     const disclaimer = isInvestment ? INSIGHTS_LIMITS.INVESTMENT_DISCLAIMER : undefined;
     const text =
-      disclaimer && !res.text.includes(disclaimer) ? `${res.text.trim()}\n\n_${disclaimer}_` : res.text.trim();
+      disclaimer && !res.text.includes(disclaimer)
+        ? `${res.text.trim()}\n\n_${disclaimer}_`
+        : res.text.trim();
 
     return {
       explanation: text,
@@ -1014,7 +1015,7 @@ ${isInvestment ? `- End with: "${INSIGHTS_LIMITS.INVESTMENT_DISCLAIMER}"` : ''}`
     let payload: { sub?: string; chartId?: string; purpose?: string };
     try {
       const verified = await jwtVerify(token, getSigningKey());
-      payload = verified.payload as typeof payload;
+      payload = verified.payload;
     } catch {
       throw new UnauthorizedError('This shared chart link is invalid or has expired.');
     }

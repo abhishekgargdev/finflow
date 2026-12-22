@@ -60,17 +60,24 @@ export function adaptChartResultToReport(
           ? ('percent' as const)
           : ('count' as const),
     valueMinor: s.valueType === 'money' ? Math.round(result.totals[s.key] ?? 0) : undefined,
-    numericValue: s.valueType !== 'money' ? result.totals[s.key] ?? 0 : undefined,
+    numericValue: s.valueType !== 'money' ? (result.totals[s.key] ?? 0) : undefined,
     deltaPercent: result.comparison.deltasPct[s.key] ?? null,
     helperText: result.comparison.label ?? undefined,
   }));
 
-  const series = result.rows.slice(0, 24).map((row, idx) => ({
-    key: String(row[primaryDim] ?? `row-${idx}`),
-    label: String(row[primaryDim] ?? `Row ${idx + 1}`),
-    primaryMinor: primarySeries ? Math.round(Number(row[primarySeries.key] ?? 0)) : 0,
-    secondaryMinor: secondarySeries ? Math.round(Number(row[secondarySeries.key] ?? 0)) : undefined,
-  }));
+  const series = result.rows.slice(0, 24).map((row, idx) => {
+    const primaryMinor = primarySeries ? Math.round(Number(row[primarySeries.key] ?? 0)) : 0;
+    return {
+      key: String(row[primaryDim] ?? `row-${idx}`),
+      label: String(row[primaryDim] ?? `Row ${idx + 1}`),
+      primaryMinor,
+      count: 1,
+      averageMinor: primaryMinor,
+      ...(secondarySeries
+        ? { secondaryMinor: Math.round(Number(row[secondarySeries.key] ?? 0)) }
+        : {}),
+    };
+  });
 
   return {
     reportType: 'custom',
@@ -82,6 +89,8 @@ export function adaptChartResultToReport(
       from: result.period.from ?? '',
       to: result.period.to ?? '',
       label: result.period.label,
+      preset: 'custom',
+      chunkCount: 1,
     },
     compare: {
       mode: result.comparison.mode === 'none' ? 'none' : result.comparison.mode,
@@ -89,6 +98,10 @@ export function adaptChartResultToReport(
       to: null,
       label: result.comparison.label,
     },
+    chartType: 'bar',
+    groupBy: 'category',
+    metric: 'sum',
+    dataSource: 'expenses',
     kpis,
     series,
     seriesLabels: {
@@ -103,9 +116,10 @@ export function adaptChartResultToReport(
       }
       return clean;
     }),
+    filterOptions: { accounts: [], categories: [], tags: [] },
+    cached: false,
     disclaimer:
-      result.disclaimer ??
-      'Generated from your FinFlow workspace records via Insights Studio.',
+      result.disclaimer ?? 'Generated from your FinFlow workspace records via Insights Studio.',
   };
 }
 
@@ -113,10 +127,7 @@ export function adaptChartResultToReport(
  * Generates a standalone dark-themed crisp SVG chart snapshot on the server for
  * direct SVG download or embedding without headless browser overhead.
  */
-export function renderChartSvgSnapshot(
-  title: string,
-  result: ChartQueryResultDTO,
-): string {
+export function renderChartSvgSnapshot(title: string, result: ChartQueryResultDTO): string {
   const width = 900;
   const height = 460;
   const padLeft = 72;
@@ -142,7 +153,7 @@ export function renderChartSvgSnapshot(
       const barH = Math.max(3, Math.round((Math.abs(val) / maxVal) * plotH));
       const x = Math.round(padLeft + idx * step + (step - barW) / 2);
       const y = Math.round(padTop + plotH - barH);
-      const label = escapeXml(String(dimKey ? row[dimKey] ?? '' : idx + 1).slice(0, 12));
+      const label = escapeXml(String(dimKey ? (row[dimKey] ?? '') : idx + 1).slice(0, 12));
       const formattedVal =
         primarySeries?.valueType === 'money'
           ? escapeXml(formatMoney(Math.round(val), { currency: result.currency, compact: true }))

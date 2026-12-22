@@ -1,12 +1,7 @@
 import type { ClientSession, QueryFilter } from 'mongoose';
 import type { BillFrequency, BillPaymentStatus, BillStatus, BillType } from '@/constants/bills';
 import { BaseRepository } from '@/lib/base-repository';
-import {
-  BillModel,
-  BillPaymentModel,
-  type BillDocument,
-  type BillPaymentDocument,
-} from './model';
+import { BillModel, BillPaymentModel, type BillDocument, type BillPaymentDocument } from './model';
 
 export interface BillListFilter {
   type?: BillType;
@@ -23,10 +18,7 @@ export class BillRepository extends BaseRepository<BillDocument> {
   /**
    * Lists all non-deleted bills for a user matching optional filters.
    */
-  public async findAllByUser(
-    userId: string,
-    filter: BillListFilter = {},
-  ): Promise<BillDocument[]> {
+  public async findAllByUser(userId: string, filter: BillListFilter = {}): Promise<BillDocument[]> {
     const query: QueryFilter<BillDocument> = {
       userId,
       deletedAt: null,
@@ -44,11 +36,7 @@ export class BillRepository extends BaseRepository<BillDocument> {
       ];
     }
 
-    return this.model
-      .find(query)
-      .sort({ createdAt: -1 })
-      .lean<BillDocument[]>()
-      .exec();
+    return this.model.find(query).sort({ createdAt: -1 }).lean<BillDocument[]>().exec();
   }
 
   /**
@@ -78,12 +66,12 @@ export class BillRepository extends BaseRepository<BillDocument> {
   /**
    * Restores a soft-deleted bill.
    */
-  public async restoreById(userId: string, billId: string): Promise<BillDocument | null> {
+  public override async restoreById(userId: string, billId: string): Promise<BillDocument | null> {
     return this.model
       .findOneAndUpdate(
         { _id: billId, userId, deletedAt: { $ne: null } },
         { $set: { deletedAt: null } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean<BillDocument | null>()
       .exec();
@@ -109,11 +97,7 @@ export class BillPaymentRepository extends BaseRepository<BillPaymentDocument> {
     if (since) {
       query.dueDate = { $gte: since };
     }
-    return this.model
-      .find(query)
-      .sort({ dueDate: -1 })
-      .lean<BillPaymentDocument[]>()
-      .exec();
+    return this.model.find(query).sort({ dueDate: -1 }).lean<BillPaymentDocument[]>().exec();
   }
 
   public async findByBillAndCycle(

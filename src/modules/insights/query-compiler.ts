@@ -75,7 +75,12 @@ export function resolveChartDateWindow(
     case 'this_fy': {
       const fyStartYear = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
       const from = new Date(Date.UTC(fyStartYear, 3, 1, 0, 0, 0, 0));
-      return { preset, from, to: endOfToday, label: `FY ${fyStartYear}-${String(fyStartYear + 1).slice(-2)}` };
+      return {
+        preset,
+        from,
+        to: endOfToday,
+        label: `FY ${fyStartYear}-${String(fyStartYear + 1).slice(-2)}`,
+      };
     }
     case 'custom': {
       const from = range.from ? new Date(`${range.from.slice(0, 10)}T00:00:00.000Z`) : null;
@@ -91,7 +96,10 @@ export function resolveChartDateWindow(
         preset,
         from,
         to,
-        label: from && to ? `${from.toISOString().slice(0, 10)} – ${to.toISOString().slice(0, 10)}` : 'Custom Range',
+        label:
+          from && to
+            ? `${from.toISOString().slice(0, 10)} – ${to.toISOString().slice(0, 10)}`
+            : 'Custom Range',
       };
     }
     case 'all_time':
@@ -185,9 +193,15 @@ function compileSingleCondition(
   const path = spec.mongoPath;
   switch (cond.operator) {
     case 'eq':
-      return { [path]: coerceScalar(Array.isArray(cond.value) ? cond.value[0] ?? '' : cond.value) };
+      return {
+        [path]: coerceScalar(Array.isArray(cond.value) ? (cond.value[0] ?? '') : cond.value),
+      };
     case 'neq':
-      return { [path]: { $ne: coerceScalar(Array.isArray(cond.value) ? cond.value[0] ?? '' : cond.value) } };
+      return {
+        [path]: {
+          $ne: coerceScalar(Array.isArray(cond.value) ? (cond.value[0] ?? '') : cond.value),
+        },
+      };
     case 'in': {
       const arr = Array.isArray(cond.value) ? cond.value : [String(cond.value)];
       return { [path]: { $in: arr.map((v) => coerceScalar(v)) } };
@@ -197,13 +211,29 @@ function compileSingleCondition(
       return { [path]: { $nin: arr.map((v) => coerceScalar(v)) } };
     }
     case 'gt':
-      return { [path]: { $gt: coerceScalar(Array.isArray(cond.value) ? cond.value[0] ?? 0 : cond.value) } };
+      return {
+        [path]: {
+          $gt: coerceScalar(Array.isArray(cond.value) ? (cond.value[0] ?? 0) : cond.value),
+        },
+      };
     case 'gte':
-      return { [path]: { $gte: coerceScalar(Array.isArray(cond.value) ? cond.value[0] ?? 0 : cond.value) } };
+      return {
+        [path]: {
+          $gte: coerceScalar(Array.isArray(cond.value) ? (cond.value[0] ?? 0) : cond.value),
+        },
+      };
     case 'lt':
-      return { [path]: { $lt: coerceScalar(Array.isArray(cond.value) ? cond.value[0] ?? 0 : cond.value) } };
+      return {
+        [path]: {
+          $lt: coerceScalar(Array.isArray(cond.value) ? (cond.value[0] ?? 0) : cond.value),
+        },
+      };
     case 'lte':
-      return { [path]: { $lte: coerceScalar(Array.isArray(cond.value) ? cond.value[0] ?? 0 : cond.value) } };
+      return {
+        [path]: {
+          $lte: coerceScalar(Array.isArray(cond.value) ? (cond.value[0] ?? 0) : cond.value),
+        },
+      };
     case 'contains':
       return { [path]: { $regex: escapeRegex(String(cond.value)), $options: 'i' } };
     case 'starts_with':
@@ -292,10 +322,7 @@ function buildMetricValueExpr(metricSpec: MetricDefinition): unknown {
         $cond: [
           { $gt: [{ $ifNull: ['$targetMinor', 0] }, 0] },
           {
-            $multiply: [
-              { $divide: [{ $ifNull: ['$currentMinor', 0] }, '$targetMinor'] },
-              100,
-            ],
+            $multiply: [{ $divide: [{ $ifNull: ['$currentMinor', 0] }, '$targetMinor'] }, 100],
           },
           0,
         ],
@@ -336,7 +363,7 @@ export function compileAggregationPipeline(
     return found;
   });
 
-  const groupByDef = definition.groupBy ? dimMap.get(definition.groupBy) ?? null : null;
+  const groupByDef = definition.groupBy ? (dimMap.get(definition.groupBy) ?? null) : null;
   if (definition.groupBy && !groupByDef) {
     throw new ValidationError(`Series split "${definition.groupBy}" is not whitelisted`);
   }
@@ -489,7 +516,7 @@ export function compileAggregationPipeline(
     }
   }
 
-  pipeline.push({ $group: groupStage });
+  pipeline.push({ $group: groupStage } as never);
 
   // Deterministic sort stage (whitelisted to dimension keys or metric IDs only)
   const sortField = definition.sort?.field;
@@ -527,14 +554,29 @@ function computeMedian(values: unknown): number {
   return nums.length % 2 === 0 ? (nums[mid - 1] + nums[mid]) / 2 : nums[mid];
 }
 
+function toSafeIdString(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'string') return raw;
+  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
+  if (raw instanceof Date) return raw.toISOString();
+  if (
+    typeof raw === 'object' &&
+    'toHexString' in raw &&
+    typeof (raw as { toHexString?: unknown }).toHexString === 'function'
+  ) {
+    return (raw as { toHexString: () => string }).toHexString();
+  }
+  return '';
+}
+
 function formatDimensionRawValue(dim: DimensionDefinition, raw: unknown): string {
   if (raw === null || raw === undefined || raw === '') return 'Uncategorized';
   if (dim.timePart === 'weekday') {
     const idx = Number(raw);
-    return WEEKDAY_NAMES[idx] ?? String(raw);
+    return WEEKDAY_NAMES[idx] ?? toSafeIdString(raw);
   }
   if (typeof raw === 'boolean') return raw ? 'Yes' : 'No';
-  return String(raw);
+  return toSafeIdString(raw);
 }
 
 /**
@@ -583,7 +625,7 @@ export function postProcessAggregatedRows(params: {
     for (const dim of dimensionDefs) {
       const rawVal = idObj[dim.key];
       row[dim.key] = resolveLabel(dim, rawVal);
-      row[`__raw_${dim.key}`] = rawVal === null || rawVal === undefined ? '' : String(rawVal);
+      row[`__raw_${dim.key}`] = toSafeIdString(rawVal);
     }
 
     if (groupByDef) {
@@ -595,7 +637,9 @@ export function postProcessAggregatedRows(params: {
       if (input.aggregation === 'median') {
         row[input.id] = Math.round(computeMedian(rawMetric) * 100) / 100;
       } else if (input.aggregation === 'distinct_count') {
-        row[input.id] = Array.isArray(rawMetric) ? rawMetric.filter((v) => v !== null && v !== undefined).length : 0;
+        row[input.id] = Array.isArray(rawMetric)
+          ? rawMetric.filter((v) => v !== null && v !== undefined).length
+          : 0;
       } else {
         const num = Number(rawMetric ?? 0);
         row[input.id] = Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
@@ -612,9 +656,7 @@ export function postProcessAggregatedRows(params: {
       rows = rows.map((r) => ({
         ...r,
         [input.id]:
-          grandTotal > 0
-            ? Math.round((Number(r[input.id] ?? 0) / grandTotal) * 10000) / 100
-            : 0,
+          grandTotal > 0 ? Math.round((Number(r[input.id] ?? 0) / grandTotal) * 10000) / 100 : 0,
       }));
     } else if (input.aggregation === 'running_total') {
       let cumulative = 0;
@@ -637,7 +679,8 @@ export function postProcessAggregatedRows(params: {
   }
 
   // Step 3: Evaluate calculated fields via safe expression parser
-  const palette = CHART_COLOR_PALETTES[definition.options.colorScheme] ?? CHART_COLOR_PALETTES.aurora;
+  const palette =
+    CHART_COLOR_PALETTES[definition.options.colorScheme] ?? CHART_COLOR_PALETTES.aurora;
   const allowedIdentifiers = new Set<string>(metricSpecs.map((m) => m.input.id));
   const compiledCalcs = definition.calculatedFields.map((calc) => {
     const validated = validateFormula(calc.formula, allowedIdentifiers);
@@ -747,9 +790,7 @@ export function postProcessAggregatedRows(params: {
   for (const s of series) {
     if (s.valueType === 'percent') {
       const avg =
-        rows.length > 0
-          ? rows.reduce((sum, r) => sum + Number(r[s.key] ?? 0), 0) / rows.length
-          : 0;
+        rows.length > 0 ? rows.reduce((sum, r) => sum + Number(r[s.key] ?? 0), 0) / rows.length : 0;
       totals[s.key] = Math.round(avg * 100) / 100;
     } else {
       const total = rows.reduce((sum, r) => sum + Number(r[s.key] ?? 0), 0);

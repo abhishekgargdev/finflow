@@ -23,7 +23,7 @@ function readDismissedIds(): string[] {
 
 function severityStyles(severity: AnnouncementSeverity): string {
   switch (severity) {
-    case 'critical':
+    case 'maintenance':
       return 'bg-loss/12 border-loss/30 text-fg';
     case 'warning':
       return 'bg-amber-500/12 border-amber-500/30 text-fg';
@@ -35,13 +35,13 @@ function severityStyles(severity: AnnouncementSeverity): string {
 }
 
 function SeverityIcon({ severity }: { severity: AnnouncementSeverity }) {
-  if (severity === 'critical' || severity === 'warning') {
-    return <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />;
+  if (severity === 'maintenance' || severity === 'warning') {
+    return <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />;
   }
   if (severity === 'success') {
-    return <CheckCircle2 className="h-4 w-4 text-gain shrink-0" aria-hidden="true" />;
+    return <CheckCircle2 className="h-4 w-4 shrink-0 text-gain" aria-hidden="true" />;
   }
-  return <Info className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />;
+  return <Info className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />;
 }
 
 /**
@@ -74,14 +74,14 @@ export function AnnouncementBanner() {
   };
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 space-y-2">
+    <div className="mx-auto w-full max-w-[1440px] space-y-2 px-3.5 pt-4 sm:px-6 lg:px-8">
       {data.maintenanceMode ? (
         <div
           role="status"
-          className="rounded-xl border border-amber-500/35 bg-amber-500/12 px-4 py-2.5 flex items-center gap-3 text-xs sm:text-sm text-fg"
+          className="flex items-center gap-3 rounded-xl border border-amber-500/35 bg-amber-500/12 px-4 py-2.5 text-xs text-fg sm:text-sm"
         >
-          <Megaphone className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
-          <p className="flex-1 min-w-0">
+          <Megaphone className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <p className="min-w-0 flex-1">
             <span className="font-semibold">Scheduled Maintenance: </span>
             {data.maintenanceMessage}
           </p>
@@ -95,11 +95,11 @@ export function AnnouncementBanner() {
             key={item.id}
             role="status"
             className={cn(
-              'rounded-xl border px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm',
+              'flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs sm:text-sm',
               severityStyles(item.severity),
             )}
           >
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <SeverityIcon severity={item.severity} />
               <p className="min-w-0 leading-snug">
                 <span className="font-semibold">{item.title}: </span>
@@ -108,7 +108,7 @@ export function AnnouncementBanner() {
                   isInternal ? (
                     <Link
                       href={item.ctaUrl}
-                      className="ml-2 font-semibold text-accent hover:underline whitespace-nowrap"
+                      className="ml-2 font-semibold whitespace-nowrap text-accent hover:underline"
                     >
                       {item.ctaLabel}
                     </Link>
@@ -117,7 +117,7 @@ export function AnnouncementBanner() {
                       href={item.ctaUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="ml-2 font-semibold text-accent hover:underline whitespace-nowrap"
+                      className="ml-2 font-semibold whitespace-nowrap text-accent hover:underline"
                     >
                       {item.ctaLabel}
                     </a>
@@ -131,7 +131,7 @@ export function AnnouncementBanner() {
                 type="button"
                 onClick={() => dismiss(item.id)}
                 aria-label={`Dismiss ${item.title}`}
-                className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle shrink-0 cursor-pointer"
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-surface-subtle hover:text-fg"
               >
                 <X className="h-4 w-4" />
               </button>

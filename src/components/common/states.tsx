@@ -25,19 +25,19 @@ export function NotFoundState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center text-center py-14 px-6 rounded-2xl border border-line bg-surface',
+        'flex flex-col items-center justify-center rounded-2xl border border-line bg-surface px-6 py-14 text-center',
         className,
       )}
     >
       <IllustrationFrame size="sm" tone="accent" className="mb-4">
         <Illustration name="searchNotFound" size="sm" decorative />
       </IllustrationFrame>
-      <p className="text-xs font-mono uppercase tracking-wider text-fg-muted">404</p>
-      <h2 className="text-lg font-semibold text-fg mt-1">{title}</h2>
-      <p className="text-sm text-fg-muted mt-1.5 max-w-sm leading-relaxed">{description}</p>
+      <p className="font-mono text-xs tracking-wider text-fg-muted uppercase">404</p>
+      <h2 className="mt-1 text-lg font-semibold text-fg">{title}</h2>
+      <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-fg-muted">{description}</p>
       <Link
         href={href}
-        className="mt-5 inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-accent text-accent-fg text-sm font-medium hover:bg-accent-hover transition-colors"
+        className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-accent px-5 text-sm font-medium text-accent-fg transition-colors hover:bg-accent-hover"
       >
         {actionLabel}
       </Link>
@@ -60,19 +60,19 @@ export function ForbiddenState({
     <div
       role="alert"
       className={cn(
-        'flex flex-col items-center justify-center text-center py-14 px-6 rounded-2xl border border-line bg-surface',
+        'flex flex-col items-center justify-center rounded-2xl border border-line bg-surface px-6 py-14 text-center',
         className,
       )}
     >
       <IllustrationFrame size="sm" tone="warning" className="mb-4">
         <Illustration name="forbidden" size="sm" decorative />
       </IllustrationFrame>
-      <p className="text-xs font-mono uppercase tracking-wider text-fg-muted">403</p>
-      <h2 className="text-lg font-semibold text-fg mt-1">{title}</h2>
-      <p className="text-sm text-fg-muted mt-1.5 max-w-sm leading-relaxed">{description}</p>
+      <p className="font-mono text-xs tracking-wider text-fg-muted uppercase">403</p>
+      <h2 className="mt-1 text-lg font-semibold text-fg">{title}</h2>
+      <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-fg-muted">{description}</p>
       <Link
         href={href}
-        className="mt-5 inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl border border-line bg-surface-subtle text-sm font-medium text-fg hover:border-line-strong transition-colors"
+        className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-line bg-surface-subtle px-5 text-sm font-medium text-fg transition-colors hover:border-line-strong"
       >
         Return to Dashboard
       </Link>
@@ -80,18 +80,12 @@ export function ForbiddenState({
   );
 }
 
-export function OfflineState({
-  onRetry,
-  className,
-}: {
-  onRetry?: () => void;
-  className?: string;
-}) {
+export function OfflineState({ onRetry, className }: { onRetry?: () => void; className?: string }) {
   return (
     <div
       role="status"
       className={cn(
-        'flex flex-col items-center justify-center text-center py-14 px-6 rounded-2xl border border-line bg-surface',
+        'flex flex-col items-center justify-center rounded-2xl border border-line bg-surface px-6 py-14 text-center',
         className,
       )}
     >
@@ -99,7 +93,7 @@ export function OfflineState({
         <Illustration name="offline" size="sm" decorative />
       </IllustrationFrame>
       <h2 className="text-lg font-semibold text-fg">You are currently offline</h2>
-      <p className="text-sm text-fg-muted mt-1.5 max-w-sm leading-relaxed">
+      <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-fg-muted">
         Reconnect to load live balances and charts. Transactions added offline will queue and sync
         automatically.
       </p>
@@ -129,7 +123,7 @@ export function MaintenanceState({
     <div
       role="status"
       className={cn(
-        'flex flex-col items-center justify-center text-center py-14 px-6 rounded-2xl border border-line bg-surface',
+        'flex flex-col items-center justify-center rounded-2xl border border-line bg-surface px-6 py-14 text-center',
         className,
       )}
     >
@@ -137,7 +131,7 @@ export function MaintenanceState({
         <Illustration name="maintenance" size="sm" decorative />
       </IllustrationFrame>
       <h2 className="text-lg font-semibold text-fg">Scheduled maintenance in progress</h2>
-      <p className="text-sm text-fg-muted mt-1.5 max-w-sm leading-relaxed">
+      <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-fg-muted">
         We are applying a quick database and security upgrade. Your data is safe and unchanged.
         {etaLabel ? ` Estimated completion: ${etaLabel}.` : ''}
       </p>
@@ -170,7 +164,7 @@ export class SectionErrorBoundary extends Component<BoundaryProps, BoundaryState
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
     this.props.onError?.(error, info);
   }
 
@@ -178,7 +172,7 @@ export class SectionErrorBoundary extends Component<BoundaryProps, BoundaryState
     this.setState({ hasError: false, error: null });
   };
 
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.hasError) {
       if (this.props.fallback) return this.props.fallback;
       return (
@@ -211,7 +205,7 @@ export class RootErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
     this.props.onError?.(error, info);
   }
 
@@ -219,10 +213,10 @@ export class RootErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     this.setState({ hasError: false, error: null });
   };
 
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="min-h-[60dvh] flex items-center justify-center p-6">
+        <div className="flex min-h-[60dvh] items-center justify-center p-6">
           <ErrorState
             title={this.props.title ?? 'Something went wrong'}
             message={
@@ -231,7 +225,7 @@ export class RootErrorBoundary extends Component<BoundaryProps, BoundaryState> {
             }
             errorCode="APP_BOUNDARY_ERROR"
             onRetry={this.handleReload}
-            className="max-w-md w-full"
+            className="w-full max-w-md"
           />
         </div>
       );

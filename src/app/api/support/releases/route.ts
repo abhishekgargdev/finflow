@@ -9,7 +9,7 @@ export const GET = withApi(
     const data = await supportService.getWhatsNewReleases();
     return apiSuccess(data, {
       requestId: ctx.requestId,
-      startedAt: ctx.startedAt,
+      durationMs: Date.now() - ctx.startedAt,
     });
   },
   {

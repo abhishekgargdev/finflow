@@ -1,8 +1,13 @@
-import { http, HttpResponse } from 'msw';
 import mongoose, { Schema, type Model } from 'mongoose';
+import { http, HttpResponse } from 'msw';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BaseRepository, type SoftDeletableDocument } from '@/lib/base-repository';
-import { emitDomainEvent, drainOutboxEvents, OutboxEventModel, subscribeDomainEvent } from '@/lib/events';
+import {
+  emitDomainEvent,
+  drainOutboxEvents,
+  OutboxEventModel,
+  subscribeDomainEvent,
+} from '@/lib/events';
 import { executeDefinedJob } from '@/lib/jobs';
 import { workspaceAuditPlugin } from '@/lib/mongoose-plugins';
 import { runWithRequestContext } from '@/lib/request-context';
@@ -115,6 +120,8 @@ describe('Foundations Integration: Workspaces Tenancy, Plugins, Outbox, FX & Job
         userId: 'user-A',
         workspaceId: wsA.workspaceId,
         role: 'owner',
+        ipHash: 'test-ip-hash',
+        userAgent: 'vitest',
       },
       () => testLedgerRepo.findPaginated('user-A'),
     );
@@ -193,7 +200,9 @@ describe('Foundations Integration: Workspaces Tenancy, Plugins, Outbox, FX & Job
       },
       { durable: true },
     );
-    const outboxCompletedCount = await OutboxEventModel.countDocuments({ status: 'completed' }).exec();
+    const outboxCompletedCount = await OutboxEventModel.countDocuments({
+      status: 'completed',
+    }).exec();
     expect(outboxCompletedCount).toBeGreaterThanOrEqual(2);
 
     unsub();

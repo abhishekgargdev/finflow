@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import {
   Calendar,
   Download,
@@ -12,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useMemo, useState, type DragEvent } from 'react';
 import { ErrorBoundary } from '@/components/common/error-boundary';
 import { ErrorState } from '@/components/common/error-state';
@@ -67,11 +67,11 @@ function mapDashboardRangeToPreset(range: DashboardRange): ChartDatePreset {
       return 'this_month';
     case 'last_month':
       return 'last_month';
-    case 'last_3_months':
+    case '3m':
       return '3m';
-    case 'last_6_months':
+    case '6m':
       return '6m';
-    case 'this_year':
+    case 'ytd':
       return 'ytd';
     case 'custom':
       return 'custom';
@@ -120,13 +120,10 @@ export function CustomChartWidget({
     };
   }, [widget.rangeMode, dashboardRange, dashboardFrom, dashboardTo]);
 
-  const dataQuery = useExecuteChartQuery(
-    chart ? { chartId: chart.id, dateRangeOverride } : null,
-    {
-      enabled: Boolean(chart),
-      refetchIntervalMs: widget.refreshSeconds > 0 ? widget.refreshSeconds * 1000 : undefined,
-    },
-  );
+  const dataQuery = useExecuteChartQuery(chart ? { chartId: chart.id, dateRangeOverride } : null, {
+    enabled: Boolean(chart),
+    refetchIntervalMs: widget.refreshSeconds > 0 ? widget.refreshSeconds * 1000 : undefined,
+  });
 
   const drillMutation = useDrillDownMutation();
 
@@ -139,7 +136,7 @@ export function CustomChartWidget({
         const res = await drillMutation.mutateAsync({
           chartId: chart.id,
           dateRangeOverride,
-          drillDown: { dimensionKey, value, limit: 50 },
+          drillDown: { dimensionKey, dimensionValue: value, limit: 50 },
         });
         setDrillData(res);
       } catch {
@@ -244,38 +241,38 @@ export function CustomChartWidget({
         className={cn(
           colSpanClass,
           'min-w-0 transition-all duration-150',
-          dragging && 'opacity-60 scale-[0.99]',
-          dragOver && 'ring-2 ring-accent/70 rounded-2xl',
+          dragging && 'scale-[0.99] opacity-60',
+          dragOver && 'rounded-2xl ring-2 ring-accent/70',
         )}
       >
         <ErrorBoundary>
           <div
             className={cn(
-              'glass-panel rounded-2xl p-5 h-full flex flex-col gap-3',
+              'glass-panel flex h-full flex-col gap-3 rounded-2xl p-5',
               editMode && 'ring-1 ring-accent/35',
             )}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-1.5 min-w-0">
+              <div className="flex min-w-0 items-start gap-1.5">
                 {editMode ? (
                   <span
                     aria-hidden="true"
                     title="Drag to reorder"
-                    className="cursor-grab active:cursor-grabbing text-fg-muted hover:text-fg p-1 -ml-1.5 mt-0.5 rounded-md shrink-0"
+                    className="mt-0.5 -ml-1.5 shrink-0 cursor-grab rounded-md p-1 text-fg-muted hover:text-fg active:cursor-grabbing"
                   >
                     <GripVertical className="h-4 w-4" />
                   </span>
                 ) : null}
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-fg truncate">{title}</h2>
-                  <p className="text-xs text-fg-muted mt-0.5 truncate">{subtitle}</p>
+                  <h2 className="truncate text-sm font-semibold text-fg">{title}</h2>
+                  <p className="mt-0.5 truncate text-xs text-fg-muted">{subtitle}</p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex shrink-0 items-center gap-1">
                 {editMode ? (
                   <div
-                    className="inline-flex items-center rounded-lg border border-line bg-surface-subtle/50 p-0.5 text-[11px] font-mono"
+                    className="inline-flex items-center rounded-lg border border-line bg-surface-subtle/50 p-0.5 font-mono text-[11px]"
                     role="group"
                     aria-label="Resize widget width"
                   >
@@ -285,9 +282,9 @@ export function CustomChartWidget({
                         type="button"
                         onClick={() => onResize(widget.id, cols)}
                         className={cn(
-                          'px-1.5 py-0.5 rounded-md transition-colors cursor-pointer',
+                          'cursor-pointer rounded-md px-1.5 py-0.5 transition-colors',
                           widget.w === cols
-                            ? 'bg-accent text-bg font-semibold'
+                            ? 'text-bg bg-accent font-semibold'
                             : 'text-fg-muted hover:text-fg',
                         )}
                       >
@@ -304,7 +301,7 @@ export function CustomChartWidget({
                     <button
                       type="button"
                       aria-label={`${title} menu`}
-                      className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer"
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg"
                     >
                       <MoreHorizontal className="h-4 w-4" />
                     </button>
@@ -313,7 +310,7 @@ export function CustomChartWidget({
               </div>
             </div>
 
-            <div className="flex-1 min-w-0">
+            <div className="min-w-0 flex-1">
               {chartQuery.isPending || (Boolean(chart) && dataQuery.isPending) ? (
                 <ChartCardSkeleton className="h-60 border-0 bg-transparent p-0" />
               ) : chartQuery.isError ? (
@@ -331,7 +328,9 @@ export function CustomChartWidget({
                   onRetry={() => void dataQuery.refetch()}
                 />
               ) : chart && dataQuery.data ? (
-                <Suspense fallback={<ChartCardSkeleton className="h-60 border-0 bg-transparent p-0" />}>
+                <Suspense
+                  fallback={<ChartCardSkeleton className="h-60 border-0 bg-transparent p-0" />}
+                >
                   <ChartRenderer
                     result={dataQuery.data}
                     options={chart.options}

@@ -21,7 +21,7 @@ export function useActivityListQuery(query: Partial<ListActivityQuery>) {
     queryKey: ACTIVITY_QUERY_KEYS.list(query),
     queryFn: async () => {
       const response = await http.get<ActivityListResponseDTO>(API_ROUTES.ACTIVITY, {
-        query: {
+        params: {
           page: query.page,
           limit: query.limit,
           entity: query.entity,

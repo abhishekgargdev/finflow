@@ -1,10 +1,10 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useToast } from '@/components/ui/toast';
 import { API_ROUTES } from '@/constants/routes';
 import { TRASH_ENTITY_META, type TrashEntityType } from '@/constants/trash';
 import { http } from '@/lib/http';
-import { useToast } from '@/components/ui/toast';
 import type {
   ListTrashQuery,
   TrashDeleteResultDTO,
@@ -22,7 +22,7 @@ export function useTrashListQuery(query: Partial<ListTrashQuery>) {
     queryKey: TRASH_QUERY_KEYS.list(query),
     queryFn: async () => {
       const response = await http.get<TrashListResponseDTO>(API_ROUTES.TRASH, {
-        query: {
+        params: {
           page: query.page,
           limit: query.limit,
           entity: query.entity,

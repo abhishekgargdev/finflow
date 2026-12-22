@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 export const POST = withApi(
   async (_req, ctx) => {
     const data = await privacyService.restoreJsonBackup(ctx.user!.id, ctx.body);
-    return apiSuccess(data, { requestId: ctx.requestId, startedAt: ctx.startedAt });
+    return apiSuccess(data, { requestId: ctx.requestId, durationMs: Date.now() - ctx.startedAt });
   },
   {
     requireAuth: true,

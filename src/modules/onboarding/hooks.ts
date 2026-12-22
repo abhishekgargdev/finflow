@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/toast';
 import { API_ROUTES } from '@/constants/routes';
 import { http } from '@/lib/http';
-import type { DemoActionResultDTO, OnboardingStateDTO, UpdateOnboardingInput } from './schema';
+import type { OnboardingStateDTO, UpdateOnboardingInput } from './schema';
 
 export const ONBOARDING_QUERY_KEYS = {
   root: ['onboarding'] as const,
@@ -56,60 +56,6 @@ export function useUpdateOnboardingMutation(options?: { silent?: boolean }) {
       toast({
         variant: 'error',
         title: 'Could not save setup step',
-        description: error instanceof Error ? error.message : 'Please try again.',
-      });
-    },
-  });
-}
-
-export function useLoadDemoDataMutation() {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-
-  return useMutation({
-    mutationFn: async () => {
-      const res = await http.post<DemoActionResultDTO>(API_ROUTES.ONBOARDING_DEMO, {});
-      return res.data;
-    },
-    onSuccess: (res) => {
-      invalidateWorkspaceQueries(queryClient);
-      toast({
-        variant: 'success',
-        title: res.alreadyLoaded ? 'Demo Mode already active' : 'Demo Mode loaded',
-        description: res.message,
-      });
-    },
-    onError: (error) => {
-      toast({
-        variant: 'error',
-        title: 'Failed to load demo data',
-        description: error instanceof Error ? error.message : 'Please try again.',
-      });
-    },
-  });
-}
-
-export function useClearDemoDataMutation() {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-
-  return useMutation({
-    mutationFn: async () => {
-      const res = await http.delete<DemoActionResultDTO>(API_ROUTES.ONBOARDING_DEMO);
-      return res.data;
-    },
-    onSuccess: (res) => {
-      invalidateWorkspaceQueries(queryClient);
-      toast({
-        variant: 'success',
-        title: 'Demo data cleared',
-        description: res.message,
-      });
-    },
-    onError: (error) => {
-      toast({
-        variant: 'error',
-        title: 'Failed to remove demo data',
         description: error instanceof Error ? error.message : 'Please try again.',
       });
     },

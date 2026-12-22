@@ -31,15 +31,20 @@ describe('RBAC helpers (src/lib/rbac.ts)', () => {
       currency: 'INR',
       timezone: 'Asia/Kolkata',
     };
-    const adminUser = { ...regularUser, id: 'a1', email: 'owner@example.com', role: 'admin' as const };
+    const adminUser = {
+      ...regularUser,
+      id: 'a1',
+      email: 'owner@example.com',
+      role: 'admin' as const,
+    };
 
     expect(hasRole(null, 'admin')).toBe(false);
     expect(hasRole(regularUser, 'user')).toBe(true);
     expect(hasRole(regularUser, 'admin')).toBe(false);
     expect(hasRole(adminUser, 'admin')).toBe(true);
 
-    expect(() => requireRole(null, 'admin')).toThrow(UnauthorizedError);
-    expect(() => requireRole(regularUser, 'admin')).toThrow(ForbiddenError);
+    expect(() => requireRole(null, 'admin')).toThrow(UnauthorizedError.name);
+    expect(() => requireRole(regularUser, 'admin')).toThrow(ForbiddenError.name);
     expect(requireRole(adminUser, 'admin').id).toBe('a1');
   });
 
@@ -96,8 +101,12 @@ describe('Admin pure calculations (src/modules/admin/calculations.ts)', () => {
 
   it('evaluates announcement active window boundaries accurately', () => {
     const now = new Date('2026-12-15T10:00:00.000Z');
-    expect(isAnnouncementCurrentlyActive({ active: false, startsAt: null, endsAt: null }, now)).toBe(false);
-    expect(isAnnouncementCurrentlyActive({ active: true, startsAt: null, endsAt: null }, now)).toBe(true);
+    expect(
+      isAnnouncementCurrentlyActive({ active: false, startsAt: null, endsAt: null }, now),
+    ).toBe(false);
+    expect(isAnnouncementCurrentlyActive({ active: true, startsAt: null, endsAt: null }, now)).toBe(
+      true,
+    );
     expect(
       isAnnouncementCurrentlyActive(
         { active: true, startsAt: new Date('2026-12-16T00:00:00.000Z'), endsAt: null },

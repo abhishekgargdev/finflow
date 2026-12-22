@@ -7,9 +7,9 @@ import { PageHeader } from '@/components/common/page-header';
 import { StatCard } from '@/components/common/stat-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Modal } from '@/components/ui/modal';
 import { StatCardSkeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
 import {
   useAdminInboxQuery,
   useReplyInboxMutation,
@@ -41,10 +41,11 @@ export function AdminInboxView() {
         header: 'Sender & Message',
         sortValue: (row) => row.senderName.toLowerCase(),
         accessor: (row) => (
-          <div className="min-w-0 max-w-md">
-            <p className="font-medium text-fg truncate">{row.subject}</p>
-            <p className="text-xs text-fg-muted truncate">
-              {row.senderName} ({row.senderEmail}) · {row.kind === 'contact' ? 'Contact' : `Feedback (${row.subType ?? 'note'})`}
+          <div className="max-w-md min-w-0">
+            <p className="truncate font-medium text-fg">{row.subject}</p>
+            <p className="truncate text-xs text-fg-muted">
+              {row.senderName} ({row.senderEmail}) ·{' '}
+              {row.kind === 'contact' ? 'Contact' : `Feedback (${row.subType ?? 'note'})`}
             </p>
           </div>
         ),
@@ -56,7 +57,11 @@ export function AdminInboxView() {
         accessor: (row) => {
           const closed = row.status === 'resolved' || row.status === 'replied';
           return (
-            <span className={closed ? 'text-xs font-semibold text-gain' : 'text-xs font-semibold text-amber-400'}>
+            <span
+              className={
+                closed ? 'text-xs font-semibold text-gain' : 'text-xs font-semibold text-amber-400'
+              }
+            >
               {row.status}
             </span>
           );
@@ -125,18 +130,38 @@ export function AdminInboxView() {
       />
 
       {isLoading || !data ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard label="Open Threads" value={data.stats.openCount} format="number" icon={<Inbox className="h-4 w-4" />} />
-          <StatCard label="Contact Messages" value={data.stats.contactCount} format="number" icon={<Mail className="h-4 w-4" />} />
-          <StatCard label="In-App Feedback" value={data.stats.feedbackCount} format="number" icon={<MessageSquare className="h-4 w-4" />} />
-          <StatCard label="Resolved / Replied" value={data.stats.resolvedCount} format="number" icon={<CheckCircle2 className="h-4 w-4" />} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard
+            label="Open Threads"
+            value={data.stats.openCount}
+            format="number"
+            icon={<Inbox className="h-4 w-4" />}
+          />
+          <StatCard
+            label="Contact Messages"
+            value={data.stats.contactCount}
+            format="number"
+            icon={<Mail className="h-4 w-4" />}
+          />
+          <StatCard
+            label="In-App Feedback"
+            value={data.stats.feedbackCount}
+            format="number"
+            icon={<MessageSquare className="h-4 w-4" />}
+          />
+          <StatCard
+            label="Resolved / Replied"
+            value={data.stats.resolvedCount}
+            format="number"
+            icon={<CheckCircle2 className="h-4 w-4" />}
+          />
         </div>
       )}
 
@@ -222,26 +247,42 @@ export function AdminInboxView() {
       >
         {selected ? (
           <div className="space-y-5">
-            <div className="rounded-xl border border-line bg-surface-subtle p-4 text-sm text-fg whitespace-pre-wrap leading-relaxed">
+            <div className="rounded-xl border border-line bg-surface-subtle p-4 text-sm leading-relaxed whitespace-pre-wrap text-fg">
               {selected.message}
             </div>
 
-            <div className="space-y-3 pt-2 border-t border-line">
-              <Input
-                label="Reply Subject"
-                value={replySubject}
-                onChange={(e) => setReplySubject(e.target.value)}
-                disabled={replyMutation.isPending}
-              />
-              <Textarea
-                label="Email Reply Body"
-                rows={5}
-                placeholder="Write a helpful response..."
-                value={replyMessage}
-                onChange={(e) => setReplyMessage(e.target.value)}
-                disabled={replyMutation.isPending}
-              />
-              <label className="flex items-center gap-2 text-xs text-fg-secondary cursor-pointer">
+            <div className="space-y-3 border-t border-line pt-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="inbox-reply-subject"
+                  className="block text-xs font-medium text-fg-secondary"
+                >
+                  Reply Subject
+                </label>
+                <Input
+                  id="inbox-reply-subject"
+                  value={replySubject}
+                  onChange={(e) => setReplySubject(e.target.value)}
+                  disabled={replyMutation.isPending}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="inbox-reply-body"
+                  className="block text-xs font-medium text-fg-secondary"
+                >
+                  Email Reply Body
+                </label>
+                <Textarea
+                  id="inbox-reply-body"
+                  rows={5}
+                  placeholder="Write a helpful response..."
+                  value={replyMessage}
+                  onChange={(e) => setReplyMessage(e.target.value)}
+                  disabled={replyMutation.isPending}
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-secondary">
                 <input
                   type="checkbox"
                   checked={markResolved}

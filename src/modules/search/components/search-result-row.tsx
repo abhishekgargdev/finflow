@@ -55,9 +55,9 @@ export function SearchResultRow({ item, active, onSelect, onHover }: SearchResul
   const amountKind =
     item.group === 'transactions'
       ? item.subType === 'income'
-        ? 'gain'
+        ? 'income'
         : item.subType === 'expense'
-          ? 'loss'
+          ? 'expense'
           : 'neutral'
       : 'neutral';
 
@@ -70,17 +70,17 @@ export function SearchResultRow({ item, active, onSelect, onHover }: SearchResul
       onMouseEnter={onHover}
       onClick={onSelect}
       className={cn(
-        'w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer min-h-[44px]',
+        'flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors',
         active ? 'bg-accent-soft text-fg' : 'text-fg hover:bg-surface-subtle',
       )}
     >
-      <div className="flex items-center gap-3 min-w-0">
-        <span className="h-8 w-8 rounded-lg bg-surface-subtle flex items-center justify-center shrink-0">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-subtle">
           <ResultIcon item={item} />
         </span>
         <div className="min-w-0">
-          <p className="text-sm font-medium truncate">{item.title}</p>
-          <p className="text-xs text-fg-muted truncate">{item.subtitle}</p>
+          <p className="truncate text-sm font-medium">{item.title}</p>
+          <p className="truncate text-xs text-fg-muted">{item.subtitle}</p>
         </div>
       </div>
 
@@ -89,7 +89,7 @@ export function SearchResultRow({ item, active, onSelect, onHover }: SearchResul
           minorUnits={item.amountMinor}
           currency={item.currency}
           kind={amountKind}
-          className="text-xs font-semibold shrink-0 tabular-nums"
+          className="shrink-0 text-xs font-semibold tabular-nums"
         />
       ) : null}
     </button>

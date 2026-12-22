@@ -24,7 +24,12 @@ declare module 'bun:test' {
     toContain(expected: unknown): void;
     toHaveLength(expected: number): void;
     toMatch(expected: string | RegExp): void;
-    toThrow(expected?: string | RegExp | Error): void;
+    toThrow(expected?: string | RegExp | Error | (new (...args: never[]) => Error)): void;
+    toBeInstanceOf(expected: new (...args: never[]) => unknown): void;
+    rejects: {
+      toThrow(expected?: string | RegExp | Error): Promise<void>;
+    };
+    resolves: Matchers<Awaited<T>>;
     not: Matchers<T>;
   }
 

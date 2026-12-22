@@ -16,7 +16,6 @@ import { accountRepository } from '@/modules/accounts/repository';
 import { auditService } from '@/modules/activity/service';
 import { UserModel } from '@/modules/auth/model';
 import { categoryRepository } from '@/modules/categories/repository';
-import { NotificationService } from '@/modules/notifications/service';
 import {
   buildTopCategoryShares,
   computeDailyAverageMinor,
@@ -60,6 +59,7 @@ import {
   computeNextRecurrenceDate,
   isDateWithinOneYearAhead,
 } from '@/modules/income/calculations';
+import { NotificationService } from '@/modules/notifications/service';
 import type { PaginationMeta } from '@/types/api';
 
 function toExpenseDTO(doc: ExpenseDocument): ExpenseDTO {
@@ -288,7 +288,12 @@ async function evaluateAndDispatchBudgetAlerts(
         ? 'Overall Monthly Budget'
         : (categoryNameMap.get(budget.categoryId) ?? 'Category Budget');
 
-    await budgetRepository.markAlertSent(userId, String(budget._id), evaluation.alertToFire, monthKey);
+    await budgetRepository.markAlertSent(
+      userId,
+      String(budget._id),
+      evaluation.alertToFire,
+      monthKey,
+    );
 
     if (cachedUser === undefined) {
       const userDoc = await UserModel.findOne({ _id: userId, deletedAt: null })
@@ -332,10 +337,13 @@ async function evaluateAndDispatchBudgetAlerts(
       });
       emailSent = notifyResult.delivery.email === 'sent';
     } catch (error) {
-      logger.warn('Budget notification dispatch failed; returning in-app alert without blocking save', {
-        budgetId: String(budget._id),
-        error,
-      });
+      logger.warn(
+        'Budget notification dispatch failed; returning in-app alert without blocking save',
+        {
+          budgetId: String(budget._id),
+          error,
+        },
+      );
     }
 
     triggered.push({
@@ -381,14 +389,13 @@ export const expenseService = {
 
     const normalizedMerchant = normalizeMerchantKey(input.merchant);
     const { created, categoryName } = await runAtomic(async (session) => {
-      const { accountCurrency, categoryName: resolvedCatName } =
-        await assertOwnedExpenseReferences(
-          userId,
-          input.accountId,
-          input.categoryId,
-          input.subCategoryId,
-          session,
-        );
+      const { accountCurrency, categoryName: resolvedCatName } = await assertOwnedExpenseReferences(
+        userId,
+        input.accountId,
+        input.categoryId,
+        input.subCategoryId,
+        session,
+      );
 
       const recurrenceRule = buildRecurrenceRuleRecord(
         Boolean(input.isRecurring),
@@ -507,7 +514,8 @@ export const expenseService = {
           );
 
         const nextAmount = input.amount !== undefined ? Math.trunc(input.amount) : existing.amount;
-        const nextMerchant = input.merchant !== undefined ? input.merchant.trim() : existing.merchant;
+        const nextMerchant =
+          input.merchant !== undefined ? input.merchant.trim() : existing.merchant;
         const nextIsRecurring =
           input.isRecurring !== undefined ? input.isRecurring : existing.isRecurring;
 
@@ -1017,7 +1025,9 @@ export const expenseService = {
         .trim();
       parsed = JSON.parse(cleaned) as typeof parsed;
     } catch {
-      throw new ValidationError('AI could not parse that expense sentence. Try e.g. "Swiggy 450 yesterday".');
+      throw new ValidationError(
+        'AI could not parse that expense sentence. Try e.g. "Swiggy 450 yesterday".',
+      );
     }
 
     const merchant =
@@ -1025,9 +1035,12 @@ export const expenseService = {
         ? parsed.merchant.trim().slice(0, 120)
         : sanitizedText.slice(0, 60);
 
-    const rawMajor = typeof parsed.amountMajor === 'number' ? parsed.amountMajor : Number(parsed.amountMajor);
+    const rawMajor =
+      typeof parsed.amountMajor === 'number' ? parsed.amountMajor : Number(parsed.amountMajor);
     if (!Number.isFinite(rawMajor) || rawMajor <= 0) {
-      throw new ValidationError('Could not detect a positive amount in your text. Include a number such as "Swiggy 450 yesterday".');
+      throw new ValidationError(
+        'Could not detect a positive amount in your text. Include a number such as "Swiggy 450 yesterday".',
+      );
     }
 
     const safeCurrency: CurrencyCode = CURRENCIES[currency] ? currency : DEFAULT_CURRENCY;
@@ -1092,7 +1105,9 @@ export const expenseService = {
     fileName: string;
     mimeType: string;
     bytes: Uint8Array;
-  }): Promise<StoredReceiptResult & { mediaId: string; publicId: string; thumbnailUrl?: string | null }> {
+  }): Promise<
+    StoredReceiptResult & { mediaId: string; publicId: string; thumbnailUrl?: string | null }
+  > {
     const { mediaService } = await import('@/modules/media/service');
     const asset = await mediaService.uploadBuffer(
       {
@@ -1110,7 +1125,8 @@ export const expenseService = {
     return {
       url: asset.deliveryUrl,
       name: asset.originalName,
-      mimeType: asset.mimeType,
+      mimeType: asset.mimeType as StoredReceiptResult['mimeType'],
+      provider: 'vercel_blob',
       sizeBytes: asset.bytes,
       mediaId: asset.id,
       publicId: asset.publicId,
@@ -1186,11 +1202,7 @@ export const expenseService = {
 
           if (outcome === 'created') {
             createdOccurrences += 1;
-            await invalidateExpenseCaches(
-              template.userId,
-              [template.accountId],
-              [occurrenceDate],
-            );
+            await invalidateExpenseCaches(template.userId, [template.accountId], [occurrenceDate]);
           } else {
             skippedDuplicates += 1;
           }
@@ -1299,10 +1311,7 @@ export const budgetService = {
     return response;
   },
 
-  async create(
-    userId: string,
-    input: CreateBudgetInput,
-  ): Promise<BudgetWithProgressDTO> {
+  async create(userId: string, input: CreateBudgetInput): Promise<BudgetWithProgressDTO> {
     const categoryId = input.categoryId ?? null;
 
     let label = 'Overall Monthly Budget';
@@ -1435,7 +1444,8 @@ export const budgetService = {
       id: String(updated._id),
       userId: updated.userId,
       categoryId: updated.categoryId,
-      label: updated.categoryId === null ? 'Overall Monthly Budget' : (cat?.name ?? 'Category Budget'),
+      label:
+        updated.categoryId === null ? 'Overall Monthly Budget' : (cat?.name ?? 'Category Budget'),
       period: updated.period,
       amount: Math.trunc(updated.amount),
       alertThreshold: Math.trunc(updated.alertThreshold),

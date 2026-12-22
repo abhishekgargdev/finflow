@@ -1,10 +1,7 @@
 import { APP_CONFIG } from '@/constants/app';
 import { CACHE_KEYS } from '@/constants/cache';
 import { DEFAULT_CURRENCY, type CurrencyCode } from '@/constants/currencies';
-import {
-  GETTING_STARTED_ITEMS,
-  ONBOARDING_TOTAL_STEPS,
-} from '@/constants/onboarding';
+import { GETTING_STARTED_ITEMS, ONBOARDING_TOTAL_STEPS } from '@/constants/onboarding';
 import { NotFoundError, ValidationError } from '@/lib/errors';
 import { connectToDatabase, withTransaction } from '@/lib/mongoose';
 import { cacheDelete } from '@/lib/redis';
@@ -94,14 +91,13 @@ export class OnboardingService {
    * live Getting-Started checklist progress, and Demo Mode counts.
    */
   async getState(userId: string): Promise<OnboardingStateDTO> {
-    const [user, signals, existingAccounts, existingCategoryNames, demoCounts] =
-      await Promise.all([
-        onboardingRepository.findUserById(userId),
-        onboardingRepository.getChecklistSignals(userId),
-        onboardingRepository.getExistingAccounts(userId),
-        onboardingRepository.getExistingCategoryNames(userId),
-        onboardingRepository.getDemoCounts(userId),
-      ]);
+    const [user, signals, existingAccounts, existingCategoryNames, demoCounts] = await Promise.all([
+      onboardingRepository.findUserById(userId),
+      onboardingRepository.getChecklistSignals(userId),
+      onboardingRepository.getExistingAccounts(userId),
+      onboardingRepository.getExistingCategoryNames(userId),
+      onboardingRepository.getDemoCounts(userId),
+    ]);
 
     if (!user) {
       throw new NotFoundError('User');
@@ -284,11 +280,15 @@ export class OnboardingService {
 
     // Step 4: Monthly income & budget style (non-destructive: only adds missing overall monthly budget)
     if (input.budget && input.budget.monthlyIncomeMinor > 0) {
-      const split = calculateBudgetSplit(input.budget.monthlyIncomeMinor, input.budget.budgetStyle, {
-        needsPct: input.budget.customNeedsPct,
-        wantsPct: input.budget.customWantsPct,
-        savingsPct: input.budget.customSavingsPct,
-      });
+      const split = calculateBudgetSplit(
+        input.budget.monthlyIncomeMinor,
+        input.budget.budgetStyle,
+        {
+          needsPct: input.budget.customNeedsPct,
+          wantsPct: input.budget.customWantsPct,
+          savingsPct: input.budget.customSavingsPct,
+        },
+      );
 
       if (split.overallSpendingCapMinor > 0) {
         const existingOverallBudget = await BudgetModel.findOne({
@@ -490,460 +490,6 @@ export class OnboardingService {
   }
 
   /**
-   * Loads clearly labelled sample data (flagged isDemo: true) inside a MongoDB transaction.
-   * Idempotent and strictly additive—never overwrites existing user records.
-   */
-  async loadDemoData(userId: string): Promise<DemoActionResultDTO> {
-    await connectToDatabase();
-    const user = await onboardingRepository.findUserById(userId);
-    if (!user) {
-      throw new NotFoundError('User');
-    }
-
-    const existingDemo = await onboardingRepository.getDemoCounts(userId);
-    const existingTotal = sumDemoCounts(existingDemo);
-    if (existingTotal > 0) {
-      return {
-        loaded: true,
-        alreadyLoaded: true,
-        totalRecords: existingTotal,
-        counts: existingDemo,
-        message: 'Sample demo data is already active in your workspace.',
-      };
-    }
-
-    const currency = (user.currency ?? DEFAULT_CURRENCY) as CurrencyCode;
-    const now = new Date();
-    const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-    const daysAhead = (days: number) => new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-
-    await withTransaction(async (session) => {
-      // 1. Create clearly labelled [Demo] accounts
-      const existingAccCount = await AccountModel.countDocuments({ userId, deletedAt: null }).session(
-        session,
-      );
-
-      const demoAccounts = await AccountModel.create(
-        [
-          {
-            userId,
-            name: '[Demo] HDFC Salary Bank',
-            type: 'bank',
-            bankName: 'HDFC Bank',
-            last4: '4821',
-            currency,
-            openingBalance: 14500000,
-            currentBalance: 18945000,
-            color: 'sky',
-            icon: 'landmark',
-            isDefault: existingAccCount === 0,
-            isArchived: false,
-            sortOrder: existingAccCount,
-            creditLimit: null,
-            billingDay: null,
-            dueDay: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-          {
-            userId,
-            name: '[Demo] Everyday Cash & UPI',
-            type: 'wallet',
-            bankName: 'UPI Lite',
-            last4: null,
-            currency,
-            openingBalance: 850000,
-            currentBalance: 615000,
-            color: 'emerald',
-            icon: 'smartphone',
-            isDefault: false,
-            isArchived: false,
-            sortOrder: existingAccCount + 1,
-            creditLimit: null,
-            billingDay: null,
-            dueDay: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-          {
-            userId,
-            name: '[Demo] Regalia Credit Card',
-            type: 'credit_card',
-            bankName: 'HDFC Bank',
-            last4: '9014',
-            currency,
-            openingBalance: 0,
-            currentBalance: -1840000,
-            color: 'amber',
-            icon: 'credit-card',
-            isDefault: false,
-            isArchived: false,
-            sortOrder: existingAccCount + 2,
-            creditLimit: 25000000,
-            billingDay: 15,
-            dueDay: 5,
-            isDemo: true,
-            deletedAt: null,
-          },
-        ],
-        { session },
-      );
-
-      const bankId = String(demoAccounts[0]._id);
-      const walletId = String(demoAccounts[1]._id);
-      const cardId = String(demoAccounts[2]._id);
-
-      // 2. Ensure required categories exist (reuse existing non-demo ones, create missing as isDemo: true)
-      const neededCategories = [
-        { name: 'Salary', type: 'income' as const, icon: 'briefcase' as const, color: 'emerald' as const },
-        { name: 'Freelance', type: 'income' as const, icon: 'laptop' as const, color: 'sky' as const },
-        { name: 'Rent & Housing', type: 'expense' as const, icon: 'home' as const, color: 'sky' as const },
-        { name: 'Groceries', type: 'expense' as const, icon: 'shopping-cart' as const, color: 'emerald' as const },
-        { name: 'Food & Dining', type: 'expense' as const, icon: 'utensils' as const, color: 'orange' as const },
-        { name: 'Utilities & Bills', type: 'expense' as const, icon: 'zap' as const, color: 'amber' as const },
-        { name: 'Subscriptions', type: 'expense' as const, icon: 'tv' as const, color: 'violet' as const },
-      ];
-
-      const catIdMap = new Map<string, string>();
-      for (const spec of neededCategories) {
-        const normalizedName = spec.name.toLowerCase();
-        const existingCat = await CategoryModel.findOne({
-          userId,
-          type: spec.type,
-          normalizedName,
-          deletedAt: null,
-        }).session(session);
-
-        if (existingCat) {
-          catIdMap.set(`${spec.type}:${normalizedName}`, String(existingCat._id));
-        } else {
-          const [created] = await CategoryModel.create(
-            [
-              {
-                userId,
-                name: spec.name,
-                normalizedName,
-                type: spec.type,
-                icon: spec.icon,
-                color: spec.color,
-                parentId: null,
-                budget: null,
-                isDefault: false,
-                isArchived: false,
-                sortOrder: 50,
-                isDemo: true,
-                deletedAt: null,
-              },
-            ],
-            { session },
-          );
-          catIdMap.set(`${spec.type}:${normalizedName}`, String(created._id));
-        }
-      }
-
-      const salaryCatId = catIdMap.get('income:salary')!;
-      const freelanceCatId = catIdMap.get('income:freelance')!;
-      const rentCatId = catIdMap.get('expense:rent & housing')!;
-      const groceriesCatId = catIdMap.get('expense:groceries')!;
-      const diningCatId = catIdMap.get('expense:food & dining')!;
-      const billsCatId = catIdMap.get('expense:utilities & bills')!;
-      const subsCatId = catIdMap.get('expense:subscriptions')!;
-
-      // 3. Create labelled Demo Incomes
-      await IncomeModel.create(
-        [
-          {
-            userId,
-            accountId: bankId,
-            categoryId: salaryCatId,
-            amount: 11500000, // 1,15,000.00
-            currency,
-            date: daysAgo(12),
-            title: '[Demo] Monthly Salary',
-            notes: 'Sample salary entry generated by Demo Mode',
-            tags: ['demo', 'salary'],
-            attachments: [],
-            isRecurring: false,
-            recurrenceRule: null,
-            recurrenceParentId: null,
-            recurrenceOccurrenceKey: null,
-            status: 'received',
-            isDemo: true,
-            deletedAt: null,
-          },
-          {
-            userId,
-            accountId: bankId,
-            categoryId: freelanceCatId,
-            amount: 2200000, // 22,000.00
-            currency,
-            date: daysAgo(5),
-            title: '[Demo] UI Design Retainer',
-            notes: 'Sample freelance payout generated by Demo Mode',
-            tags: ['demo', 'freelance'],
-            attachments: [],
-            isRecurring: false,
-            recurrenceRule: null,
-            recurrenceParentId: null,
-            recurrenceOccurrenceKey: null,
-            status: 'received',
-            isDemo: true,
-            deletedAt: null,
-          },
-        ],
-        { session },
-      );
-
-      // 4. Create labelled Demo Expenses
-      await ExpenseModel.create(
-        [
-          {
-            userId,
-            accountId: bankId,
-            categoryId: rentCatId,
-            subCategoryId: null,
-            amount: 2800000,
-            currency,
-            date: daysAgo(10),
-            merchant: '[Demo] Apartment Rent',
-            normalizedMerchant: 'demo apartment rent',
-            notes: 'Sample monthly housing rent',
-            tags: ['demo', 'housing'],
-            paymentMethod: 'net_banking',
-            attachments: [],
-            isRecurring: false,
-            recurrenceRule: null,
-            recurrenceParentId: null,
-            recurrenceOccurrenceKey: null,
-            isSplit: false,
-            groupExpenseId: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-          {
-            userId,
-            accountId: walletId,
-            categoryId: groceriesCatId,
-            subCategoryId: null,
-            amount: 465000,
-            currency,
-            date: daysAgo(6),
-            merchant: '[Demo] FreshMart Groceries',
-            normalizedMerchant: 'demo freshmart groceries',
-            notes: 'Sample weekly groceries',
-            tags: ['demo', 'essentials'],
-            paymentMethod: 'upi',
-            attachments: [],
-            isRecurring: false,
-            recurrenceRule: null,
-            recurrenceParentId: null,
-            recurrenceOccurrenceKey: null,
-            isSplit: false,
-            groupExpenseId: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-          {
-            userId,
-            accountId: cardId,
-            categoryId: diningCatId,
-            subCategoryId: null,
-            amount: 240000,
-            currency,
-            date: daysAgo(3),
-            merchant: '[Demo] Courtyard Bistro',
-            normalizedMerchant: 'demo courtyard bistro',
-            notes: 'Sample weekend dinner',
-            tags: ['demo', 'dining'],
-            paymentMethod: 'credit_card',
-            attachments: [],
-            isRecurring: false,
-            recurrenceRule: null,
-            recurrenceParentId: null,
-            recurrenceOccurrenceKey: null,
-            isSplit: false,
-            groupExpenseId: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-          {
-            userId,
-            accountId: bankId,
-            categoryId: billsCatId,
-            subCategoryId: null,
-            amount: 315000,
-            currency,
-            date: daysAgo(4),
-            merchant: '[Demo] Fiber Broadband & Power',
-            normalizedMerchant: 'demo fiber broadband power',
-            notes: 'Sample utility bill',
-            tags: ['demo', 'utilities'],
-            paymentMethod: 'upi',
-            attachments: [],
-            isRecurring: false,
-            recurrenceRule: null,
-            recurrenceParentId: null,
-            recurrenceOccurrenceKey: null,
-            isSplit: false,
-            groupExpenseId: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-          {
-            userId,
-            accountId: cardId,
-            categoryId: subsCatId,
-            subCategoryId: null,
-            amount: 119900,
-            currency,
-            date: daysAgo(1),
-            merchant: '[Demo] Cloud & Streaming Bundle',
-            normalizedMerchant: 'demo cloud streaming bundle',
-            notes: 'Sample recurring subscription',
-            tags: ['demo', 'subscription'],
-            paymentMethod: 'credit_card',
-            attachments: [],
-            isRecurring: false,
-            recurrenceRule: null,
-            recurrenceParentId: null,
-            recurrenceOccurrenceKey: null,
-            isSplit: false,
-            groupExpenseId: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-        ],
-        { session },
-      );
-
-      // 5. Create Demo Budgets only for categories that do not already have an active monthly budget
-      const budgetSpecs: Array<{ categoryId: string | null; amount: number }> = [
-        { categoryId: null, amount: 7500000 },
-        { categoryId: groceriesCatId, amount: 1200000 },
-        { categoryId: diningCatId, amount: 600000 },
-      ];
-      for (const spec of budgetSpecs) {
-        const exists = await BudgetModel.findOne({
-          userId,
-          categoryId: spec.categoryId,
-          period: 'monthly',
-          deletedAt: null,
-        })
-          .select('_id')
-          .session(session);
-        if (!exists) {
-          await BudgetModel.create(
-            [
-              {
-                userId,
-                categoryId: spec.categoryId,
-                period: 'monthly',
-                amount: spec.amount,
-                alertThreshold: 80,
-                isDemo: true,
-                deletedAt: null,
-              },
-            ],
-            { session },
-          );
-        }
-      }
-
-      // 6. Create Demo Savings Goal
-      await GoalModel.create(
-        [
-          {
-            userId,
-            name: '[Demo] 6-Month Emergency Fund',
-            targetMinor: 30000000,
-            currentMinor: 12500000,
-            currency,
-            deadline: daysAhead(240),
-            linkedAccountId: bankId,
-            monthlyContributionMinor: 2500000,
-            status: 'active',
-            notes: 'Sample savings goal created by Demo Mode',
-            aiPlan: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-        ],
-        { session },
-      );
-
-      // 7. Create Demo Loan record
-      await LoanModel.create(
-        [
-          {
-            userId,
-            direction: 'lent',
-            counterparty: {
-              name: '[Demo] Rohan Kapoor',
-              normalizedName: 'demo rohan kapoor',
-              phone: null,
-              email: null,
-            },
-            principal: 1500000,
-            currency,
-            interestType: 'none',
-            interestRate: 0,
-            startDate: daysAgo(18),
-            dueDate: daysAhead(30),
-            status: 'active',
-            emi: null,
-            notes: 'Sample personal loan tracked in Demo Mode',
-            attachments: [],
-            notifyCounterpartyOnOverdue: false,
-            lastOverdueNotifiedAt: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-        ],
-        { session },
-      );
-
-      // 8. Create Demo Investment Holding
-      await HoldingModel.create(
-        [
-          {
-            userId,
-            assetType: 'etf',
-            symbol: 'NIFTYBEES',
-            name: '[Demo] Nippon India ETF Nifty 50 BeES',
-            exchange: 'NSE',
-            quantity: 120,
-            avgBuyPrice: 24500, // 245.00
-            currency,
-            accountId: bankId,
-            notes: 'Sample ETF holding created by Demo Mode',
-            fixedReturn: null,
-            sip: null,
-            lossAlertThresholdPercent: 10,
-            autoPostIncome: false,
-            lastLossAlertAt: null,
-            lastSipRemindedAt: null,
-            isDemo: true,
-            deletedAt: null,
-          },
-        ],
-        { session },
-      );
-    });
-
-    await invalidateUserCaches(userId);
-    const counts = await onboardingRepository.getDemoCounts(userId);
-    const totalRecords = sumDemoCounts(counts);
-
-    return {
-      loaded: true,
-      alreadyLoaded: false,
-      totalRecords,
-      counts,
-      message: `Loaded ${totalRecords} clearly labelled sample records. Remove them anytime in one click from Settings → Data.`,
-    };
-  }
-
-  /**
    * Soft-deletes ONLY isDemo: true records belonging to this user inside a transaction,
    * preserving every real user-created record untouched.
    */
@@ -966,14 +512,14 @@ export class OnboardingService {
 
     await withTransaction(async (session) => {
       await Promise.all([
-        ExpenseModel.updateMany(filter, { $set: { deletedAt: now } }).session(session),
-        IncomeModel.updateMany(filter, { $set: { deletedAt: now } }).session(session),
-        BudgetModel.updateMany(filter, { $set: { deletedAt: now } }).session(session),
-        GoalModel.updateMany(filter, { $set: { deletedAt: now } }).session(session),
-        LoanModel.updateMany(filter, { $set: { deletedAt: now } }).session(session),
-        HoldingModel.updateMany(filter, { $set: { deletedAt: now } }).session(session),
-        AccountModel.updateMany(filter, { $set: { deletedAt: now } }).session(session),
-        CategoryModel.updateMany(filter, { $set: { deletedAt: now } }).session(session),
+        ExpenseModel.updateMany(filter, { $set: { deletedAt: now } }).session(session ?? null),
+        IncomeModel.updateMany(filter, { $set: { deletedAt: now } }).session(session ?? null),
+        BudgetModel.updateMany(filter, { $set: { deletedAt: now } }).session(session ?? null),
+        GoalModel.updateMany(filter, { $set: { deletedAt: now } }).session(session ?? null),
+        LoanModel.updateMany(filter, { $set: { deletedAt: now } }).session(session ?? null),
+        HoldingModel.updateMany(filter, { $set: { deletedAt: now } }).session(session ?? null),
+        AccountModel.updateMany(filter, { $set: { deletedAt: now } }).session(session ?? null),
+        CategoryModel.updateMany(filter, { $set: { deletedAt: now } }).session(session ?? null),
       ]);
     });
 

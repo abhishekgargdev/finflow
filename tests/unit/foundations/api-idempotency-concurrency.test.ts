@@ -45,6 +45,8 @@ describe('API Infrastructure: Idempotency, Concurrency, RBAC & OpenAPI', () => {
       role: 'user',
       workspaceId: 'ws-idem-1',
       workspaceRole: 'owner',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
     };
     hoistedMocks.getSessionFromRequest.mockResolvedValue(actor);
 
@@ -126,6 +128,8 @@ describe('API Infrastructure: Idempotency, Concurrency, RBAC & OpenAPI', () => {
       role: 'user',
       workspaceId: 'ws-1',
       workspaceRole: 'viewer',
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
     };
     hoistedMocks.getSessionFromRequest.mockResolvedValue(viewerSession);
 

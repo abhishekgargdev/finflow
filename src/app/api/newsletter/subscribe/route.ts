@@ -7,7 +7,7 @@ import { subscribeNewsletter } from '@/modules/marketing/service';
 export const POST = withApi(
   async (_req, { body, requestId }) => {
     const result = await subscribeNewsletter(body);
-    return apiSuccess(result, { requestId }, HTTP_STATUS.CREATED);
+    return apiSuccess(result, { requestId, status: HTTP_STATUS.CREATED });
   },
   {
     requireAuth: false,

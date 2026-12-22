@@ -10,7 +10,7 @@ export const GET = withApi(
     const data = await supportService.listArticles(ctx.user!.id, ctx.query);
     return apiSuccess(data, {
       requestId: ctx.requestId,
-      startedAt: ctx.startedAt,
+      durationMs: Date.now() - ctx.startedAt,
     });
   },
   {

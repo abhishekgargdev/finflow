@@ -7,8 +7,8 @@ import { DataTable, type DataTableColumn } from '@/components/common/data-table'
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Modal } from '@/components/ui/modal';
+import { Textarea } from '@/components/ui/textarea';
 import { ANNOUNCEMENT_SEVERITIES, type AnnouncementSeverity } from '@/constants/admin';
 import {
   useAdminAnnouncementsQuery,
@@ -96,9 +96,9 @@ export function AdminAnnouncementsView() {
         header: 'Announcement',
         sortValue: (row) => row.title.toLowerCase(),
         accessor: (row) => (
-          <div className="min-w-0 max-w-md">
-            <p className="font-medium text-fg truncate">{row.title}</p>
-            <p className="text-xs text-fg-muted truncate">{row.message}</p>
+          <div className="max-w-md min-w-0">
+            <p className="truncate font-medium text-fg">{row.title}</p>
+            <p className="truncate text-xs text-fg-muted">{row.message}</p>
           </div>
         ),
       },
@@ -109,7 +109,7 @@ export function AdminAnnouncementsView() {
         accessor: (row) => (
           <span
             className={
-              row.severity === 'critical'
+              row.severity === 'maintenance'
                 ? 'text-xs font-semibold text-loss capitalize'
                 : row.severity === 'warning'
                   ? 'text-xs font-semibold text-amber-400 capitalize'
@@ -127,7 +127,9 @@ export function AdminAnnouncementsView() {
         header: 'Visibility',
         sortValue: (row) => (row.isLiveNow ? 1 : 0),
         accessor: (row) => (
-          <span className={row.isLiveNow ? 'text-xs font-semibold text-gain' : 'text-xs text-fg-muted'}>
+          <span
+            className={row.isLiveNow ? 'text-xs font-semibold text-gain' : 'text-xs text-fg-muted'}
+          >
             {row.isLiveNow ? 'Live to all users' : row.active ? 'Scheduled' : 'Paused'}
           </span>
         ),
@@ -189,7 +191,9 @@ export function AdminAnnouncementsView() {
         columns={columns}
         rowKey={(row) => row.id}
         loading={isLoading}
-        error={isError ? (error instanceof Error ? error.message : 'Unable to load announcements') : null}
+        error={
+          isError ? (error instanceof Error ? error.message : 'Unable to load announcements') : null
+        }
         onRetry={() => void refetch()}
         searchPlaceholder="Search announcements..."
         searchPredicate={(row, q) =>
@@ -230,23 +234,39 @@ export function AdminAnnouncementsView() {
         }
       >
         <div className="space-y-4">
-          <Input
-            label="Headline"
-            placeholder="e.g., FinFlow v1.9 is live"
-            value={form.title}
-            onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-            disabled={saving}
-          />
-          <Textarea
-            label="Message"
-            rows={3}
-            placeholder="Share concise details shown across all workspaces..."
-            value={form.message}
-            onChange={(e) => setForm((prev) => ({ ...prev, message: e.target.value }))}
-            disabled={saving}
-          />
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-fg-secondary block">Severity</label>
+            <label
+              htmlFor="announcement-title"
+              className="block text-xs font-medium text-fg-secondary"
+            >
+              Headline
+            </label>
+            <Input
+              id="announcement-title"
+              placeholder="e.g., FinFlow v1.12 is live"
+              value={form.title}
+              onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+              disabled={saving}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="announcement-message"
+              className="block text-xs font-medium text-fg-secondary"
+            >
+              Message
+            </label>
+            <Textarea
+              id="announcement-message"
+              rows={3}
+              placeholder="Share concise details shown across all workspaces..."
+              value={form.message}
+              onChange={(e) => setForm((prev) => ({ ...prev, message: e.target.value }))}
+              disabled={saving}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-fg-secondary">Severity</span>
             <div className="grid grid-cols-4 gap-2">
               {ANNOUNCEMENT_SEVERITIES.map((sev) => (
                 <button
@@ -255,8 +275,8 @@ export function AdminAnnouncementsView() {
                   onClick={() => setForm((prev) => ({ ...prev, severity: sev }))}
                   className={
                     form.severity === sev
-                      ? 'h-9 rounded-xl border border-accent bg-accent-soft text-accent text-xs font-semibold capitalize cursor-pointer'
-                      : 'h-9 rounded-xl border border-line bg-surface text-fg-secondary text-xs font-medium capitalize hover:text-fg cursor-pointer'
+                      ? 'h-9 cursor-pointer rounded-xl border border-accent bg-accent-soft text-xs font-semibold text-accent capitalize'
+                      : 'h-9 cursor-pointer rounded-xl border border-line bg-surface text-xs font-medium text-fg-secondary capitalize hover:text-fg'
                   }
                 >
                   {sev}
@@ -265,25 +285,41 @@ export function AdminAnnouncementsView() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="Optional CTA Label"
-              placeholder="Read changelog"
-              value={form.ctaLabel}
-              onChange={(e) => setForm((prev) => ({ ...prev, ctaLabel: e.target.value }))}
-              disabled={saving}
-            />
-            <Input
-              label="Optional CTA URL"
-              placeholder="/changelog or https://..."
-              value={form.ctaUrl}
-              onChange={(e) => setForm((prev) => ({ ...prev, ctaUrl: e.target.value }))}
-              disabled={saving}
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="announcement-cta-label"
+                className="block text-xs font-medium text-fg-secondary"
+              >
+                Optional CTA Label
+              </label>
+              <Input
+                id="announcement-cta-label"
+                placeholder="Read changelog"
+                value={form.ctaLabel}
+                onChange={(e) => setForm((prev) => ({ ...prev, ctaLabel: e.target.value }))}
+                disabled={saving}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="announcement-cta-url"
+                className="block text-xs font-medium text-fg-secondary"
+              >
+                Optional CTA URL
+              </label>
+              <Input
+                id="announcement-cta-url"
+                placeholder="/changelog or https://..."
+                value={form.ctaUrl}
+                onChange={(e) => setForm((prev) => ({ ...prev, ctaUrl: e.target.value }))}
+                disabled={saving}
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-5 pt-1 text-xs text-fg-secondary">
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={form.active}
@@ -292,7 +328,7 @@ export function AdminAnnouncementsView() {
               />
               Active immediately
             </label>
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={form.dismissible}

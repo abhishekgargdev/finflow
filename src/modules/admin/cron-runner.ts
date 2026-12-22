@@ -53,8 +53,8 @@ export async function executeRegisteredCronJob(
           expenseService.processRecurringCron(now),
         ]);
         rawResult = {
-          incomesCreated: incomeRes.created ?? 0,
-          expensesCreated: expenseRes.created ?? 0,
+          incomesCreated: incomeRes.createdOccurrences ?? 0,
+          expensesCreated: expenseRes.createdOccurrences ?? 0,
         };
         break;
       }

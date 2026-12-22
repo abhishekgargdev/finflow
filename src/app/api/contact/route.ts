@@ -9,7 +9,7 @@ export const POST = withApi(
   async (req, { body, requestId }) => {
     const meta = getRequestClientMeta(req);
     const result = await submitContactMessage(body, meta);
-    return apiSuccess(result, { requestId }, HTTP_STATUS.CREATED);
+    return apiSuccess(result, { requestId, status: HTTP_STATUS.CREATED });
   },
   {
     requireAuth: false,

@@ -60,9 +60,9 @@ export async function submitContactMessage(
     throw new ForbiddenError('Bot verification failed. Please retry.');
   }
 
-  const cleanName = sanitizePlainText(input.name, 80);
-  const cleanSubject = sanitizePlainText(input.subject, 140);
-  const cleanMessage = sanitizePlainText(input.message, 3000);
+  const cleanName = sanitizePlainText(input.name).slice(0, 80);
+  const cleanSubject = sanitizePlainText(input.subject).slice(0, 140);
+  const cleanMessage = sanitizePlainText(input.message).slice(0, 3000);
 
   const saved = await marketingRepository.createContactMessage({
     name: cleanName,

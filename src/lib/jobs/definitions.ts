@@ -37,7 +37,11 @@ defineJob({
   schedule: '0 0 * * *',
   description: 'Materialize due recurring income and expense entries',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('recurring', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('recurring', { trigger: 'cron' }) as unknown as Record<
+      string,
+      unknown
+    >,
 });
 
 defineJob({
@@ -45,7 +49,8 @@ defineJob({
   schedule: '0 1 * * *',
   description: 'Dispatch upcoming bill and subscription due reminders',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('bills', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('bills', { trigger: 'cron' }) as unknown as Record<string, unknown>,
 });
 
 defineJob({
@@ -53,7 +58,11 @@ defineJob({
   schedule: '0 2 * * *',
   description: 'Synchronize linked Google Sheets spreadsheets',
   lockTtlSeconds: 600,
-  handler: async () => executeRegisteredCronJob('google-sheets-sync', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('google-sheets-sync', { trigger: 'cron' }) as unknown as Record<
+      string,
+      unknown
+    >,
 });
 
 defineJob({
@@ -61,7 +70,11 @@ defineJob({
   schedule: '30 2 * * *',
   description: 'Purge soft-deleted records past the retention window',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('trash-purge', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('trash-purge', { trigger: 'cron' }) as unknown as Record<
+      string,
+      unknown
+    >,
 });
 
 defineJob({
@@ -69,7 +82,11 @@ defineJob({
   schedule: '0 3 * * *',
   description: 'Evaluate overdue lending and borrowing installments',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('loans-overdue', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('loans-overdue', { trigger: 'cron' }) as unknown as Record<
+      string,
+      unknown
+    >,
 });
 
 defineJob({
@@ -79,7 +96,7 @@ defineJob({
   lockTtlSeconds: 300,
   handler: async () => {
     const { privacyService } = await import('@/modules/privacy/service');
-    return privacyService.runRetentionCron();
+    return (await privacyService.runDataRetentionPurge()) as unknown as Record<string, unknown>;
   },
 });
 
@@ -88,7 +105,11 @@ defineJob({
   schedule: '0 */4 * * *',
   description: 'Refresh stock, ETF, mutual fund, and commodity quotes',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('investments-refresh', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('investments-refresh', { trigger: 'cron' }) as unknown as Record<
+      string,
+      unknown
+    >,
 });
 
 defineJob({
@@ -96,7 +117,11 @@ defineJob({
   schedule: '0 4 * * 1',
   description: 'Generate weekly AI spending and portfolio commentary',
   lockTtlSeconds: 600,
-  handler: async () => executeRegisteredCronJob('ai-weekly-insights', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('ai-weekly-insights', { trigger: 'cron' }) as unknown as Record<
+      string,
+      unknown
+    >,
 });
 
 defineJob({
@@ -104,7 +129,11 @@ defineJob({
   schedule: '0 5 * * *',
   description: 'Check expiring policies, warranties, and KYC documents',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('documents-expiry', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('documents-expiry', { trigger: 'cron' }) as unknown as Record<
+      string,
+      unknown
+    >,
 });
 
 defineJob({
@@ -112,7 +141,8 @@ defineJob({
   schedule: '0 6 * * *',
   description: 'Send daily and weekly notification email digests',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('digest', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('digest', { trigger: 'cron' }) as unknown as Record<string, unknown>,
 });
 
 defineJob({
@@ -120,7 +150,8 @@ defineJob({
   schedule: '30 6 * * *',
   description: 'Run scheduled workspace PDF and Excel report exports',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('reports', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('reports', { trigger: 'cron' }) as unknown as Record<string, unknown>,
 });
 
 defineJob({
@@ -128,7 +159,8 @@ defineJob({
   schedule: '0 7 * * *',
   description: 'Capture periodic workspace net worth snapshots',
   lockTtlSeconds: 300,
-  handler: async () => executeRegisteredCronJob('networth', { trigger: 'cron' }) as unknown as Record<string, unknown>,
+  handler: async () =>
+    executeRegisteredCronJob('networth', { trigger: 'cron' }) as unknown as Record<string, unknown>,
 });
 
 defineJob({

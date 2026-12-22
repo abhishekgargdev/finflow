@@ -97,41 +97,46 @@ export function StepAccounts({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-2">
           <p className="text-xs font-medium text-accent">Step 2 of 8 · Starting balances</p>
           <h2 className="text-2xl font-semibold tracking-tight text-fg">
             Add your accounts with opening balances
           </h2>
-          <p className="text-sm text-fg-muted max-w-2xl">
-            Add your bank, cash, digital wallet, or credit card so net worth and cash flow stay exact.
-            Existing accounts are preserved untouched.
+          <p className="max-w-2xl text-sm text-fg-muted">
+            Add your bank, cash, digital wallet, or credit card so net worth and cash flow stay
+            exact. Existing accounts are preserved untouched.
           </p>
         </div>
-        <IllustrationFrame size="sm" tone="info" floating={false} className="self-start sm:self-center">
+        <IllustrationFrame
+          size="sm"
+          tone="info"
+          floating={false}
+          className="self-start sm:self-center"
+        >
           <Illustration name="bank" size="sm" decorative animated={false} />
         </IllustrationFrame>
       </div>
 
       {existingAccounts.length > 0 ? (
-        <div className="rounded-xl border border-line bg-surface-subtle/40 p-4 space-y-2.5">
+        <div className="space-y-2.5 rounded-xl border border-line bg-surface-subtle/40 p-4">
           <p className="text-xs font-medium text-fg-secondary">
             Already in your workspace ({existingAccounts.length})
           </p>
           <div className="divide-y divide-line">
             {existingAccounts.slice(0, 5).map((acc) => (
-              <div key={acc.id} className="py-2 flex items-center justify-between gap-3 text-sm">
+              <div key={acc.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                 <div className="min-w-0">
-                  <span className="font-medium text-fg truncate">{acc.name}</span>
-                  <span className="text-xs text-fg-muted ml-2">
+                  <span className="truncate font-medium text-fg">{acc.name}</span>
+                  <span className="ml-2 text-xs text-fg-muted">
                     · {acc.type.replace('_', ' ')}
                     {acc.isDemo ? ' · Demo' : ''}
                   </span>
                 </div>
                 <AmountText
-                  minor={acc.currentBalance}
+                  minorUnits={acc.currentBalance}
                   currency={acc.currency as CurrencyCode}
-                  className="text-sm font-medium shrink-0"
+                  className="shrink-0 text-sm font-medium"
                 />
               </div>
             ))}
@@ -153,7 +158,7 @@ export function StepAccounts({
                 type="button"
                 disabled={disabled || added}
                 onClick={() => addTemplate(tpl.key)}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-line bg-surface hover:border-line-strong text-xs font-medium text-fg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 py-2 text-xs font-medium whitespace-nowrap text-fg transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {added ? (
                   <Check className="h-3.5 w-3.5 text-gain" aria-hidden="true" />
@@ -172,25 +177,23 @@ export function StepAccounts({
         {drafts.map((row, index) => (
           <div
             key={row.draftId}
-            className="rounded-xl border border-line bg-surface-subtle/30 p-4 space-y-4"
+            className="space-y-4 rounded-xl border border-line bg-surface-subtle/30 p-4"
           >
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-fg-secondary">
-                New Account {index + 1}
-              </p>
+              <p className="text-xs font-semibold text-fg-secondary">New Account {index + 1}</p>
               <button
                 type="button"
                 disabled={disabled}
                 onClick={() => removeRow(row.draftId)}
                 aria-label={`Remove account ${index + 1}`}
-                className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-loss transition-colors cursor-pointer min-h-[36px] px-2"
+                className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 px-2 text-xs text-fg-muted transition-colors hover:text-loss"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Remove
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <FieldWrapper label="Account Name" htmlFor={`acc-name-${row.draftId}`} required>
                 <Input
                   id={`acc-name-${row.draftId}`}
@@ -212,7 +215,11 @@ export function StepAccounts({
               </FieldWrapper>
 
               <FieldWrapper
-                label={row.type === 'credit_card' ? 'Current Balance (negative if owed)' : 'Opening Balance'}
+                label={
+                  row.type === 'credit_card'
+                    ? 'Current Balance (negative if owed)'
+                    : 'Opening Balance'
+                }
                 htmlFor={`acc-bal-${row.draftId}`}
               >
                 <MoneyInput

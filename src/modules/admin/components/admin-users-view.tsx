@@ -56,22 +56,23 @@ export function AdminUsersView() {
         sortValue: (row) => row.name.toLowerCase(),
         accessor: (row) => (
           <div className="min-w-0">
-            <p className="font-medium text-fg truncate">
+            <p className="truncate font-medium text-fg">
               {row.name}
               {row.role === 'admin' ? (
-                <span className="ml-2 text-[11px] font-semibold uppercase tracking-wide text-accent">
+                <span className="ml-2 text-[11px] font-semibold tracking-wide text-accent uppercase">
                   Admin
                 </span>
               ) : null}
             </p>
-            <p className="text-xs text-fg-muted truncate">{row.email}</p>
+            <p className="truncate text-xs text-fg-muted">{row.email}</p>
           </div>
         ),
       },
       {
         id: 'status',
         header: 'Status',
-        sortValue: (row) => (row.disabled ? 'disabled' : row.emailVerified ? 'active' : 'unverified'),
+        sortValue: (row) =>
+          row.disabled ? 'disabled' : row.emailVerified ? 'active' : 'unverified',
         accessor: (row) => (
           <span
             className={
@@ -90,14 +91,18 @@ export function AdminUsersView() {
         id: 'currency',
         header: 'Currency',
         sortValue: (row) => row.currency,
-        accessor: (row) => <span className="text-xs text-fg-secondary tabular-nums">{row.currency}</span>,
+        accessor: (row) => (
+          <span className="text-xs text-fg-secondary tabular-nums">{row.currency}</span>
+        ),
       },
       {
         id: 'lastLogin',
         header: 'Last Sign-in',
         sortValue: (row) => (row.lastLoginAt ? new Date(row.lastLoginAt).getTime() : 0),
         accessor: (row) => (
-          <span className="text-xs text-fg-muted tabular-nums">{formatShortDate(row.lastLoginAt)}</span>
+          <span className="text-xs text-fg-muted tabular-nums">
+            {formatShortDate(row.lastLoginAt)}
+          </span>
         ),
       },
       {
@@ -105,7 +110,9 @@ export function AdminUsersView() {
         header: 'Joined',
         sortValue: (row) => new Date(row.createdAt).getTime(),
         accessor: (row) => (
-          <span className="text-xs text-fg-muted tabular-nums">{formatShortDate(row.createdAt)}</span>
+          <span className="text-xs text-fg-muted tabular-nums">
+            {formatShortDate(row.createdAt)}
+          </span>
         ),
       },
       {
@@ -143,14 +150,14 @@ export function AdminUsersView() {
       />
 
       {isLoading || !data ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             label="Total Accounts"
             value={data.counts.total}
@@ -217,7 +224,11 @@ export function AdminUsersView() {
         open={Boolean(selectedUserId)}
         onClose={() => setSelectedUserId(null)}
         title={detail ? detail.name : 'Account Summary'}
-        description={detail ? `${detail.email} · ${detail.currency} · ${detail.timezone}` : 'Loading account...'}
+        description={
+          detail
+            ? `${detail.email} · ${detail.currency} · ${detail.timezone}`
+            : 'Loading account...'
+        }
       >
         {detailQuery.isLoading || !detail ? (
           <div className="space-y-3">
@@ -227,8 +238,8 @@ export function AdminUsersView() {
           </div>
         ) : (
           <div className="space-y-5">
-            <div className="rounded-xl border border-line bg-surface-subtle p-3.5 text-xs text-fg-secondary leading-relaxed">
-              <div className="flex items-center gap-2 font-medium text-fg mb-1">
+            <div className="rounded-xl border border-line bg-surface-subtle p-3.5 text-xs leading-relaxed text-fg-secondary">
+              <div className="mb-1 flex items-center gap-2 font-medium text-fg">
                 <ShieldAlert className="h-4 w-4 text-accent" aria-hidden="true" />
                 Privacy Boundary
               </div>
@@ -237,23 +248,29 @@ export function AdminUsersView() {
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="rounded-xl border border-line p-3">
-                <span className="text-fg-muted block">Status</span>
-                <span className={detail.disabled ? 'font-semibold text-loss' : 'font-semibold text-gain'}>
+                <span className="block text-fg-muted">Status</span>
+                <span
+                  className={
+                    detail.disabled ? 'font-semibold text-loss' : 'font-semibold text-gain'
+                  }
+                >
                   {detail.disabled ? 'Disabled' : 'Active'}
                 </span>
               </div>
               <div className="rounded-xl border border-line p-3">
-                <span className="text-fg-muted block">Active Sessions</span>
-                <span className="font-semibold text-fg tabular-nums">{detail.activeSessionsCount}</span>
+                <span className="block text-fg-muted">Active Sessions</span>
+                <span className="font-semibold text-fg tabular-nums">
+                  {detail.activeSessionsCount}
+                </span>
               </div>
               <div className="rounded-xl border border-line p-3">
-                <span className="text-fg-muted block">Vault Storage</span>
+                <span className="block text-fg-muted">Vault Storage</span>
                 <span className="font-semibold text-fg tabular-nums">
                   {formatBytesHuman(detail.storageBytes)}
                 </span>
               </div>
               <div className="rounded-xl border border-line p-3">
-                <span className="text-fg-muted block">Last Sign-in</span>
+                <span className="block text-fg-muted">Last Sign-in</span>
                 <span className="font-semibold text-fg tabular-nums">
                   {formatShortDate(detail.lastLoginAt)}
                 </span>
@@ -261,12 +278,15 @@ export function AdminUsersView() {
             </div>
 
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted mb-2">
+              <h3 className="mb-2 text-xs font-semibold tracking-wider text-fg-muted uppercase">
                 Aggregate Record Counts
               </h3>
               <div className="divide-y divide-line rounded-xl border border-line">
                 {detail.moduleCounts.map((m) => (
-                  <div key={m.module} className="flex items-center justify-between px-3.5 py-2 text-xs">
+                  <div
+                    key={m.module}
+                    className="flex items-center justify-between px-3.5 py-2 text-xs"
+                  >
                     <span className="text-fg-secondary">{m.label}</span>
                     <span className="font-semibold text-fg tabular-nums">{m.count}</span>
                   </div>
@@ -274,29 +294,35 @@ export function AdminUsersView() {
               </div>
             </div>
 
-            <div className="space-y-2.5 pt-2 border-t border-line">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+            <div className="space-y-2.5 border-t border-line pt-2">
+              <h3 className="text-xs font-semibold tracking-wider text-fg-muted uppercase">
                 Admin Controls
               </h3>
 
               {!detail.disabled ? (
-                <Input
-                  label="Disable reason (optional)"
-                  placeholder="e.g., Requested freeze or abuse mitigation"
-                  value={disableReason}
-                  onChange={(e) => setDisableReason(e.target.value)}
-                />
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-disable-reason"
+                    className="block text-xs font-medium text-fg-secondary"
+                  >
+                    Disable reason (optional)
+                  </label>
+                  <Input
+                    id="admin-disable-reason"
+                    placeholder="e.g., Requested freeze or abuse mitigation"
+                    value={disableReason}
+                    onChange={(e) => setDisableReason(e.target.value)}
+                  />
+                </div>
               ) : null}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {detail.disabled ? (
                   <Button
                     variant="secondary"
                     size="sm"
                     loading={actionMutation.isPending}
-                    onClick={() =>
-                      actionMutation.mutate({ userId: detail.id, action: 'enable' })
-                    }
+                    onClick={() => actionMutation.mutate({ userId: detail.id, action: 'enable' })}
                     leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
                   >
                     Enable Account

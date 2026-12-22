@@ -146,9 +146,18 @@ class PrivacyService {
       { header: 'Amount (Major)', key: 'amount', width: 16 },
       { header: 'Notes', key: 'notes', width: 32 },
     ];
+    const toDateIso = (raw: unknown): string => {
+      if (raw instanceof Date) return raw.toISOString();
+      if (typeof raw === 'string' || typeof raw === 'number') {
+        const parsed = new Date(raw);
+        return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+      }
+      return '';
+    };
+
     for (const exp of expenses as unknown as Array<Record<string, unknown>>) {
       const amtMinor = Number(exp.amountMinor ?? exp.amount ?? 0);
-      const dateStr = exp.date ? new Date(String(exp.date)).toISOString().slice(0, 10) : '';
+      const dateStr = toDateIso(exp.date).slice(0, 10);
       expensesSheet.addRow({
         date: dateStr,
         merchant: neutralizeFormulaCell(exp.merchant ?? exp.description),
@@ -168,7 +177,7 @@ class PrivacyService {
     ];
     for (const inc of incomes as unknown as Array<Record<string, unknown>>) {
       const amtMinor = Number(inc.amountMinor ?? inc.amount ?? 0);
-      const dateStr = inc.date ? new Date(String(inc.date)).toISOString().slice(0, 10) : '';
+      const dateStr = toDateIso(inc.date).slice(0, 10);
       incomesSheet.addRow({
         date: dateStr,
         source: neutralizeFormulaCell(inc.source),
@@ -258,38 +267,53 @@ class PrivacyService {
       IncomeModel.find(scope).sort({ date: -1 }).limit(5000).lean().exec(),
     ]);
 
+    const toStr = (val: unknown, fallback = ''): string =>
+      typeof val === 'string'
+        ? val
+        : typeof val === 'number' || typeof val === 'boolean'
+          ? String(val)
+          : fallback;
+    const toDateIsoOrNow = (val: unknown): string => {
+      if (val instanceof Date) return val.toISOString();
+      if (typeof val === 'string' || typeof val === 'number') {
+        const parsed = new Date(val);
+        if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+      }
+      return new Date().toISOString();
+    };
+
     return {
       schemaVersion: DATA_EXPORT_LIMITS.BACKUP_SCHEMA_VERSION,
       appVersion: APP_CONFIG.VERSION,
       exportedAt: new Date().toISOString(),
       collections: {
         accounts: (accounts as unknown as Array<Record<string, unknown>>).map((a) => ({
-          name: String(a.name ?? 'Account'),
-          type: String(a.type ?? 'bank'),
-          currency: String(a.currency ?? 'INR'),
+          name: toStr(a.name, 'Account'),
+          type: toStr(a.type, 'bank'),
+          currency: toStr(a.currency, 'INR'),
           balanceMinor: Number(a.balanceMinor ?? a.currentBalance ?? 0),
           openingBalanceMinor: Number(a.openingBalanceMinor ?? a.openingBalance ?? 0),
-          institution: a.institution ? String(a.institution) : null,
+          institution: a.institution ? toStr(a.institution) : null,
         })),
         categories: (categories as unknown as Array<Record<string, unknown>>).map((c) => ({
-          name: String(c.name ?? 'General'),
+          name: toStr(c.name, 'General'),
           type: c.type === 'income' ? 'income' : 'expense',
           icon: typeof c.icon === 'string' ? c.icon : undefined,
           color: typeof c.color === 'string' ? c.color : undefined,
         })),
         expenses: (expenses as unknown as Array<Record<string, unknown>>).map((e) => ({
           amountMinor: Math.max(1, Math.trunc(Number(e.amountMinor ?? e.amount ?? 1))),
-          currency: String(e.currency ?? 'INR'),
-          date: e.date ? new Date(String(e.date)).toISOString() : new Date().toISOString(),
-          merchant: String(e.merchant ?? e.description ?? 'Expense'),
-          notes: e.notes ? String(e.notes) : null,
+          currency: toStr(e.currency, 'INR'),
+          date: toDateIsoOrNow(e.date),
+          merchant: toStr(e.merchant ?? e.description, 'Expense'),
+          notes: e.notes ? toStr(e.notes) : null,
         })),
         incomes: (incomes as unknown as Array<Record<string, unknown>>).map((i) => ({
           amountMinor: Math.max(1, Math.trunc(Number(i.amountMinor ?? i.amount ?? 1))),
-          currency: String(i.currency ?? 'INR'),
-          date: i.date ? new Date(String(i.date)).toISOString() : new Date().toISOString(),
-          source: String(i.source ?? 'Income'),
-          notes: i.notes ? String(i.notes) : null,
+          currency: toStr(i.currency, 'INR'),
+          date: toDateIsoOrNow(i.date),
+          source: toStr(i.source, 'Income'),
+          notes: i.notes ? toStr(i.notes) : null,
         })),
       },
     };
@@ -326,24 +350,20 @@ class PrivacyService {
           skippedDuplicates += 1;
           continue;
         }
-        const created = await AccountModel.create(
-          [
-            {
-              userId,
-              name: acc.name,
-              type: acc.type,
-              currency: acc.currency,
-              currentBalance: acc.balanceMinor,
-              openingBalance: acc.openingBalanceMinor ?? acc.balanceMinor,
-              institution: acc.institution ?? undefined,
-              deletedAt: null,
-            },
-          ],
-          { session },
-        );
+        const accDoc = new AccountModel({
+          userId,
+          name: acc.name,
+          type: acc.type,
+          currency: acc.currency,
+          currentBalance: acc.balanceMinor,
+          openingBalance: acc.openingBalanceMinor ?? acc.balanceMinor,
+          bankName: acc.institution ?? '',
+          deletedAt: null,
+        });
+        const createdAcc = await accDoc.save(session ? { session } : undefined);
         accountNameSet.add(acc.name.toLowerCase());
-        if (!defaultAccountId && created[0]) {
-          defaultAccountId = String(created[0]._id);
+        if (!defaultAccountId && createdAcc) {
+          defaultAccountId = String(createdAcc._id);
         }
         accountsRestored += 1;
       }
@@ -358,13 +378,13 @@ class PrivacyService {
         ),
       );
       let defaultExpenseCatId =
-        (existingCats as unknown as Array<{ _id: unknown; type?: string }>).find(
-          (c) => c.type === 'expense',
-        )?._id?.toString() ?? null;
+        (existingCats as unknown as Array<{ _id: unknown; type?: string }>)
+          .find((c) => c.type === 'expense')
+          ?._id?.toString() ?? null;
       let defaultIncomeCatId =
-        (existingCats as unknown as Array<{ _id: unknown; type?: string }>).find(
-          (c) => c.type === 'income',
-        )?._id?.toString() ?? null;
+        (existingCats as unknown as Array<{ _id: unknown; type?: string }>)
+          .find((c) => c.type === 'income')
+          ?._id?.toString() ?? null;
 
       for (const cat of payload.collections.categories) {
         const key = `${cat.type}:${cat.name.toLowerCase()}`;
@@ -372,70 +392,57 @@ class PrivacyService {
           skippedDuplicates += 1;
           continue;
         }
-        const created = await CategoryModel.create(
-          [
-            {
-              userId,
-              name: cat.name,
-              type: cat.type,
-              icon: cat.icon ?? 'tag',
-              color: cat.color ?? '#38bdf8',
-              deletedAt: null,
-            },
-          ],
-          { session },
-        );
+        const catDoc = new CategoryModel({
+          userId,
+          name: cat.name,
+          type: cat.type,
+          icon: cat.icon ?? 'tag',
+          color: cat.color ?? '#38bdf8',
+          deletedAt: null,
+        });
+        const createdCat = await catDoc.save(session ? { session } : undefined);
         catKeySet.add(key);
-        if (cat.type === 'expense' && !defaultExpenseCatId && created[0]) {
-          defaultExpenseCatId = String(created[0]._id);
+        if (cat.type === 'expense' && !defaultExpenseCatId && createdCat) {
+          defaultExpenseCatId = String(createdCat._id);
         }
-        if (cat.type === 'income' && !defaultIncomeCatId && created[0]) {
-          defaultIncomeCatId = String(created[0]._id);
+        if (cat.type === 'income' && !defaultIncomeCatId && createdCat) {
+          defaultIncomeCatId = String(createdCat._id);
         }
         categoriesRestored += 1;
       }
 
       if (defaultAccountId && defaultExpenseCatId) {
         for (const exp of payload.collections.expenses) {
-          await ExpenseModel.create(
-            [
-              {
-                userId,
-                amount: exp.amountMinor,
-                currency: exp.currency,
-                date: new Date(exp.date),
-                merchant: exp.merchant,
-                description: exp.merchant,
-                accountId: defaultAccountId,
-                categoryId: defaultExpenseCatId,
-                notes: exp.notes ?? undefined,
-                deletedAt: null,
-              },
-            ],
-            { session },
-          );
+          const expDoc = new ExpenseModel({
+            userId,
+            amount: exp.amountMinor,
+            currency: exp.currency,
+            date: new Date(exp.date),
+            merchant: exp.merchant,
+            accountId: defaultAccountId,
+            categoryId: defaultExpenseCatId,
+            notes: exp.notes ?? '',
+            deletedAt: null,
+          });
+          await expDoc.save(session ? { session } : undefined);
           expensesRestored += 1;
         }
       }
 
       if (defaultAccountId && defaultIncomeCatId) {
         for (const inc of payload.collections.incomes) {
-          await IncomeModel.create(
-            [
-              {
-                userId,
-                amount: inc.amountMinor,
-                currency: inc.currency,
-                date: new Date(inc.date),
-                source: inc.source,
-                accountId: defaultAccountId,
-                categoryId: defaultIncomeCatId,
-                notes: inc.notes ?? undefined,
-                deletedAt: null,
-              },
-            ],
-            { session },
-          );
+          const incDoc = new IncomeModel({
+            userId,
+            amount: inc.amountMinor,
+            currency: inc.currency,
+            date: new Date(inc.date),
+            source: inc.source,
+            accountId: defaultAccountId,
+            categoryId: defaultIncomeCatId,
+            notes: inc.notes ?? '',
+            deletedAt: null,
+          });
+          await incDoc.save(session ? { session } : undefined);
           incomesRestored += 1;
         }
       }

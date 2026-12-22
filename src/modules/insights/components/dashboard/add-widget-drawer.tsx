@@ -1,7 +1,7 @@
 'use client';
 
+import { Check, LayoutGrid, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
-import { BarChart3, Check, LayoutGrid, Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { EmptyState } from '@/components/common/empty-state';
 import { ListItemSkeleton } from '@/components/skeletons';
@@ -57,9 +57,7 @@ export function AddWidgetDrawer({
     return DEFAULT_DASHBOARD_WIDGET_ORDER.filter((id) => {
       if (!q) return true;
       const meta = DASHBOARD_WIDGET_REGISTRY[id];
-      return (
-        meta.title.toLowerCase().includes(q) || meta.description.toLowerCase().includes(q)
-      );
+      return meta.title.toLowerCase().includes(q) || meta.description.toLowerCase().includes(q);
     });
   }, [search]);
 
@@ -102,7 +100,6 @@ export function AddWidgetDrawer({
           ? `Pin built-in widgets or saved Insights Studio charts to "${dashboard.name}".`
           : 'Pin widgets to your active dashboard.'
       }
-      side="right"
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent-soft/15 p-3">
@@ -114,20 +111,20 @@ export function AddWidgetDrawer({
           </div>
           <Link href={ROUTES.INSIGHTS_NEW} onClick={onClose}>
             <Button variant="primary" size="sm">
-              <Plus className="h-3.5 w-3.5 mr-1" />
+              <Plus className="mr-1 h-3.5 w-3.5" />
               New Chart
             </Button>
           </Link>
         </div>
 
         <Tabs
-          tabs={tabs}
-          activeTab={activeTab}
+          items={tabs}
+          activeId={activeTab}
           onChange={(id) => setActiveTab(id as 'custom' | 'builtin')}
         />
 
         <div className="relative">
-          <Search className="h-4 w-4 text-fg-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-muted" />
           <Input
             aria-label="Filter widgets"
             placeholder={
@@ -164,11 +161,11 @@ export function AddWidgetDrawer({
                 return (
                   <div
                     key={chart.id}
-                    className="rounded-xl border border-line bg-surface-subtle/35 p-3 flex items-center justify-between gap-3"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-subtle/35 p-3"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-fg truncate">{chart.name}</p>
-                      <p className="text-xs text-fg-muted truncate">
+                      <p className="truncate text-sm font-medium text-fg">{chart.name}</p>
+                      <p className="truncate text-xs text-fg-muted">
                         {DATA_SOURCE_REGISTRY[chart.source].label} ·{' '}
                         {CHART_TYPE_REGISTRY[chart.chartType].label}
                       </p>
@@ -190,12 +187,12 @@ export function AddWidgetDrawer({
                     >
                       {isPinned ? (
                         <>
-                          <Check className="h-3.5 w-3.5 mr-1 text-gain" />
+                          <Check className="mr-1 h-3.5 w-3.5 text-gain" />
                           Pinned
                         </>
                       ) : (
                         <>
-                          <Plus className="h-3.5 w-3.5 mr-1" />
+                          <Plus className="mr-1 h-3.5 w-3.5" />
                           Pin
                         </>
                       )}
@@ -213,13 +210,13 @@ export function AddWidgetDrawer({
               return (
                 <div
                   key={widgetId}
-                  className="rounded-xl border border-line bg-surface-subtle/35 p-3 flex items-center justify-between gap-3"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-subtle/35 p-3"
                 >
-                  <div className="min-w-0 flex items-start gap-2.5">
-                    <LayoutGrid className="h-4 w-4 text-accent mt-0.5 shrink-0" />
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <LayoutGrid className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-fg truncate">{meta.title}</p>
-                      <p className="text-xs text-fg-muted line-clamp-1">{meta.description}</p>
+                      <p className="truncate text-sm font-medium text-fg">{meta.title}</p>
+                      <p className="line-clamp-1 text-xs text-fg-muted">{meta.description}</p>
                     </div>
                   </div>
                   <Button
@@ -230,12 +227,12 @@ export function AddWidgetDrawer({
                   >
                     {isPinned ? (
                       <>
-                        <Check className="h-3.5 w-3.5 mr-1 text-gain" />
+                        <Check className="mr-1 h-3.5 w-3.5 text-gain" />
                         Added
                       </>
                     ) : (
                       <>
-                        <Plus className="h-3.5 w-3.5 mr-1" />
+                        <Plus className="mr-1 h-3.5 w-3.5" />
                         Add
                       </>
                     )}

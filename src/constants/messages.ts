@@ -11,6 +11,7 @@ export const MESSAGE_CATALOG = {
   'error.CSRF_REJECTED': 'Security verification failed for this cross-origin request.',
   'error.EXTERNAL_SERVICE_ERROR': 'An external financial data provider is temporarily unavailable.',
   'error.DATABASE_ERROR': 'Unable to complete database operation right now.',
+  'error.SERVICE_UNAVAILABLE': 'The service is temporarily unavailable. Please try again shortly.',
   'error.INTERNAL_ERROR': 'An unexpected error occurred. Our team has been notified.',
 
   // Workspaces & Tenancy
@@ -42,5 +43,6 @@ export const ERROR_CODE_TO_MESSAGE_KEY: Record<ErrorCode, MessageKey> = {
   [ERROR_CODES.CSRF_REJECTED]: 'error.CSRF_REJECTED',
   [ERROR_CODES.EXTERNAL_SERVICE_ERROR]: 'error.EXTERNAL_SERVICE_ERROR',
   [ERROR_CODES.DATABASE_ERROR]: 'error.DATABASE_ERROR',
+  [ERROR_CODES.SERVICE_UNAVAILABLE]: 'error.SERVICE_UNAVAILABLE',
   [ERROR_CODES.INTERNAL_ERROR]: 'error.INTERNAL_ERROR',
 };

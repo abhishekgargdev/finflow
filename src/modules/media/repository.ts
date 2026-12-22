@@ -89,7 +89,7 @@ export class MediaRepository extends BaseRepository<MediaDocument> {
           $or: [{ nextDeletionRetryAt: null }, { nextDeletionRetryAt: { $lte: now } }],
         },
         null,
-        { skipWorkspaceScope: true },
+        { skipWorkspaceScope: true } as Record<string, unknown>,
       )
       .sort({ updatedAt: 1 })
       .limit(limit)
@@ -108,7 +108,7 @@ export class MediaRepository extends BaseRepository<MediaDocument> {
           expiresAt: { $lte: now },
         },
         null,
-        { skipWorkspaceScope: true },
+        { skipWorkspaceScope: true } as Record<string, unknown>,
       )
       .limit(limit)
       .lean<MediaDocument[]>()
@@ -127,7 +127,7 @@ export class MediaRepository extends BaseRepository<MediaDocument> {
             lastDeletionError: null,
           },
         },
-        { skipWorkspaceScope: true },
+        { skipWorkspaceScope: true } as Record<string, unknown>,
       )
       .exec();
   }
@@ -149,7 +149,7 @@ export class MediaRepository extends BaseRepository<MediaDocument> {
             nextDeletionRetryAt: nextRetryAt,
           },
         },
-        { skipWorkspaceScope: true },
+        { skipWorkspaceScope: true } as Record<string, unknown>,
       )
       .exec();
   }
@@ -189,11 +189,7 @@ export class MediaUploadIntentRepository extends BaseRepository<MediaUploadInten
       .exec();
   }
 
-  async markRegistered(
-    scope: TenantScope,
-    intentId: string,
-    mediaId: string,
-  ): Promise<void> {
+  async markRegistered(scope: TenantScope, intentId: string, mediaId: string): Promise<void> {
     await connectToDatabase();
     await this.model
       .updateOne(
@@ -222,7 +218,7 @@ export class MediaUploadIntentRepository extends BaseRepository<MediaUploadInten
           $or: [{ createdAt: { $lte: cutoffDate } }, { expiresAt: { $lte: now } }],
         },
         null,
-        { skipWorkspaceScope: true },
+        { skipWorkspaceScope: true } as Record<string, unknown>,
       )
       .limit(limit)
       .lean<MediaUploadIntentDocument[]>()
@@ -232,11 +228,9 @@ export class MediaUploadIntentRepository extends BaseRepository<MediaUploadInten
   async markIntentCleaned(id: string): Promise<void> {
     await connectToDatabase();
     await this.model
-      .updateOne(
-        { _id: id },
-        { $set: { status: 'cleaned', deletedAt: new Date() } },
-        { skipWorkspaceScope: true },
-      )
+      .updateOne({ _id: id }, { $set: { status: 'cleaned', deletedAt: new Date() } }, {
+        skipWorkspaceScope: true,
+      } as Record<string, unknown>)
       .exec();
   }
 }

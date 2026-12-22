@@ -17,7 +17,7 @@ export function AdminConsole() {
     <div className="space-y-8">
       <PageHeader
         title="Platform Administration"
-        subtitle="Role-guarded operational overview of users, newsletter subscribers, and contact inquiries."
+        description="Role-guarded operational overview of users, newsletter subscribers, and contact inquiries."
         actions={
           <Button
             variant="secondary"
@@ -33,7 +33,7 @@ export function AdminConsole() {
 
       {isLoading ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCardSkeleton />
             <StatCardSkeleton />
             <StatCardSkeleton />
@@ -44,50 +44,52 @@ export function AdminConsole() {
       ) : isError || !data ? (
         <ErrorState
           title="Could not load admin metrics"
-          message={error?.message ?? 'Ensure MongoDB is connected and your account has admin privileges.'}
+          message={
+            error?.message ?? 'Ensure MongoDB is connected and your account has admin privileges.'
+          }
           onRetry={() => void refetch()}
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card variant="glass" padding="md">
               <p className="text-xs text-fg-muted">Total Users</p>
-              <p className="text-2xl font-semibold text-fg tabular-nums mt-1">
+              <p className="mt-1 text-2xl font-semibold text-fg tabular-nums">
                 {data.stats.totalUsers}
               </p>
-              <p className="text-xs text-fg-secondary mt-1 tabular-nums">
+              <p className="mt-1 text-xs text-fg-secondary tabular-nums">
                 {data.stats.verifiedUsers} email verified
               </p>
             </Card>
             <Card variant="glass" padding="md">
               <p className="text-xs text-fg-muted">Active Subscribers</p>
-              <p className="text-2xl font-semibold text-gain tabular-nums mt-1">
+              <p className="mt-1 text-2xl font-semibold text-gain tabular-nums">
                 {data.stats.activeSubscribers}
               </p>
-              <p className="text-xs text-fg-secondary mt-1 tabular-nums">
+              <p className="mt-1 text-xs text-fg-secondary tabular-nums">
                 {data.stats.pendingSubscribers} pending opt-in
               </p>
             </Card>
             <Card variant="glass" padding="md">
               <p className="text-xs text-fg-muted">Contact Inquiries</p>
-              <p className="text-2xl font-semibold text-fg tabular-nums mt-1">
+              <p className="mt-1 text-2xl font-semibold text-fg tabular-nums">
                 {data.stats.contactMessagesTotal}
               </p>
-              <p className="text-xs text-accent mt-1 tabular-nums">
+              <p className="mt-1 text-xs text-accent tabular-nums">
                 {data.stats.unreadContactMessages} new unread
               </p>
             </Card>
             <Card variant="glass" padding="md">
               <p className="text-xs text-fg-muted">Role Guard</p>
-              <p className="text-2xl font-semibold text-fg mt-1">Active</p>
-              <p className="text-xs text-fg-secondary mt-1">Edge + Server + API enforced</p>
+              <p className="mt-1 text-2xl font-semibold text-fg">Active</p>
+              <p className="mt-1 text-xs text-fg-secondary">Edge + Server + API enforced</p>
             </Card>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card variant="glass" padding="md" className="space-y-4">
               <div className="flex items-center justify-between border-b border-line pb-3">
-                <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
                   <Mail className="h-4 w-4 text-accent" aria-hidden="true" />
                   Recent Contact Messages
                 </h2>
@@ -106,14 +108,14 @@ export function AdminConsole() {
               ) : (
                 <ul className="divide-y divide-line">
                   {data.recentContacts.map((item) => (
-                    <li key={item.id} className="py-3 space-y-1">
+                    <li key={item.id} className="space-y-1 py-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-medium text-fg truncate">{item.subject}</p>
+                        <p className="truncate text-sm font-medium text-fg">{item.subject}</p>
                         <Badge variant={item.status === 'new' ? 'warning' : 'gain'}>
                           {item.status}
                         </Badge>
                       </div>
-                      <p className="text-xs text-fg-muted truncate">
+                      <p className="truncate text-xs text-fg-muted">
                         {item.name} · {item.email}
                       </p>
                     </li>
@@ -124,7 +126,7 @@ export function AdminConsole() {
 
             <Card variant="glass" padding="md" className="space-y-4">
               <div className="flex items-center justify-between border-b border-line pb-3">
-                <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
                   <Users className="h-4 w-4 text-accent" aria-hidden="true" />
                   Recent Newsletter Subscribers
                 </h2>
@@ -145,10 +147,10 @@ export function AdminConsole() {
                   {data.recentSubscribers.map((item) => (
                     <li
                       key={item.id}
-                      className="py-3 flex items-center justify-between gap-3 text-sm"
+                      className="flex items-center justify-between gap-3 py-3 text-sm"
                     >
                       <div className="min-w-0">
-                        <p className="font-medium text-fg truncate">{item.email}</p>
+                        <p className="truncate font-medium text-fg">{item.email}</p>
                         <p className="text-xs text-fg-muted">Source: {item.source}</p>
                       </div>
                       <Badge

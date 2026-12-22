@@ -23,11 +23,16 @@ export const POST = withApi(
         throw new ValidationError('Invalid multipart form data');
       }
 
+      const readText = (key: string): string | undefined => {
+        const value = formData.get(key);
+        return typeof value === 'string' ? value : undefined;
+      };
+
       rawPayload = {
-        type: String(formData.get('type') ?? ''),
-        message: String(formData.get('message') ?? ''),
-        currentPage: formData.get('currentPage') ? String(formData.get('currentPage')) : undefined,
-        appVersion: formData.get('appVersion') ? String(formData.get('appVersion')) : undefined,
+        type: readText('type') ?? '',
+        message: readText('message') ?? '',
+        currentPage: readText('currentPage'),
+        appVersion: readText('appVersion'),
       };
 
       const fileEntry = formData.get('screenshot');
@@ -67,7 +72,7 @@ export const POST = withApi(
     return apiSuccess(data, {
       status: HTTP_STATUS.CREATED,
       requestId: ctx.requestId,
-      startedAt: ctx.startedAt,
+      durationMs: Date.now() - ctx.startedAt,
     });
   },
   {

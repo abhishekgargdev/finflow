@@ -27,7 +27,6 @@
     "check:images": "node scripts/check-image-budgets.mjs",
     "report:bundle": "node scripts/bundle-report.mjs",
     "clean": "next clean",
-    "seed": "tsx scripts/seed.ts",
     "jobs:sync": "tsx scripts/sync-jobs.ts",
     "docs:api": "tsx scripts/generate-api-docs.ts",
     "prepare": "husky"
