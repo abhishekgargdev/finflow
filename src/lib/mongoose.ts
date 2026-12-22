@@ -39,7 +39,8 @@ function registerSlowQueryPlugin(): void {
         this.__ffQueryStartedAt = Date.now();
       });
       schema.post(op, function (this: Record<string, unknown>) {
-        const startedAt = typeof this.__ffQueryStartedAt === 'number' ? this.__ffQueryStartedAt : null;
+        const startedAt =
+          typeof this.__ffQueryStartedAt === 'number' ? this.__ffQueryStartedAt : null;
         if (!startedAt) return;
         const durationMs = Date.now() - startedAt;
         const threshold = getEnv().SLOW_QUERY_THRESHOLD_MS;
@@ -94,13 +95,25 @@ export async function connectToDatabase(): Promise<Mongoose> {
   return cached.conn;
 }
 
+function isStandaloneTransactionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { code?: unknown; message?: unknown };
+  const msg = typeof err.message === 'string' ? err.message : '';
+  return (
+    err.code === 20 ||
+    msg.includes('Transaction numbers are only allowed on a replica set member or mongos') ||
+    msg.includes('Transactions are not supported')
+  );
+}
+
 /**
  * Executes a financial mutation inside a MongoDB ACID transaction so
  * balance changes and ledger entries commit or roll back atomically.
+ *
+ * In non-production environments, falls back to non-transactional execution
+ * when connected to a standalone MongoDB deployment that lacks replica-set transactions.
  */
-export async function withTransaction<T>(
-  work: (session: ClientSession) => Promise<T>,
-): Promise<T> {
+export async function withTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
   const conn = await connectToDatabase();
   const session = await conn.startSession();
   try {
@@ -109,6 +122,14 @@ export async function withTransaction<T>(
       result = await work(session);
     });
     return result;
+  } catch (error) {
+    if (process.env.NODE_ENV !== 'production' && isStandaloneTransactionError(error)) {
+      logger.warn(
+        'MongoDB deployment does not support multi-document transactions; running operation without transaction in non-production mode',
+      );
+      return work(undefined as unknown as ClientSession);
+    }
+    throw error;
   } finally {
     await session.endSession();
   }

@@ -1,6 +1,10 @@
 import mongoose, { Schema, type Document, type Model } from 'mongoose';
 import { APP_CONFIG } from '@/constants/app';
-import { DEFAULT_CURRENCY, SUPPORTED_CURRENCY_CODES, type CurrencyCode } from '@/constants/currencies';
+import {
+  DEFAULT_CURRENCY,
+  SUPPORTED_CURRENCY_CODES,
+  type CurrencyCode,
+} from '@/constants/currencies';
 import { EMAIL_DIGEST_MODES, type EmailDigestMode } from '@/constants/notifications';
 import {
   ACCENT_COLORS,
@@ -126,7 +130,7 @@ const paymentMethodSchema = new Schema<PaymentMethodItem>(
 
 const userSettingsSchema = new Schema<UserSettingsDocument>(
   {
-    userId: { type: String, required: true, index: true },
+    userId: { type: String, required: true },
     phone: { type: String, default: null, trim: true, maxlength: 24 },
     pendingEmail: { type: String, default: null, lowercase: true, trim: true, maxlength: 254 },
     pendingEmailTokenHash: { type: String, default: null },
