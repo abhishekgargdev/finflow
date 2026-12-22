@@ -47,7 +47,7 @@ const syncSummarySchema = new Schema<GoogleSyncSummaryEmbedded>(
 
 const googleConnectionSchema = new Schema<GoogleConnectionDocument>(
   {
-    userId: { type: String, required: true, index: true },
+    userId: { type: String, required: true },
     email: { type: String, default: null, trim: true, maxlength: 254 },
     encryptedRefreshToken: { type: String, default: null },
     authMode: {

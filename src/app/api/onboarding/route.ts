@@ -4,24 +4,24 @@ import { updateOnboardingSchema } from '@/modules/onboarding/schema';
 import { onboardingService } from '@/modules/onboarding/service';
 
 export const GET = withApi(
+  async (_req, ctx) => {
+    const state = await onboardingService.getState(ctx.user!.id);
+    return apiSuccess(state, { requestId: ctx.requestId });
+  },
   {
     requireAuth: true,
     rateLimit: 'API_NORMAL',
-  },
-  async ({ user, requestId }) => {
-    const state = await onboardingService.getState(user!.id);
-    return apiSuccess(state, { requestId });
   },
 );
 
 export const PATCH = withApi(
+  async (_req, ctx) => {
+    const updated = await onboardingService.updateOnboarding(ctx.user!.id, ctx.body);
+    return apiSuccess(updated, { requestId: ctx.requestId });
+  },
   {
     requireAuth: true,
     rateLimit: 'API_NORMAL',
     bodySchema: updateOnboardingSchema,
-  },
-  async ({ user, body, requestId }) => {
-    const updated = await onboardingService.updateOnboarding(user!.id, body);
-    return apiSuccess(updated, { requestId });
   },
 );
