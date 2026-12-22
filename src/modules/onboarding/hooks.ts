@@ -4,11 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/toast';
 import { API_ROUTES } from '@/constants/routes';
 import { http } from '@/lib/http';
-import type {
-  DemoActionResultDTO,
-  OnboardingStateDTO,
-  UpdateOnboardingInput,
-} from './schema';
+import type { DemoActionResultDTO, OnboardingStateDTO, UpdateOnboardingInput } from './schema';
 
 export const ONBOARDING_QUERY_KEYS = {
   root: ['onboarding'] as const,
@@ -33,7 +29,10 @@ function invalidateWorkspaceQueries(queryClient: ReturnType<typeof useQueryClien
 export function useOnboardingQuery(enabled = true) {
   return useQuery({
     queryKey: ONBOARDING_QUERY_KEYS.state(),
-    queryFn: () => http.get<OnboardingStateDTO>(API_ROUTES.ONBOARDING),
+    queryFn: async () => {
+      const res = await http.get<OnboardingStateDTO>(API_ROUTES.ONBOARDING);
+      return res.data;
+    },
     enabled,
     staleTime: 30_000,
   });
@@ -44,8 +43,10 @@ export function useUpdateOnboardingMutation(options?: { silent?: boolean }) {
   const { toast } = useToast();
 
   return useMutation({
-    mutationFn: (payload: UpdateOnboardingInput) =>
-      http.patch<OnboardingStateDTO>(API_ROUTES.ONBOARDING, payload),
+    mutationFn: async (payload: UpdateOnboardingInput) => {
+      const res = await http.patch<OnboardingStateDTO>(API_ROUTES.ONBOARDING, payload);
+      return res.data;
+    },
     onSuccess: (nextState) => {
       queryClient.setQueryData(ONBOARDING_QUERY_KEYS.state(), nextState);
       invalidateWorkspaceQueries(queryClient);
@@ -66,7 +67,10 @@ export function useLoadDemoDataMutation() {
   const { toast } = useToast();
 
   return useMutation({
-    mutationFn: () => http.post<DemoActionResultDTO>(API_ROUTES.ONBOARDING_DEMO, {}),
+    mutationFn: async () => {
+      const res = await http.post<DemoActionResultDTO>(API_ROUTES.ONBOARDING_DEMO, {});
+      return res.data;
+    },
     onSuccess: (res) => {
       invalidateWorkspaceQueries(queryClient);
       toast({
@@ -90,7 +94,10 @@ export function useClearDemoDataMutation() {
   const { toast } = useToast();
 
   return useMutation({
-    mutationFn: () => http.delete<DemoActionResultDTO>(API_ROUTES.ONBOARDING_DEMO),
+    mutationFn: async () => {
+      const res = await http.delete<DemoActionResultDTO>(API_ROUTES.ONBOARDING_DEMO);
+      return res.data;
+    },
     onSuccess: (res) => {
       invalidateWorkspaceQueries(queryClient);
       toast({
