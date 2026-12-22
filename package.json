@@ -33,7 +33,7 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
+    "@google/genai": "^3.12.0",
     "@googleapis/drive": "^28.0.0",
     "@googleapis/sheets": "^18.3.0",
     "@hookform/resolvers": "^5.2.1",
