@@ -25,8 +25,6 @@ import {
   buildVerificationEmailTemplate,
   buildWelcomeEmailTemplate,
 } from '@/modules/auth/emails';
-import { isSuspiciousLoginFingerprint } from '@/modules/privacy/calculations';
-import { buildSuspiciousLoginAlertTemplate } from '@/modules/privacy/emails';
 import type { LoginHistoryDocument, UserDocument } from '@/modules/auth/model';
 import type { GoogleUserProfile } from '@/modules/auth/oauth';
 import {
@@ -53,6 +51,8 @@ import type {
   VerifyEmailInput,
 } from '@/modules/auth/schema';
 import { seedDefaultCategoriesForUser } from '@/modules/categories/service';
+import { isSuspiciousLoginFingerprint } from '@/modules/privacy/calculations';
+import { buildSuspiciousLoginAlertTemplate } from '@/modules/privacy/emails';
 import { workspaceService } from '@/modules/workspaces/service';
 import type { PaginationMeta, SessionUser } from '@/types/api';
 
@@ -84,17 +84,18 @@ function parseDeviceLabel(userAgent: string): string {
           ? 'Firefox'
           : 'Browser';
 
-  const os = ua.includes('iphone') || ua.includes('ipad')
-    ? 'iOS'
-    : ua.includes('android')
-      ? 'Android'
-      : ua.includes('mac os')
-        ? 'macOS'
-        : ua.includes('windows')
-          ? 'Windows'
-          : ua.includes('linux')
-            ? 'Linux'
-            : 'Unknown OS';
+  const os =
+    ua.includes('iphone') || ua.includes('ipad')
+      ? 'iOS'
+      : ua.includes('android')
+        ? 'Android'
+        : ua.includes('mac os')
+          ? 'macOS'
+          : ua.includes('windows')
+            ? 'Windows'
+            : ua.includes('linux')
+              ? 'Linux'
+              : 'Unknown OS';
 
   return `${browser} on ${os}`;
 }
@@ -261,7 +262,9 @@ async function createAndSeedUser(data: {
     // Graceful fallback for local non-replica-set MongoDB instances where transactions are unsupported
     const message = error instanceof Error ? error.message : '';
     if (message.includes('Transaction numbers are only allowed on a replica set')) {
-      logger.warn('MongoDB standalone instance detected; executing onboarding seed without transaction');
+      logger.warn(
+        'MongoDB standalone instance detected; executing onboarding seed without transaction',
+      );
       const created = await userRepository.createUser(data);
       const userId = String(created._id);
       await workspaceService.ensurePersonalWorkspaceForUser(userId, {
@@ -470,7 +473,10 @@ export const authService = {
     await authTokenRepository.revokeByHash(hashToken(rawRefreshToken), 'refresh_session');
   },
 
-  async refreshSession(rawRefreshToken: string | null, meta: RequestMeta): Promise<AuthSessionResult> {
+  async refreshSession(
+    rawRefreshToken: string | null,
+    meta: RequestMeta,
+  ): Promise<AuthSessionResult> {
     if (!rawRefreshToken) {
       throw new UnauthorizedError('Refresh session missing.');
     }
@@ -498,11 +504,18 @@ export const authService = {
   },
 
   async verifyEmail(input: VerifyEmailInput): Promise<{ verified: boolean }> {
-    const consumed = await authTokenRepository.consumeToken(
-      hashToken(input.token),
-      'email_verify',
-    );
+    const tokenHash = hashToken(input.token);
+    const consumed = await authTokenRepository.consumeToken(tokenHash, 'email_verify');
     if (!consumed) {
+      // Treat already-consumed links as verified when the account is already confirmed
+      // (e.g., email prefetchers, browser reloads, or clicking the link twice).
+      const existing = await authTokenRepository.findByHashAndType(tokenHash, 'email_verify');
+      if (existing && existing.usedAt) {
+        const user = await userRepository.findById(existing.userId);
+        if (user?.emailVerified) {
+          return { verified: true };
+        }
+      }
       throw new ValidationError('This verification link is invalid or has expired.');
     }
 
@@ -632,14 +645,19 @@ export const authService = {
     return issueSessionForUser({ ...updated, passwordHash: nextHash }, false, meta);
   },
 
-  async signInWithGoogle(profile: GoogleUserProfile, meta: RequestMeta): Promise<AuthSessionResult> {
+  async signInWithGoogle(
+    profile: GoogleUserProfile,
+    meta: RequestMeta,
+  ): Promise<AuthSessionResult> {
     let user = await userRepository.findByGoogleId(profile.googleId);
 
     if (!user) {
       const existingByEmail = await userRepository.findByEmail(profile.email, true);
       if (existingByEmail) {
         if (existingByEmail.disabledAt) {
-          throw new ForbiddenError('This account has been disabled. Contact support for assistance.');
+          throw new ForbiddenError(
+            'This account has been disabled. Contact support for assistance.',
+          );
         }
         user = await userRepository.linkGoogleAccount(
           String(existingByEmail._id),

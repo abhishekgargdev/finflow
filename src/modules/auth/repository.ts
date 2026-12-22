@@ -65,7 +65,7 @@ export class UserRepository {
       timezone: data.timezone,
     });
     const saved = await doc.save(session ? { session } : undefined);
-    return saved.toObject() as UserDocument;
+    return saved.toObject();
   }
 
   async markEmailVerified(userId: string): Promise<UserDocument | null> {
@@ -73,7 +73,7 @@ export class UserRepository {
     return UserModel.findOneAndUpdate(
       { _id: userId, deletedAt: null },
       { $set: { emailVerified: new Date() } },
-      { new: true },
+      { returnDocument: 'after' },
     )
       .lean<UserDocument>()
       .exec();
@@ -94,7 +94,7 @@ export class UserRepository {
           ...(avatar ? { avatar } : {}),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     )
       .lean<UserDocument>()
       .exec();
@@ -109,7 +109,7 @@ export class UserRepository {
     const user = await UserModel.findOneAndUpdate(
       { _id: userId, deletedAt: null },
       { $inc: { failedLoginAttempts: 1 } },
-      { new: true },
+      { returnDocument: 'after' },
     )
       .lean<UserDocument>()
       .exec();
@@ -133,7 +133,10 @@ export class UserRepository {
     ).exec();
   }
 
-  async updatePasswordAndBumpVersion(userId: string, passwordHash: string): Promise<UserDocument | null> {
+  async updatePasswordAndBumpVersion(
+    userId: string,
+    passwordHash: string,
+  ): Promise<UserDocument | null> {
     await connectToDatabase();
     return UserModel.findOneAndUpdate(
       { _id: userId, deletedAt: null },
@@ -145,7 +148,7 @@ export class UserRepository {
         },
         $inc: { tokenVersion: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     )
       .lean<UserDocument>()
       .exec();
@@ -156,7 +159,7 @@ export class UserRepository {
     return UserModel.findOneAndUpdate(
       { _id: userId, deletedAt: null },
       { $set: { role } },
-      { new: true },
+      { returnDocument: 'after' },
     )
       .lean<UserDocument>()
       .exec();
@@ -190,7 +193,7 @@ export class AuthTokenRepository {
       userAgent: data.userAgent ?? '',
     });
     const saved = await doc.save();
-    return saved.toObject() as AuthTokenDocument;
+    return saved.toObject();
   }
 
   /**
@@ -207,7 +210,7 @@ export class AuthTokenRepository {
         expiresAt: { $gt: now },
       },
       { $set: { usedAt: now } },
-      { new: true },
+      { returnDocument: 'after' },
     )
       .lean<AuthTokenDocument>()
       .exec();
