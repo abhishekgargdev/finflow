@@ -6,6 +6,7 @@ interface MongooseCache {
   conn: Mongoose | null;
   promise: Promise<Mongoose> | null;
   slowQueryPluginRegistered?: boolean;
+  supportsTransactions?: boolean;
 }
 
 declare global {
@@ -102,7 +103,8 @@ function isStandaloneTransactionError(error: unknown): boolean {
   return (
     err.code === 20 ||
     msg.includes('Transaction numbers are only allowed on a replica set member or mongos') ||
-    msg.includes('Transactions are not supported')
+    msg.includes('Transactions are not supported') ||
+    msg.includes('does not support retryable writes')
   );
 }
 
@@ -115,17 +117,23 @@ function isStandaloneTransactionError(error: unknown): boolean {
  */
 export async function withTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
   const conn = await connectToDatabase();
+  if (process.env.NODE_ENV !== 'production' && cached.supportsTransactions === false) {
+    return work(undefined as unknown as ClientSession);
+  }
+
   const session = await conn.startSession();
   try {
     let result!: T;
     await session.withTransaction(async () => {
       result = await work(session);
     });
+    cached.supportsTransactions = true;
     return result;
   } catch (error) {
     if (process.env.NODE_ENV !== 'production' && isStandaloneTransactionError(error)) {
+      cached.supportsTransactions = false;
       logger.warn(
-        'MongoDB deployment does not support multi-document transactions; running operation without transaction in non-production mode',
+        'MongoDB deployment does not support multi-document transactions or retryable writes; running without transaction in non-production mode',
       );
       return work(undefined as unknown as ClientSession);
     }

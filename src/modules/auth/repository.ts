@@ -246,6 +246,7 @@ export class LoginHistoryRepository extends BaseRepository<LoginHistoryDocument>
     super(LoginHistoryModel, {
       allowedSortFields: ['createdAt', 'status', 'provider'],
       defaultSortField: 'createdAt',
+      requireWorkspace: false,
     });
   }
 
