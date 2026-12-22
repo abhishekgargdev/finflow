@@ -16,7 +16,7 @@ const CONTENT_SECURITY_POLICY = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-  "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.run.app",
+  "frame-ancestors 'self'",
   ...(isProduction ? ['upgrade-insecure-requests'] : []),
 ].join('; ');
 
@@ -117,16 +117,6 @@ const nextConfig: NextConfig = {
     'bcryptjs',
   ],
   transpilePackages: ['motion'],
-  webpack: (config, { dev }) => {
-    // HMR is disabled in AI Studio via DISABLE_HMR env var.
-    // Do not modify—file watching is disabled to prevent flickering during agent edits.
-    if (dev && process.env.DISABLE_HMR === 'true') {
-      config.watchOptions = {
-        ignored: /.*/,
-      };
-    }
-    return config;
-  },
 };
 
 const bundleAnalyzer = withBundleAnalyzer({

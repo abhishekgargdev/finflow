@@ -1,7 +1,7 @@
 export const APP_CONFIG = {
   NAME: 'FinFlow',
   SHORT_NAME: 'FinFlow',
-  VERSION: '1.9.0',
+  VERSION: '1.12.0',
   DESCRIPTION:
     'Personal finance management PWA for cash flow, multi-account tracking, budgets, and portfolio analytics.',
   DEFAULT_TIMEZONE: 'Asia/Kolkata',

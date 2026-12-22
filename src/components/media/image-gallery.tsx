@@ -151,7 +151,7 @@ export function ImageGallery({
                     href={activeUrl}
                     download={activeItem.title}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-accent text-accent-fg text-xs font-medium hover:bg-accent-hover transition-colors"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
