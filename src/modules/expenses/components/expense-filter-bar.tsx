@@ -67,13 +67,13 @@ export function ExpenseFilterBar({
 
   const hasActiveFilters = Boolean(
     filters.search.trim() ||
-      filters.dateRange ||
-      filters.accountId ||
-      filters.categoryId ||
-      filters.paymentMethod ||
-      filters.tag ||
-      filters.minAmount !== null ||
-      filters.maxAmount !== null,
+    filters.dateRange ||
+    filters.accountId ||
+    filters.categoryId ||
+    filters.paymentMethod ||
+    filters.tag ||
+    filters.minAmount !== null ||
+    filters.maxAmount !== null,
   );
 
   const accountOptions = [
@@ -100,9 +100,9 @@ export function ExpenseFilterBar({
   ];
 
   return (
-    <div className="glass-panel rounded-2xl p-4 space-y-3">
-      <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-        <div className="flex-1 min-w-0">
+    <div className="glass-panel space-y-3 rounded-2xl p-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="min-w-0 flex-1">
           <Input
             value={filters.search}
             onChange={(event) => onChange({ ...filters, search: event.target.value })}
@@ -118,7 +118,7 @@ export function ExpenseFilterBar({
             onChange={(range) => onChange({ ...filters, dateRange: range })}
           />
 
-          <div className="w-40">
+          <div className="min-w-[140px] flex-1 sm:w-40 sm:flex-none">
             <Select
               value={`${filters.sortBy}:${filters.sortOrder}`}
               onChange={(event) => {
@@ -158,7 +158,7 @@ export function ExpenseFilterBar({
       </div>
 
       {advancedOpen ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-3 border-t border-line">
+        <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <Select
             value={filters.accountId}
             onChange={(event) => onChange({ ...filters, accountId: event.target.value })}

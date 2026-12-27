@@ -88,13 +88,13 @@ export function GoogleSheetsConnectionCard() {
 
   if (statusQuery.isLoading) {
     return (
-      <Card className="p-6 space-y-5">
+      <Card className="space-y-5 p-6">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Skeleton className="h-11 w-11 rounded-xl" />
             <div className="space-y-2">
               <Skeleton className="h-5 w-48" />
-              <Skeleton className="h-3.5 w-72" />
+              <Skeleton className="h-3.5 w-72 max-w-full" />
             </div>
           </div>
           <Skeleton className="h-6 w-24 rounded-full" />
@@ -127,8 +127,9 @@ export function GoogleSheetsConnectionCard() {
   const isBusy =
     connectMutation.isPending || syncMutation.isPending || disconnectMutation.isPending;
 
-  const preferredConnectMode: 'oauth_offline' | 'workspace_popup' =
-    data.oauthServerConfigured ? 'oauth_offline' : 'workspace_popup';
+  const preferredConnectMode: 'oauth_offline' | 'workspace_popup' = data.oauthServerConfigured
+    ? 'oauth_offline'
+    : 'workspace_popup';
 
   const handleToggleModule = (moduleId: GoogleSheetsSyncModule) => {
     const exists = data.selectedModules.includes(moduleId);
@@ -158,7 +159,7 @@ export function GoogleSheetsConnectionCard() {
 
   return (
     <>
-      <Card className="p-6 space-y-6">
+      <Card className="space-y-6 p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gain-soft text-gain">
@@ -181,7 +182,7 @@ export function GoogleSheetsConnectionCard() {
               href={safeSheetUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border-strong bg-surface-elevated px-3.5 py-2 text-sm font-medium text-fg transition hover:border-accent/60 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="border-border-strong inline-flex min-h-[44px] items-center gap-2 rounded-xl border bg-surface-elevated px-3.5 py-2 text-sm font-medium text-fg transition hover:border-accent/60 hover:text-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
             >
               <span>Open Google Sheet</span>
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
@@ -202,7 +203,7 @@ export function GoogleSheetsConnectionCard() {
                     ? 'Google authorization expired or revoked'
                     : 'Last sync encountered an issue'}
                 </p>
-                <p className="text-xs text-fg-muted mt-0.5">{data.lastError}</p>
+                <p className="mt-0.5 text-xs text-fg-muted">{data.lastError}</p>
               </div>
             </div>
             {data.status === 'token_expired' ? (
@@ -217,21 +218,21 @@ export function GoogleSheetsConnectionCard() {
 
         {data.connected ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-border bg-surface-muted/40 p-3.5">
+            <div className="border-border bg-surface-muted/40 rounded-xl border p-3.5">
               <p className="text-xs text-fg-muted">Connected Account</p>
               <p className="mt-1 flex items-center gap-1.5 truncate text-sm font-medium text-fg">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-gain" aria-hidden="true" />
                 <span className="truncate">{data.email ?? 'Google Account'}</span>
               </p>
             </div>
-            <div className="rounded-xl border border-border bg-surface-muted/40 p-3.5">
+            <div className="border-border bg-surface-muted/40 rounded-xl border p-3.5">
               <p className="text-xs text-fg-muted">Last Synced</p>
               <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-fg">
                 <Clock className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
                 <span>{formatLastSynced(data.lastSyncedAt)}</span>
               </p>
             </div>
-            <div className="rounded-xl border border-border bg-surface-muted/40 p-3.5">
+            <div className="border-border bg-surface-muted/40 rounded-xl border p-3.5">
               <p className="text-xs text-fg-muted">Last Sync Volume</p>
               <p className="mt-1 text-sm font-medium text-fg">
                 {data.lastSyncSummary
@@ -243,7 +244,7 @@ export function GoogleSheetsConnectionCard() {
         ) : null}
 
         {syncMutation.isPending ? (
-          <div className="rounded-xl border border-accent/40 bg-accent-soft/30 p-4 space-y-2.5">
+          <div className="space-y-2.5 rounded-xl border border-accent/40 bg-accent-soft/30 p-4">
             <div className="flex items-center justify-between text-xs font-medium text-fg">
               <span className="flex items-center gap-2">
                 <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
@@ -317,8 +318,8 @@ export function GoogleSheetsConnectionCard() {
 
           {!data.oauthServerConfigured && !data.workspacePopupAvailable ? (
             <p className="text-xs text-fg-muted">
-              Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and ENCRYPTION_KEY to enable Google
-              Sheets sync.
+              Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and ENCRYPTION_KEY to enable Google Sheets
+              sync.
             </p>
           ) : null}
         </div>

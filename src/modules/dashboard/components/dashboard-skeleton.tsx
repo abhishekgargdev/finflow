@@ -1,15 +1,10 @@
 'use client';
 
-import {
-  ChartSkeleton,
-  Skeleton,
-  StatCardSkeleton,
-  TableSkeleton,
-} from '@/components/ui/skeleton';
+import { ChartSkeleton, Skeleton, StatCardSkeleton, TableSkeleton } from '@/components/ui/skeleton';
 
 export function KpiStripSkeleton() {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
       {Array.from({ length: 6 }).map((_, idx) => (
         <StatCardSkeleton key={idx} />
       ))}
@@ -32,20 +27,20 @@ export function WidgetPanelSkeleton({ heightClass = 'h-60' }: { heightClass?: st
 export function DashboardCommandCenterSkeleton() {
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div className="space-y-2">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="h-4 w-80" />
+          <Skeleton className="h-8 w-64 max-w-full" />
+          <Skeleton className="h-4 w-80 max-w-full" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Skeleton className="h-10 w-80 rounded-xl" />
+          <Skeleton className="h-10 w-80 max-w-full rounded-xl" />
           <Skeleton className="h-10 w-28 rounded-xl" />
         </div>
       </div>
 
       <KpiStripSkeleton />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-12">
         <div className="md:col-span-2 xl:col-span-8">
           <ChartSkeleton heightClass="h-72" />
         </div>

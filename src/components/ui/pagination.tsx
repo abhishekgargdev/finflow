@@ -34,7 +34,7 @@ export function Pagination({
         className,
       )}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 sm:gap-3">
         <span className="tabular-nums">
           Showing <strong className="text-fg font-medium">{start}</strong>–
           <strong className="text-fg font-medium">{end}</strong> of{' '}

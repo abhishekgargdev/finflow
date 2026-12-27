@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  FolderLock,
-  LayoutGrid,
-  List,
-  Plus,
-  Search,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { LayoutGrid, List, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { EmptyState } from '@/components/common/empty-state';
@@ -18,11 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  DOCUMENT_TYPE_META,
-  DOCUMENT_TYPES,
-  type DocumentType,
-} from '@/constants/documents';
+import { DOCUMENT_TYPE_META, DOCUMENT_TYPES, type DocumentType } from '@/constants/documents';
 import { cn } from '@/lib/utils';
 import {
   useDeleteDocumentMutation,
@@ -53,20 +42,20 @@ const EXPIRY_FILTER_OPTIONS = [
 export function DocumentsWorkspaceSkeleton() {
   return (
     <div className="space-y-6">
-      <div className="flex items-end justify-between gap-4 pb-6">
+      <div className="flex flex-col justify-between gap-4 pb-6 sm:flex-row sm:items-end">
         <div className="space-y-2">
           <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-4 w-80" />
+          <Skeleton className="h-4 w-80 max-w-full" />
         </div>
         <Skeleton className="h-11 w-40 rounded-xl" />
       </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-24 rounded-2xl" />
         ))}
       </div>
       <Skeleton className="h-14 rounded-2xl" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
           <Skeleton key={i} className="h-44 rounded-2xl" />
         ))}
@@ -79,7 +68,9 @@ export function DocumentsWorkspace() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | DocumentType>('all');
   const [tagFilter, setTagFilter] = useState('');
-  const [expiryFilter, setExpiryFilter] = useState<'all' | 'expiring_soon' | 'expired' | 'has_expiry'>('all');
+  const [expiryFilter, setExpiryFilter] = useState<
+    'all' | 'expiring_soon' | 'expired' | 'has_expiry'
+  >('all');
   const [page, setPage] = useState(1);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
@@ -153,35 +144,35 @@ export function DocumentsWorkspace() {
         }
       />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-line bg-surface p-5">
           <p className="text-xs text-fg-muted">Stored Documents</p>
-          <p className="text-2xl font-semibold text-fg mt-1.5 tabular-nums">
+          <p className="mt-1.5 text-2xl font-semibold text-fg tabular-nums">
             {data ? data.summary.totalDocuments : '—'}
           </p>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-5">
           <p className="text-xs text-fg-muted">Total Vault Size</p>
-          <p className="text-2xl font-semibold text-fg mt-1.5 tabular-nums">
+          <p className="mt-1.5 text-2xl font-semibold text-fg tabular-nums">
             {data ? formatFileSize(data.summary.totalSizeBytes) : '—'}
           </p>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-5">
           <p className="text-xs text-fg-muted">Expiring in 30 Days</p>
-          <p className="text-2xl font-semibold text-amber-500 dark:text-amber-400 mt-1.5 tabular-nums">
+          <p className="mt-1.5 text-2xl font-semibold text-amber-500 tabular-nums dark:text-amber-400">
             {data ? data.summary.expiringSoonCount : '—'}
           </p>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-5">
           <p className="text-xs text-fg-muted">Expired</p>
-          <p className="text-2xl font-semibold text-loss mt-1.5 tabular-nums">
+          <p className="mt-1.5 text-2xl font-semibold text-loss tabular-nums">
             {data ? data.summary.expiredCount : '—'}
           </p>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-line bg-surface p-4 flex flex-col lg:flex-row gap-3 lg:items-center">
-        <div className="flex-1 min-w-0">
+      <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 lg:flex-row lg:items-center">
+        <div className="min-w-0 flex-1">
           <Input
             value={search}
             onChange={(e) => {
@@ -193,7 +184,7 @@ export function DocumentsWorkspace() {
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex items-center gap-2.5">
+        <div className="grid grid-cols-1 items-center gap-2.5 sm:grid-cols-3 lg:flex">
           <div className="lg:w-44">
             <Select
               aria-label="Filter by document type"
@@ -235,7 +226,7 @@ export function DocumentsWorkspace() {
           <div
             role="group"
             aria-label="Document layout"
-            className="inline-flex rounded-xl border border-line bg-surface-subtle p-1 shrink-0 self-start sm:self-auto"
+            className="inline-flex shrink-0 self-start rounded-xl border border-line bg-surface-subtle p-1 sm:self-auto"
           >
             <button
               type="button"
@@ -243,7 +234,7 @@ export function DocumentsWorkspace() {
               aria-pressed={viewMode === 'grid'}
               aria-label="Grid view"
               className={cn(
-                'h-9 w-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer',
+                'flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors',
                 viewMode === 'grid'
                   ? 'bg-surface text-fg shadow-sm'
                   : 'text-fg-muted hover:text-fg',
@@ -257,7 +248,7 @@ export function DocumentsWorkspace() {
               aria-pressed={viewMode === 'list'}
               aria-label="List view"
               className={cn(
-                'h-9 w-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer',
+                'flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors',
                 viewMode === 'list'
                   ? 'bg-surface text-fg shadow-sm'
                   : 'text-fg-muted hover:text-fg',
@@ -270,7 +261,7 @@ export function DocumentsWorkspace() {
       </div>
 
       {query.isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-44 rounded-2xl" />
           ))}
@@ -308,7 +299,7 @@ export function DocumentsWorkspace() {
       ) : (
         <div className="space-y-4">
           {viewMode === 'grid' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {data.items.map((doc, idx) => (
                 <DocumentItem
                   key={doc.id}
@@ -326,7 +317,7 @@ export function DocumentsWorkspace() {
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl border border-line bg-surface overflow-hidden">
+            <div className="overflow-hidden rounded-2xl border border-line bg-surface">
               {data.items.map((doc, idx) => (
                 <DocumentItem
                   key={doc.id}

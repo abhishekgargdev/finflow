@@ -54,7 +54,7 @@ export function Modal({
           role="dialog"
           aria-modal="true"
           aria-label={title ?? 'Dialog'}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
         >
           <motion.div
             variants={fadeIn}
@@ -71,34 +71,32 @@ export function Modal({
             animate="visible"
             exit="exit"
             className={cn(
-              'relative z-10 w-full rounded-2xl glass-elevated p-6 shadow-float max-h-[90dvh] flex flex-col',
+              'glass-elevated relative z-10 flex max-h-[90dvh] w-full flex-col rounded-2xl p-4 shadow-float sm:p-6',
               SIZE_CLASSES[size],
               className,
             )}
           >
             {(title || description) && (
-              <div className="flex items-start justify-between gap-4 mb-4">
+              <div className="mb-4 flex items-start justify-between gap-4">
                 <div>
                   {title ? <h2 className="text-lg font-semibold text-fg">{title}</h2> : null}
-                  {description ? (
-                    <p className="text-sm text-fg-muted mt-1">{description}</p>
-                  ) : null}
+                  {description ? <p className="mt-1 text-sm text-fg-muted">{description}</p> : null}
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Close dialog"
-                  className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors shrink-0 cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             )}
 
-            <div className="overflow-y-auto flex-1">{children}</div>
+            <div className="flex-1 overflow-y-auto">{children}</div>
 
             {footer ? (
-              <div className="mt-6 pt-4 border-t border-line flex items-center justify-end gap-2.5">
+              <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4 sm:mt-6">
                 {footer}
               </div>
             ) : null}

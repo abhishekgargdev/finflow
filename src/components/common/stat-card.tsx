@@ -97,9 +97,9 @@ export function StatCard({
       : 'text-fg-muted';
 
   return (
-    <Card variant="glass" padding="md" className={cn('flex flex-col justify-between gap-3', className)}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-medium text-fg-muted">{label}</span>
+    <Card variant="glass" padding="md" className={cn('min-w-0 flex flex-col justify-between gap-3', className)}>
+      <div className="flex items-center justify-between gap-2.5 sm:gap-3">
+        <span className="text-xs font-medium text-fg-muted min-w-0 truncate">{label}</span>
         {icon ? (
           <span className="h-9 w-9 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
             {icon}
@@ -107,7 +107,7 @@ export function StatCard({
         ) : null}
       </div>
 
-      <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-fg tabular-nums">
+      <div className="text-xl sm:text-2xl font-semibold tracking-tight text-fg tabular-nums break-words">
         {formattedValue}
       </div>
 

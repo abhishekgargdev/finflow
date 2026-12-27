@@ -113,7 +113,7 @@ export function InsightsLibraryWorkspace() {
         <div className="space-y-4">
           {/* Filter & View Bar */}
           <div className="glass-panel flex flex-col gap-3 rounded-2xl border border-line p-3.5 lg:flex-row lg:items-center">
-            <div className="relative min-w-[200px] flex-1">
+            <div className="relative w-full flex-1 sm:min-w-[200px]">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-muted" />
               <Input
                 aria-label="Search saved charts"

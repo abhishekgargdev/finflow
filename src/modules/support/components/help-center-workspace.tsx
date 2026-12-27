@@ -44,19 +44,19 @@ export interface HelpCenterWorkspaceProps {
 export function HelpCenterSkeleton() {
   return (
     <div className="space-y-6">
-      <div className="space-y-2 pb-4 border-b border-line">
+      <div className="space-y-2 border-b border-line pb-4">
         <Skeleton className="h-8 w-52" />
         <Skeleton className="h-4 w-96 max-w-full" />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Skeleton className="h-10 w-72 rounded-xl" />
+        <Skeleton className="h-10 w-72 max-w-full rounded-xl" />
         <Skeleton className="h-10 w-24 rounded-xl" />
         <Skeleton className="h-10 w-28 rounded-xl" />
         <Skeleton className="h-10 w-24 rounded-xl" />
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Skeleton className="lg:col-span-4 h-[440px] rounded-2xl" />
-        <Skeleton className="lg:col-span-8 h-[560px] rounded-2xl" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <Skeleton className="h-[440px] rounded-2xl lg:col-span-4" />
+        <Skeleton className="h-[560px] rounded-2xl lg:col-span-8" />
       </div>
     </div>
   );
@@ -141,7 +141,12 @@ export function HelpCenterWorkspace({
         description="Search practical guides for accounts, imports, AI advisor, investments, and security, or launch quick workspace tools."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <IllustrationFrame size="sm" tone="info" floating={false} className="hidden md:inline-flex mr-1">
+            <IllustrationFrame
+              size="sm"
+              tone="info"
+              floating={false}
+              className="mr-1 hidden md:inline-flex"
+            >
               <Illustration name="helpGuide" size="xs" decorative animated={false} />
             </IllustrationFrame>
             <Button
@@ -188,7 +193,7 @@ export function HelpCenterWorkspace({
       <div
         role="tablist"
         aria-label="Help sections"
-        className="inline-flex items-center rounded-xl border border-line bg-surface p-1 gap-1"
+        className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1"
       >
         <button
           type="button"
@@ -196,10 +201,10 @@ export function HelpCenterWorkspace({
           aria-selected={activeTab === 'help'}
           onClick={() => setActiveTab('help')}
           className={cn(
-            'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer min-h-[38px]',
+            'inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm',
             activeTab === 'help'
               ? 'bg-accent-soft text-accent'
-              : 'text-fg-muted hover:text-fg hover:bg-surface-subtle',
+              : 'text-fg-muted hover:bg-surface-subtle hover:text-fg',
           )}
         >
           <LifeBuoy className="h-4 w-4" aria-hidden="true" />
@@ -212,10 +217,10 @@ export function HelpCenterWorkspace({
           aria-selected={activeTab === 'docs'}
           onClick={() => setActiveTab('docs')}
           className={cn(
-            'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer min-h-[38px]',
+            'inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm',
             activeTab === 'docs'
               ? 'bg-accent-soft text-accent'
-              : 'text-fg-muted hover:text-fg hover:bg-surface-subtle',
+              : 'text-fg-muted hover:bg-surface-subtle hover:text-fg',
           )}
         >
           <FileText className="h-4 w-4" aria-hidden="true" />
@@ -234,9 +239,9 @@ export function HelpCenterWorkspace({
       ) : (
         <div className="space-y-5">
           {/* Search & 6 Category Filters */}
-          <div className="rounded-2xl border border-line bg-surface p-4 space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="flex-1 min-w-0">
+          <div className="space-y-3.5 rounded-2xl border border-line bg-surface p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
                 <Input
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
@@ -245,7 +250,7 @@ export function HelpCenterWorkspace({
                   leftSlot={<Search className="h-4 w-4 text-fg-muted" aria-hidden="true" />}
                 />
               </div>
-              {(searchInput || selectedCategory) ? (
+              {searchInput || selectedCategory ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -260,18 +265,22 @@ export function HelpCenterWorkspace({
               ) : null}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by category">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Filter by category"
+            >
               <button
                 type="button"
                 onClick={() => setSelectedCategory(undefined)}
                 className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer min-h-[36px] border',
+                  'min-h-[36px] cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
                   !selectedCategory
                     ? 'border-accent/40 bg-accent-soft text-accent'
-                    : 'border-line bg-transparent text-fg-muted hover:text-fg hover:bg-surface-subtle',
+                    : 'border-line bg-transparent text-fg-muted hover:bg-surface-subtle hover:text-fg',
                 )}
               >
-                All <span className="tabular-nums opacity-75 ml-1">{totalCount}</span>
+                All <span className="ml-1 tabular-nums opacity-75">{totalCount}</span>
               </button>
               {categories.map((cat) => {
                 const active = selectedCategory === cat.id;
@@ -281,13 +290,13 @@ export function HelpCenterWorkspace({
                     type="button"
                     onClick={() => setSelectedCategory(active ? undefined : cat.id)}
                     className={cn(
-                      'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer min-h-[36px] border',
+                      'min-h-[36px] cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
                       active
                         ? 'border-accent/40 bg-accent-soft text-accent'
-                        : 'border-line bg-transparent text-fg-muted hover:text-fg hover:bg-surface-subtle',
+                        : 'border-line bg-transparent text-fg-muted hover:bg-surface-subtle hover:text-fg',
                     )}
                   >
-                    {cat.label} <span className="tabular-nums opacity-75 ml-1">{cat.count}</span>
+                    {cat.label} <span className="ml-1 tabular-nums opacity-75">{cat.count}</span>
                   </button>
                 );
               })}
@@ -328,10 +337,10 @@ export function HelpCenterWorkspace({
                 />
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
                 <aside
                   aria-label="Help articles list"
-                  className="hidden lg:block lg:col-span-4 rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden sticky top-20 max-h-[calc(100dvh-7rem)] overflow-y-auto"
+                  className="sticky top-20 hidden max-h-[calc(100dvh-7rem)] divide-y divide-line overflow-hidden overflow-y-auto rounded-2xl border border-line bg-surface lg:col-span-4 lg:block"
                 >
                   {articles.map((article) => {
                     const isSelected = activeArticle?.slug === article.slug;
@@ -341,21 +350,19 @@ export function HelpCenterWorkspace({
                         type="button"
                         onClick={() => handleSelectArticle(article.slug)}
                         className={cn(
-                          'w-full text-left px-4 py-3.5 transition-colors cursor-pointer block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent',
-                          isSelected
-                            ? 'bg-accent-soft/70'
-                            : 'hover:bg-surface-subtle',
+                          'block w-full cursor-pointer px-4 py-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset',
+                          isSelected ? 'bg-accent-soft/70' : 'hover:bg-surface-subtle',
                         )}
                       >
                         <p
                           className={cn(
-                            'text-sm font-medium leading-snug',
+                            'text-sm leading-snug font-medium',
                             isSelected ? 'text-accent' : 'text-fg',
                           )}
                         >
                           {article.title}
                         </p>
-                        <p className="mt-1 text-xs text-fg-muted line-clamp-2 leading-relaxed">
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-fg-muted">
                           {article.summary}
                         </p>
                         <p className="mt-1.5 text-[11px] text-fg-muted tabular-nums">
@@ -366,7 +373,7 @@ export function HelpCenterWorkspace({
                   })}
                 </aside>
 
-                <div className="lg:col-span-8 min-w-0">
+                <div className="min-w-0 lg:col-span-8">
                   {activeArticle ? (
                     <HelpArticleReader
                       article={activeArticle}

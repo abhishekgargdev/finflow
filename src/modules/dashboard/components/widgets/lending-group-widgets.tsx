@@ -1,14 +1,11 @@
 'use client';
 
-import { AlertCircle, HandCoins, Users } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { AmountText } from '@/components/common/amount-text';
 import { EmptyState } from '@/components/common/empty-state';
 import type { CurrencyCode } from '@/constants/currencies';
 import { formatMoney } from '@/lib/money';
-import type {
-  GroupExpensesSnapshotDTO,
-  LendingSnapshotDTO,
-} from '@/modules/dashboard/schema';
+import type { GroupExpensesSnapshotDTO, LendingSnapshotDTO } from '@/modules/dashboard/schema';
 
 export function LendingSnapshotWidget({
   data,
@@ -31,43 +28,44 @@ export function LendingSnapshotWidget({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-4 pb-3 border-b border-line">
-        <div>
+      <div className="grid grid-cols-1 gap-3 border-b border-line pb-3 min-[360px]:grid-cols-2 sm:gap-4">
+        <div className="min-w-0">
           <p className="text-xs text-fg-muted">You will receive</p>
           <AmountText
             amountMinor={data.willReceiveMinor}
             currency={currency}
             kind="income"
-            className="text-lg font-semibold mt-0.5 block"
+            className="mt-0.5 block truncate text-lg font-semibold"
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <p className="text-xs text-fg-muted">You owe</p>
           <AmountText
             amountMinor={data.youOweMinor}
             currency={currency}
             kind="expense"
-            className="text-lg font-semibold mt-0.5 block"
+            className="mt-0.5 block truncate text-lg font-semibold"
           />
         </div>
       </div>
 
       {data.overdueItems.length > 0 ? (
         <div className="space-y-2">
-          <p className="text-xs font-medium text-loss inline-flex items-center gap-1.5">
+          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-loss">
             <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
             {data.overdueCount} overdue item(s)
           </p>
           <ul className="divide-y divide-line/60 text-xs">
             {data.overdueItems.map((item) => (
-              <li key={item.id} className="py-2 flex items-center justify-between gap-2">
+              <li key={item.id} className="flex items-center justify-between gap-2 py-2">
                 <span className="min-w-0 truncate text-fg">
                   {item.counterparty}{' '}
                   <span className="text-fg-muted">
-                    · {item.direction === 'lent' ? 'Receivable' : 'Payable'} · {item.daysOverdue}d overdue
+                    · {item.direction === 'lent' ? 'Receivable' : 'Payable'} · {item.daysOverdue}d
+                    overdue
                   </span>
                 </span>
-                <span className="font-semibold text-loss tabular-nums shrink-0">
+                <span className="shrink-0 font-semibold text-loss tabular-nums">
                   {formatMoney(item.remainingMinor, { currency })}
                 </span>
               </li>
@@ -104,23 +102,23 @@ export function GroupExpensesWidget({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-4 pb-3 border-b border-line">
-        <div>
+      <div className="grid grid-cols-1 gap-3 border-b border-line pb-3 min-[360px]:grid-cols-2 sm:gap-4">
+        <div className="min-w-0">
           <p className="text-xs text-fg-muted">Owed to you</p>
           <AmountText
             amountMinor={data.owedToYouMinor}
             currency={currency}
             kind="income"
-            className="text-lg font-semibold mt-0.5 block"
+            className="mt-0.5 block truncate text-lg font-semibold"
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <p className="text-xs text-fg-muted">You owe</p>
           <AmountText
             amountMinor={data.youOweMinor}
             currency={currency}
             kind="expense"
-            className="text-lg font-semibold mt-0.5 block"
+            className="mt-0.5 block truncate text-lg font-semibold"
           />
         </div>
       </div>

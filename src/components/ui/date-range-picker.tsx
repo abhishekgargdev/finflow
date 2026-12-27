@@ -51,18 +51,18 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="h-11 min-h-[44px] inline-flex items-center gap-2.5 rounded-xl bg-surface px-3.5 text-sm text-fg border border-line hover:border-line-strong transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="inline-flex h-11 min-h-[44px] shrink-0 cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 text-sm whitespace-nowrap text-fg transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
       >
-        <CalendarRange className="h-4 w-4 text-fg-muted shrink-0" aria-hidden="true" />
+        <CalendarRange className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden="true" />
         <span className="tabular-nums">
           {formatDate(value.from, { style: 'short' })} — {formatDate(value.to, { style: 'short' })}
         </span>
       </button>
 
       {open ? (
-        <div className="absolute right-0 z-50 mt-2 w-80 rounded-2xl glass-elevated p-4 shadow-float">
-          <p className="text-xs font-medium text-fg-muted mb-2.5">Quick presets</p>
-          <div className="grid grid-cols-2 gap-1.5 mb-4">
+        <div className="glass-elevated absolute left-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl p-4 shadow-float sm:right-0 sm:left-auto">
+          <p className="mb-2.5 text-xs font-medium text-fg-muted">Quick presets</p>
+          <div className="mb-4 grid grid-cols-2 gap-1.5">
             {PRESETS.map((preset) => (
               <button
                 key={preset.key}
@@ -71,14 +71,14 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
                   onChange(getDateRangePreset(preset.key));
                   setOpen(false);
                 }}
-                className="rounded-lg px-2.5 py-2 text-left text-xs font-medium text-fg-secondary bg-surface-subtle hover:bg-accent-soft hover:text-accent transition-colors cursor-pointer"
+                className="cursor-pointer rounded-lg bg-surface-subtle px-2.5 py-2 text-left text-xs font-medium text-fg-secondary transition-colors hover:bg-accent-soft hover:text-accent"
               >
                 {preset.label}
               </button>
             ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-line">
+          <div className="grid grid-cols-1 gap-2.5 border-t border-line pt-3 min-[340px]:grid-cols-2">
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-medium text-fg-muted">From</span>
               <input
@@ -94,7 +94,7 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
                     });
                   }
                 }}
-                className="h-9 rounded-lg bg-surface-subtle px-2 text-xs text-fg border border-line tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="h-9 rounded-lg border border-line bg-surface-subtle px-2 text-xs text-fg tabular-nums focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -112,7 +112,7 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
                     });
                   }
                 }}
-                className="h-9 rounded-lg bg-surface-subtle px-2 text-xs text-fg border border-line tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="h-9 rounded-lg border border-line bg-surface-subtle px-2 text-xs text-fg tabular-nums focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
               />
             </label>
           </div>

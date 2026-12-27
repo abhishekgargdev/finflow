@@ -70,14 +70,14 @@ export function ReportGallery({
     <div className="space-y-8">
       {/* Prebuilt Report Gallery */}
       <section aria-label="Prebuilt Financial Reports">
-        <div className="flex items-center justify-between gap-4 mb-4">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div className="min-w-0">
             <h2 className="text-base font-semibold text-fg">Prebuilt Reports</h2>
             <p className="text-xs text-fg-muted mt-0.5">
               10 Redis-cached financial statements powered by MongoDB aggregation pipelines.
             </p>
           </div>
-          <Button variant="secondary" size="sm" onClick={onOpenBuilder}>
+          <Button variant="secondary" size="sm" onClick={onOpenBuilder} className="self-start sm:self-auto shrink-0">
             Open Custom Builder
           </Button>
         </div>
@@ -86,7 +86,7 @@ export function ReportGallery({
           variants={stagger}
           initial="hidden"
           animate="visible"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3"
         >
           {PREBUILT_REPORT_CATALOG.map((item) => {
             const isActive = !activeSavedReportId && activeReportType === item.type;

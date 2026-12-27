@@ -69,15 +69,15 @@ export function NetWorthHero({
   if (loading || !summary) {
     return (
       <Card variant="glass" padding="lg" className="space-y-6">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div className="space-y-2.5">
             <Skeleton className="h-3.5 w-36" />
-            <Skeleton className="h-11 w-64" />
+            <Skeleton className="h-11 w-64 max-w-full" />
             <Skeleton className="h-4 w-52" />
           </div>
           <Skeleton className="h-10 w-40 rounded-xl" />
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-5 border-t border-line">
+        <div className="grid grid-cols-1 gap-4 border-t border-line pt-5 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
           {Array.from({ length: 5 }).map((_, idx) => (
             <div key={idx} className="space-y-2">
               <Skeleton className="h-3 w-20" />
@@ -147,19 +147,15 @@ export function NetWorthHero({
   ];
 
   return (
-    <Card
-      variant="glass"
-      padding="lg"
-      className="relative overflow-hidden border-line-strong"
-    >
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-        <div className="space-y-2 min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wider text-fg-muted">
+    <Card variant="glass" padding="lg" className="relative overflow-hidden border-line-strong">
+      <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+        <div className="min-w-0 space-y-2">
+          <p className="text-xs font-medium tracking-wider text-fg-muted uppercase">
             Consolidated Net Worth
           </p>
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
             <h2
-              className={`text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight tabular-nums ${
+              className={`text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl lg:text-5xl ${
                 breakdown.netWorthMinor < 0 ? 'text-loss' : 'text-fg'
               }`}
             >
@@ -168,11 +164,7 @@ export function NetWorthHero({
             {deltaMinor !== null ? (
               <span
                 className={`inline-flex items-center gap-1 text-sm font-medium tabular-nums ${
-                  isPositiveDelta
-                    ? 'text-gain'
-                    : isNegativeDelta
-                      ? 'text-loss'
-                      : 'text-fg-muted'
+                  isPositiveDelta ? 'text-gain' : isNegativeDelta ? 'text-loss' : 'text-fg-muted'
                 }`}
               >
                 {isPositiveDelta ? (
@@ -184,7 +176,7 @@ export function NetWorthHero({
                 )}
                 {formatMoney(deltaMinor, { currency, showSign: true })}
                 {deltaPercent !== null ? ` (${deltaPercent > 0 ? '+' : ''}${deltaPercent}%)` : ''}
-                <span className="text-fg-muted font-normal ml-0.5">vs last snapshot</span>
+                <span className="ml-0.5 font-normal text-fg-muted">vs last snapshot</span>
               </span>
             ) : (
               <span className="text-xs text-fg-muted">
@@ -192,7 +184,7 @@ export function NetWorthHero({
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-fg-muted pt-1">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-1 text-xs text-fg-muted">
             <span>
               Total Assets:{' '}
               <AmountText
@@ -229,7 +221,7 @@ export function NetWorthHero({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex shrink-0 items-center gap-2.5">
           <Button
             variant="secondary"
             size="sm"
@@ -243,7 +235,7 @@ export function NetWorthHero({
       </div>
 
       {/* 5-Component Unified Formula Strip */}
-      <div className="mt-6 pt-5 border-t border-line grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-5 gap-y-4">
+      <div className="mt-6 grid grid-cols-1 gap-x-5 gap-y-4 border-t border-line pt-5 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         {equationItems.map((item) => (
           <div key={item.key} className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs text-fg-muted">
@@ -261,10 +253,10 @@ export function NetWorthHero({
                 minorUnits={item.amountMinor}
                 currency={currency}
                 kind="neutral"
-                className="text-base sm:text-lg font-semibold text-fg"
+                className="text-base font-semibold text-fg sm:text-lg"
               />
             </div>
-            <p className="text-[11px] text-fg-muted mt-0.5">{item.sublabel}</p>
+            <p className="mt-0.5 text-[11px] text-fg-muted">{item.sublabel}</p>
           </div>
         ))}
       </div>

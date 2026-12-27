@@ -37,8 +37,7 @@ export function BillDetailDrawer({
 
   if (!bill) return null;
 
-  const isSafeExternalUrl =
-    bill.url.startsWith('https://') || bill.url.startsWith('http://');
+  const isSafeExternalUrl = bill.url.startsWith('https://') || bill.url.startsWith('http://');
 
   const handleSnooze = (days: number) => {
     skipOrSnooze.mutate({
@@ -68,10 +67,10 @@ export function BillDetailDrawer({
       title={bill.name}
       description={`${BILL_TYPE_META[bill.type].label} · ${BILL_FREQUENCY_LABELS[bill.frequency]}${bill.provider ? ` · ${bill.provider}` : ''}`}
       footer={
-        <div className="flex items-center justify-between w-full gap-2">
+        <div className="flex w-full items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(bill)}>
-              <Pencil className="h-3.5 w-3.5 mr-1.5" />
+              <Pencil className="mr-1.5 h-3.5 w-3.5" />
               Edit
             </Button>
             <Button
@@ -81,13 +80,13 @@ export function BillDetailDrawer({
               className="text-loss hover:text-loss"
               onClick={() => onDelete(bill)}
             >
-              <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
               Delete
             </Button>
           </div>
           {bill.status === 'active' ? (
             <Button type="button" size="sm" onClick={() => onPay(bill)}>
-              <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+              <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
               Mark paid
             </Button>
           ) : null}
@@ -96,13 +95,13 @@ export function BillDetailDrawer({
     >
       <div className="space-y-6">
         {/* Cost & Next Due Summary */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2">
           <div className="rounded-xl border border-line bg-surface-subtle p-3.5">
             <p className="text-xs text-fg-muted">Cycle amount ({bill.amountType})</p>
-            <p className="text-xl font-semibold mt-1 tabular-nums">
+            <p className="mt-1 text-xl font-semibold tabular-nums">
               <AmountText amountMinor={bill.amount} currency={bill.currency} kind="expense" />
             </p>
-            <p className="text-xs text-fg-muted mt-1 tabular-nums">
+            <p className="mt-1 text-xs text-fg-muted tabular-nums">
               <AmountText
                 amountMinor={bill.yearlyEquivalentMinor}
                 currency={bill.currency}
@@ -114,14 +113,14 @@ export function BillDetailDrawer({
 
           <div className="rounded-xl border border-line bg-surface-subtle p-3.5">
             <p className="text-xs text-fg-muted">Next due date</p>
-            <p className="text-base font-semibold text-fg mt-1 tabular-nums">
+            <p className="mt-1 text-base font-semibold text-fg tabular-nums">
               {bill.nextDueDate ? bill.nextDueDate.slice(0, 10) : 'No upcoming cycle'}
             </p>
             <p
               className={
                 bill.currentCycleStatus === 'overdue'
-                  ? 'text-xs font-medium text-loss mt-1'
-                  : 'text-xs text-fg-muted mt-1'
+                  ? 'mt-1 text-xs font-medium text-loss'
+                  : 'mt-1 text-xs text-fg-muted'
               }
             >
               {bill.daysUntilDue === null
@@ -147,7 +146,7 @@ export function BillDetailDrawer({
                 loading={skipOrSnooze.isPending}
                 onClick={() => handleSnooze(3)}
               >
-                <Clock className="h-3.5 w-3.5 mr-1.5" />
+                <Clock className="mr-1.5 h-3.5 w-3.5" />
                 Snooze 3d
               </Button>
               <Button
@@ -157,7 +156,7 @@ export function BillDetailDrawer({
                 loading={skipOrSnooze.isPending}
                 onClick={() => handleSnooze(7)}
               >
-                <Clock className="h-3.5 w-3.5 mr-1.5" />
+                <Clock className="mr-1.5 h-3.5 w-3.5" />
                 Snooze 7d
               </Button>
               <Button
@@ -167,7 +166,7 @@ export function BillDetailDrawer({
                 loading={skipOrSnooze.isPending}
                 onClick={handleSkip}
               >
-                <SkipForward className="h-3.5 w-3.5 mr-1.5" />
+                <SkipForward className="mr-1.5 h-3.5 w-3.5" />
                 Skip cycle
               </Button>
             </div>
@@ -176,35 +175,39 @@ export function BillDetailDrawer({
 
         {/* Metadata Details */}
         <dl className="divide-y divide-line border-t border-b border-line text-sm">
-          <div className="py-2.5 flex justify-between gap-4">
+          <div className="flex justify-between gap-4 py-2.5">
             <dt className="text-fg-muted">Payment account</dt>
-            <dd className="text-fg font-medium text-right">{bill.accountName ?? 'Default'}</dd>
+            <dd className="text-right font-medium text-fg">{bill.accountName ?? 'Default'}</dd>
           </div>
-          <div className="py-2.5 flex justify-between gap-4">
+          <div className="flex justify-between gap-4 py-2.5">
             <dt className="text-fg-muted">Category</dt>
-            <dd className="text-fg font-medium text-right">{bill.categoryName ?? 'Uncategorized'}</dd>
+            <dd className="text-right font-medium text-fg">
+              {bill.categoryName ?? 'Uncategorized'}
+            </dd>
           </div>
-          <div className="py-2.5 flex justify-between gap-4">
+          <div className="flex justify-between gap-4 py-2.5">
             <dt className="text-fg-muted">Auto-pay</dt>
-            <dd className="text-fg font-medium text-right">{bill.autoPay ? 'Enabled' : 'Manual'}</dd>
+            <dd className="text-right font-medium text-fg">
+              {bill.autoPay ? 'Enabled' : 'Manual'}
+            </dd>
           </div>
-          <div className="py-2.5 flex justify-between gap-4">
+          <div className="flex justify-between gap-4 py-2.5">
             <dt className="text-fg-muted">Reminders</dt>
-            <dd className="text-fg font-medium text-right tabular-nums">
+            <dd className="text-right font-medium text-fg tabular-nums">
               {bill.reminderDaysBefore.length > 0
                 ? bill.reminderDaysBefore.map((d) => `${d}d`).join(', ') + ' before'
                 : 'None'}
             </dd>
           </div>
           {isSafeExternalUrl ? (
-            <div className="py-2.5 flex justify-between gap-4">
+            <div className="flex justify-between gap-4 py-2.5">
               <dt className="text-fg-muted">Billing portal</dt>
               <dd>
                 <a
                   href={bill.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-accent hover:underline font-medium"
+                  className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
                 >
                   Open portal
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -213,9 +216,9 @@ export function BillDetailDrawer({
             </div>
           ) : null}
           {bill.notes ? (
-            <div className="py-2.5 space-y-1">
+            <div className="space-y-1 py-2.5">
               <dt className="text-fg-muted">Notes</dt>
-              <dd className="text-fg text-xs leading-relaxed">{bill.notes}</dd>
+              <dd className="text-xs leading-relaxed text-fg">{bill.notes}</dd>
             </div>
           ) : null}
         </dl>
@@ -223,7 +226,7 @@ export function BillDetailDrawer({
         {/* Price Change History */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-fg flex items-center gap-1.5">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
               <TrendingUp className="h-4 w-4 text-fg-muted" />
               Price-change history
             </h3>
@@ -238,9 +241,9 @@ export function BillDetailDrawer({
           ) : (
             <div className="divide-y divide-line rounded-xl border border-line">
               {bill.priceHistory.map((entry, idx) => (
-                <div key={`${entry.changedAt}-${idx}`} className="p-3 text-xs space-y-1">
+                <div key={`${entry.changedAt}-${idx}`} className="space-y-1 p-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="tabular-nums text-fg font-medium">
+                    <span className="font-medium text-fg tabular-nums">
                       <AmountText
                         amountMinor={entry.previousAmount}
                         currency={bill.currency}
@@ -282,16 +285,13 @@ export function BillDetailDrawer({
           ) : (
             <div className="divide-y divide-line rounded-xl border border-line">
               {bill.recentPayments.map((pay) => (
-                <div key={pay.id} className="p-3 flex items-center justify-between text-xs gap-3">
+                <div key={pay.id} className="flex items-center justify-between gap-3 p-3 text-xs">
                   <div className="min-w-0">
                     <p className="font-medium text-fg tabular-nums">
-                      Due {pay.dueDateKey} ·{' '}
-                      <span className="capitalize">{pay.status}</span>
+                      Due {pay.dueDateKey} · <span className="capitalize">{pay.status}</span>
                     </p>
                     {pay.paidDate ? (
-                      <p className="text-fg-muted tabular-nums">
-                        Paid {pay.paidDate.slice(0, 10)}
-                      </p>
+                      <p className="text-fg-muted tabular-nums">Paid {pay.paidDate.slice(0, 10)}</p>
                     ) : pay.snoozedUntil ? (
                       <p className="text-fg-muted tabular-nums">
                         Snoozed to {pay.snoozedUntil.slice(0, 10)}
@@ -302,7 +302,7 @@ export function BillDetailDrawer({
                     amountMinor={pay.amount}
                     currency={pay.currency}
                     kind={pay.status === 'paid' ? 'expense' : 'neutral'}
-                    className="font-semibold shrink-0"
+                    className="shrink-0 font-semibold"
                   />
                 </div>
               ))}

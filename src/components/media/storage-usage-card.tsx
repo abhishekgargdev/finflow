@@ -60,9 +60,9 @@ function StorageUsageCardView({
 }: StorageUsageCardProps) {
   if (isLoading) {
     return (
-      <Card className={cn('p-5 space-y-3', className)}>
+      <Card className={cn('space-y-3 p-5', className)}>
         <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-3 w-64" />
+        <Skeleton className="h-3 w-64 max-w-full" />
         <Skeleton className="h-2.5 w-full rounded-full" />
       </Card>
     );
@@ -75,17 +75,17 @@ function StorageUsageCardView({
   const clampedPct = Math.min(100, Math.max(0, usage.usagePct));
 
   return (
-    <Card className={cn('p-5 space-y-4', className)}>
+    <Card className={cn('space-y-4 p-5', className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
+            <HardDrive className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
             <h3 className="text-sm font-semibold text-fg">{title}</h3>
           </div>
           <p className="text-xs text-fg-muted">{description}</p>
         </div>
 
-        <div className="text-right shrink-0">
+        <div className="shrink-0 text-right">
           <p className="text-sm font-semibold text-fg tabular-nums">
             {formatStorageBytes(usage.planUsedBytes)}
           </p>
@@ -117,7 +117,7 @@ function StorageUsageCardView({
           role="alert"
           className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-300"
         >
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
           <span>
             Storage usage has reached {usage.usagePct.toFixed(1)}% (warning threshold{' '}
             {usage.warningThresholdPct}%). Remove unneeded receipts or vault files to free quota.
@@ -126,16 +126,14 @@ function StorageUsageCardView({
       ) : null}
 
       {showBreakdown && usage.breakdown.length > 0 ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+        <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
           {usage.breakdown.map((item) => (
             <div
               key={item.kind}
               className="rounded-xl border border-line bg-surface-subtle/40 px-3 py-2"
             >
-              <p className="text-[11px] text-fg-muted">
-                {KIND_LABELS[item.kind] ?? item.kind}
-              </p>
-              <p className="text-xs font-medium text-fg tabular-nums mt-0.5">
+              <p className="text-[11px] text-fg-muted">{KIND_LABELS[item.kind] ?? item.kind}</p>
+              <p className="mt-0.5 text-xs font-medium text-fg tabular-nums">
                 {item.count} files • {formatStorageBytes(item.bytes)}
               </p>
             </div>

@@ -267,7 +267,7 @@ export function AdminAnnouncementsView() {
           </div>
           <div className="space-y-1.5">
             <span className="block text-xs font-medium text-fg-secondary">Severity</span>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {ANNOUNCEMENT_SEVERITIES.map((sev) => (
                 <button
                   key={sev}

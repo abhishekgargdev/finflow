@@ -143,7 +143,7 @@ export function LoansWorkspace() {
 
       {/* In-App Overdue Notifications Banner */}
       {unreadNotifications.length > 0 ? (
-        <Card className="p-4 border-loss/30 bg-loss/5 space-y-3">
+        <Card className="space-y-3 border-loss/30 bg-loss/5 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-loss">
               <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -167,18 +167,19 @@ export function LoansWorkspace() {
             {unreadNotifications.slice(0, 3).map((notif) => (
               <div
                 key={notif.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface/80 border border-line px-3 py-2 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface/80 px-3 py-2 text-xs"
               >
                 <Link
                   href={`${ROUTES.LOANS}/${notif.loanId}`}
-                  className="hover:underline text-fg font-medium"
+                  className="font-medium text-fg hover:underline"
                 >
-                  {notif.title} · <span className="text-fg-secondary font-normal">{notif.message}</span>
+                  {notif.title} ·{' '}
+                  <span className="font-normal text-fg-secondary">{notif.message}</span>
                 </Link>
                 <button
                   type="button"
                   onClick={() => markReadMutation.mutate({ notificationId: notif.id })}
-                  className="text-fg-muted hover:text-fg p-1"
+                  className="p-1 text-fg-muted hover:text-fg"
                   aria-label="Dismiss notification"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -191,13 +192,13 @@ export function LoansWorkspace() {
 
       {/* 4-Card KPI Strip */}
       {summaryQuery.isPending && !summary ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, idx) => (
             <StatCardSkeleton key={idx} />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             label="You Will Receive"
             value={summary?.willReceiveMinor ?? 0}
@@ -249,7 +250,7 @@ export function LoansWorkspace() {
         <div
           role="tablist"
           aria-label="Lending views"
-          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-surface-muted border border-line"
+          className="bg-surface-muted inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-line p-1"
         >
           {(
             [
@@ -268,9 +269,9 @@ export function LoansWorkspace() {
                 aria-selected={active}
                 onClick={() => setActiveTab(id)}
                 className={cn(
-                  'inline-flex items-center gap-2 min-h-[40px] px-3.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0',
+                  'inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg px-3.5 text-xs font-medium whitespace-nowrap transition-colors',
                   active
-                    ? 'bg-surface text-fg shadow-sm border border-line'
+                    ? 'border border-line bg-surface text-fg shadow-sm'
                     : 'text-fg-muted hover:text-fg',
                 )}
               >
@@ -310,16 +311,16 @@ export function LoansWorkspace() {
       ) : (
         <div className="space-y-4">
           {/* Filters & Search */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setStatusFilter('all')}
                 className={cn(
-                  'min-h-[36px] px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap',
+                  'min-h-[36px] rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors',
                   statusFilter === 'all'
-                    ? 'bg-accent/15 border-accent/40 text-accent'
-                    : 'bg-surface border-line text-fg-muted hover:text-fg',
+                    ? 'border-accent/40 bg-accent/15 text-accent'
+                    : 'border-line bg-surface text-fg-muted hover:text-fg',
                 )}
               >
                 All
@@ -330,10 +331,10 @@ export function LoansWorkspace() {
                   type="button"
                   onClick={() => setStatusFilter(st)}
                   className={cn(
-                    'min-h-[36px] px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap',
+                    'min-h-[36px] rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors',
                     statusFilter === st
-                      ? 'bg-accent/15 border-accent/40 text-accent'
-                      : 'bg-surface border-line text-fg-muted hover:text-fg',
+                      ? 'border-accent/40 bg-accent/15 text-accent'
+                      : 'border-line bg-surface text-fg-muted hover:text-fg',
                   )}
                 >
                   {LOAN_STATUS_LABELS[st]}
@@ -354,7 +355,7 @@ export function LoansWorkspace() {
 
           {/* Loan Cards Grid */}
           {listQuery.isPending && loans.length === 0 ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {Array.from({ length: 4 }).map((_, idx) => (
                 <Skeleton key={idx} className="h-52 rounded-2xl" />
               ))}
@@ -370,9 +371,7 @@ export function LoansWorkspace() {
               illustration="lendingHandshake"
               illustrationTone={activeTab === 'lent' ? 'gain' : 'warning'}
               title={
-                activeTab === 'lent'
-                  ? 'No money lent records yet'
-                  : 'No borrowed loans or EMIs yet'
+                activeTab === 'lent' ? 'No money lent records yet' : 'No borrowed loans or EMIs yet'
               }
               description={
                 activeTab === 'lent'
@@ -386,7 +385,7 @@ export function LoansWorkspace() {
               }}
             />
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {loans.map((loan, idx) => {
                 const whatsAppUrl = buildWhatsAppReminderUrl({
                   phone: loan.counterparty.phone,
@@ -405,17 +404,17 @@ export function LoansWorkspace() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.2, delay: Math.min(idx * 0.04, 0.25) }}
                   >
-                    <Card className="p-5 space-y-4 hover:border-accent/40 transition-colors">
+                    <Card className="space-y-4 p-5 transition-colors hover:border-accent/40">
                       {/* Header */}
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <Link
                             href={`${ROUTES.LOANS}/${loan.id}`}
-                            className="text-base font-semibold text-fg hover:text-accent transition-colors truncate block"
+                            className="block truncate text-base font-semibold text-fg transition-colors hover:text-accent"
                           >
                             {loan.counterparty.name}
                           </Link>
-                          <p className="text-xs text-fg-muted mt-0.5">
+                          <p className="mt-0.5 text-xs text-fg-muted">
                             {LOAN_INTEREST_TYPE_LABELS[loan.interestType]}
                             {loan.interestRate > 0 ? ` · ${loan.interestRate}% p.a.` : ''}
                             {loan.emi
@@ -427,20 +426,20 @@ export function LoansWorkspace() {
                       </div>
 
                       {/* Numbers */}
-                      <div className="grid grid-cols-3 gap-3 text-xs tabular-nums">
-                        <div>
+                      <div className="grid grid-cols-1 gap-2.5 text-xs tabular-nums min-[380px]:grid-cols-3 sm:gap-3">
+                        <div className="min-w-0">
                           <p className="text-fg-muted">Principal</p>
-                          <p className="font-semibold text-fg mt-0.5">
+                          <p className="mt-0.5 truncate font-semibold text-fg">
                             {formatMoney(loan.principal, { currency: loan.currency })}
                           </p>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-fg-muted">Paid</p>
-                          <p className="font-semibold text-gain mt-0.5">
+                          <p className="mt-0.5 truncate font-semibold text-gain">
                             {formatMoney(loan.totalPaidMinor, { currency: loan.currency })}
                           </p>
                         </div>
-                        <div className="text-right">
+                        <div className="min-w-0 min-[380px]:text-right">
                           <p className="text-fg-muted">Outstanding</p>
                           <AmountText
                             minorUnits={
@@ -449,7 +448,7 @@ export function LoansWorkspace() {
                                 : -loan.outstandingMinor
                             }
                             currency={loan.currency}
-                            className="font-semibold mt-0.5 block"
+                            className="mt-0.5 block font-semibold"
                           />
                         </div>
                       </div>
@@ -469,7 +468,7 @@ export function LoansWorkspace() {
                             <span>No fixed due date</span>
                           )}
                         </div>
-                        <div className="h-2 w-full rounded-full bg-surface-muted overflow-hidden">
+                        <div className="bg-surface-muted h-2 w-full overflow-hidden rounded-full">
                           <div
                             className={cn(
                               'h-full rounded-full transition-all duration-300',
@@ -485,7 +484,7 @@ export function LoansWorkspace() {
                       </div>
 
                       {/* Actions */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
                         <div className="flex items-center gap-1">
                           {loan.status !== 'closed' ? (
                             <Button
@@ -499,7 +498,7 @@ export function LoansWorkspace() {
                           ) : null}
                           <Link
                             href={`${ROUTES.LOANS}/${loan.id}`}
-                            className="inline-flex items-center justify-center min-h-[36px] px-3 rounded-xl text-xs font-medium text-fg-secondary hover:text-fg hover:bg-surface-muted transition-colors"
+                            className="hover:bg-surface-muted inline-flex min-h-[36px] items-center justify-center rounded-xl px-3 text-xs font-medium text-fg-secondary transition-colors hover:text-fg"
                           >
                             Timeline & EMI
                           </Link>
@@ -511,7 +510,7 @@ export function LoansWorkspace() {
                               href={whatsAppUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-xl text-xs font-medium text-gain hover:bg-gain/10 transition-colors"
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-gain transition-colors hover:bg-gain/10"
                               title="Share reminder on WhatsApp"
                             >
                               <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />

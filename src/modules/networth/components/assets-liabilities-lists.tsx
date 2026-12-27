@@ -1,16 +1,6 @@
 'use client';
 
-import {
-  AlertCircle,
-  ChevronRight,
-  Landmark,
-  Link2,
-  Pencil,
-  Plus,
-  Search,
-  ShieldAlert,
-  Trash2,
-} from 'lucide-react';
+import { AlertCircle, ChevronRight, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { AmountText } from '@/components/common/amount-text';
 import { EmptyState } from '@/components/common/empty-state';
@@ -74,21 +64,19 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
   return (
     <Card variant="glass" padding="md" className="space-y-5">
       {/* Header Tabs + Filter Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-line pb-4">
+      <div className="flex flex-col justify-between gap-4 border-b border-line pb-4 md:flex-row md:items-center">
         <div
           role="tablist"
           aria-label="Net worth ledger sections"
-          className="inline-flex items-center rounded-xl border border-line bg-surface-subtle p-1 self-start"
+          className="inline-flex max-w-full items-center self-start overflow-x-auto rounded-xl border border-line bg-surface-subtle p-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'assets'}
             onClick={() => setActiveTab('assets')}
-            className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer min-h-[36px] ${
-              activeTab === 'assets'
-                ? 'bg-accent text-white'
-                : 'text-fg-muted hover:text-fg'
+            className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+              activeTab === 'assets' ? 'bg-accent text-white' : 'text-fg-muted hover:text-fg'
             }`}
           >
             Non-Market Assets ({props.assets.length})
@@ -98,22 +86,20 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
             role="tab"
             aria-selected={activeTab === 'liabilities'}
             onClick={() => setActiveTab('liabilities')}
-            className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer min-h-[36px] ${
-              activeTab === 'liabilities'
-                ? 'bg-accent text-white'
-                : 'text-fg-muted hover:text-fg'
+            className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+              activeTab === 'liabilities' ? 'bg-accent text-white' : 'text-fg-muted hover:text-fg'
             }`}
           >
             Liabilities ({props.liabilities.length})
           </button>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <div className="flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center">
           {activeTab === 'assets' ? (
             <>
               <div className="relative sm:w-56">
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted"
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-muted"
                   aria-hidden="true"
                 />
                 <Input
@@ -134,11 +120,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                   aria-label="Filter by asset category"
                 />
               </div>
-              <Button
-                size="sm"
-                onClick={props.onAddAsset}
-                leftIcon={<Plus className="h-4 w-4" />}
-              >
+              <Button size="sm" onClick={props.onAddAsset} leftIcon={<Plus className="h-4 w-4" />}>
                 Add Asset
               </Button>
             </>
@@ -146,7 +128,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
             <>
               <div className="relative sm:w-56">
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted"
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-muted"
                   aria-hidden="true"
                 />
                 <Input
@@ -205,21 +187,21 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
               return (
                 <div
                   key={asset.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0 group"
+                  className="group flex flex-col justify-between gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
                 >
                   <button
                     type="button"
                     onClick={() => props.onInspectAsset(asset)}
-                    className="flex items-start gap-3 text-left min-w-0 flex-1 cursor-pointer"
+                    className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 text-left"
                   >
                     <span
-                      className="mt-1.5 h-2.5 w-2.5 rounded-full shrink-0"
+                      className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: meta.color }}
                       aria-hidden="true"
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="text-sm font-medium text-fg group-hover:text-accent transition-colors truncate">
+                        <span className="truncate text-sm font-medium text-fg transition-colors group-hover:text-accent">
                           {asset.name}
                         </span>
                         <span className="text-xs text-fg-muted">{meta.shortLabel}</span>
@@ -230,7 +212,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                           </span>
                         ) : null}
                       </div>
-                      <p className="text-xs text-fg-muted mt-0.5 tabular-nums">
+                      <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
                         Purchase {formatMoney(asset.purchaseValue, { currency: asset.currency })} ·{' '}
                         {asset.appreciationRate
                           ? `+${asset.appreciationRate}%/yr`
@@ -242,13 +224,13 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                     </div>
                   </button>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-4 pl-5 sm:pl-0 shrink-0">
+                  <div className="flex shrink-0 items-center justify-between gap-4 pl-5 sm:justify-end sm:pl-0">
                     <div className="text-left sm:text-right">
                       <AmountText
                         minorUnits={asset.currentValue}
                         currency={asset.currency}
                         kind="neutral"
-                        className="text-sm font-semibold text-fg block"
+                        className="block text-sm font-semibold text-fg"
                       />
                       <span
                         className={`text-xs tabular-nums ${
@@ -274,7 +256,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                         type="button"
                         onClick={() => props.onEditAsset(asset)}
                         aria-label={`Edit ${asset.name}`}
-                        className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer"
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -282,7 +264,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                         type="button"
                         onClick={() => props.onDeleteAsset(asset)}
                         aria-label={`Delete ${asset.name}`}
-                        className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-loss hover:bg-loss-soft transition-colors cursor-pointer"
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-loss-soft hover:text-loss"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -290,7 +272,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                         type="button"
                         onClick={() => props.onInspectAsset(asset)}
                         aria-label={`Inspect ${asset.name}`}
-                        className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-accent hover:bg-surface-subtle transition-colors cursor-pointer"
+                        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-subtle hover:text-accent"
                       >
                         <ChevronRight className="h-4 w-4" />
                       </button>
@@ -325,17 +307,17 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
             return (
               <div
                 key={liab.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
+                className="flex flex-col justify-between gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
               >
-                <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
                   <span
-                    className="mt-1.5 h-2.5 w-2.5 rounded-full shrink-0"
+                    className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: meta.color }}
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="text-sm font-medium text-fg truncate">{liab.name}</span>
+                      <span className="truncate text-sm font-medium text-fg">{liab.name}</span>
                       <span className="text-xs text-fg-muted">{meta.shortLabel}</span>
                       {liab.linkedLoanId ? (
                         <span className="inline-flex items-center gap-1 text-[11px] text-accent">
@@ -344,7 +326,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-xs text-fg-muted mt-0.5 tabular-nums">
+                    <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
                       {liab.interestRate > 0 ? `${liab.interestRate}% p.a.` : '0% interest'}
                       {liab.emi > 0
                         ? ` · EMI ${formatMoney(liab.emi, { currency: liab.currency })}/mo`
@@ -354,14 +336,14 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-4 pl-5 sm:pl-0 shrink-0">
+                <div className="flex shrink-0 items-center justify-between gap-4 pl-5 sm:justify-end sm:pl-0">
                   <div className="text-left sm:text-right">
                     <AmountText
                       minorUnits={liab.effectiveOutstandingMinor}
                       currency={liab.currency}
                       kind={liab.effectiveOutstandingMinor > 0 ? 'expense' : 'neutral'}
                       showSign={false}
-                      className="text-sm font-semibold block"
+                      className="block text-sm font-semibold"
                     />
                     <span className="text-[11px] text-fg-muted">Outstanding</span>
                   </div>
@@ -371,7 +353,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                       type="button"
                       onClick={() => props.onEditLiability(liab)}
                       aria-label={`Edit ${liab.name}`}
-                      className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer"
+                      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -379,7 +361,7 @@ export function AssetsLiabilitiesLists(props: AssetsLiabilitiesListsProps) {
                       type="button"
                       onClick={() => props.onDeleteLiability(liab)}
                       aria-label={`Delete ${liab.name}`}
-                      className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-loss hover:bg-loss-soft transition-colors cursor-pointer"
+                      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-loss-soft hover:text-loss"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

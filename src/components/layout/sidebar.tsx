@@ -30,26 +30,31 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenQuickAdd }: Sidebar
       transition={{ duration: 0.22, ease: SMOOTH_EASE }}
       className="hidden md:flex flex-col shrink-0 h-dvh sticky top-0 border-r border-line bg-surface/85 backdrop-blur-xl z-30 overflow-hidden"
     >
-      <div className="h-16 px-4 flex items-center justify-between border-b border-line shrink-0">
-        <Link
-          href={ROUTES.DASHBOARD}
-          className="flex items-center gap-2.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg"
-        >
-          <span className="h-9 w-9 rounded-xl bg-accent-soft text-accent font-bold text-base flex items-center justify-center shrink-0">
-            F
-          </span>
-          {!collapsed ? (
+      <div
+        className={cn(
+          'h-16 flex items-center border-b border-line shrink-0',
+          collapsed ? 'justify-center px-2' : 'justify-between px-4',
+        )}
+      >
+        {!collapsed ? (
+          <Link
+            href={ROUTES.DASHBOARD}
+            className="flex items-center gap-2.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg"
+          >
+            <span className="h-9 w-9 rounded-xl bg-accent-soft text-accent font-bold text-base flex items-center justify-center shrink-0">
+              F
+            </span>
             <span className="text-lg font-semibold tracking-tight text-fg whitespace-nowrap truncate">
               {APP_CONFIG.NAME}
             </span>
-          ) : null}
-        </Link>
+          </Link>
+        ) : null}
 
         <button
           type="button"
           onClick={onToggleCollapse}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors shrink-0 cursor-pointer"
+          className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors shrink-0 cursor-pointer"
         >
           {collapsed ? (
             <PanelLeftOpen className="h-4 w-4" />

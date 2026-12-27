@@ -87,8 +87,8 @@ export function DatePicker({
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          'w-full h-11 min-h-[44px] flex items-center justify-between gap-2 rounded-xl bg-surface px-3.5 text-sm border border-line transition-colors cursor-pointer',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-transparent',
+          'flex h-11 min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3.5 text-sm transition-colors',
+          'focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
           'disabled:cursor-not-allowed disabled:opacity-50',
           hasError && 'border-loss focus-visible:ring-loss',
         )}
@@ -96,17 +96,17 @@ export function DatePicker({
         <span className={cn('truncate tabular-nums', value ? 'text-fg' : 'text-fg-muted')}>
           {value ? formatDate(value) : placeholder}
         </span>
-        <Calendar className="h-4 w-4 text-fg-muted shrink-0" aria-hidden="true" />
+        <Calendar className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden="true" />
       </button>
 
       {open ? (
-        <div className="absolute z-50 mt-1.5 w-72 rounded-2xl glass-elevated p-3.5 shadow-float">
-          <div className="flex items-center justify-between mb-3">
+        <div className="glass-elevated absolute left-0 z-50 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl p-3.5 shadow-float">
+          <div className="mb-3 flex items-center justify-between">
             <button
               type="button"
               aria-label="Previous month"
               onClick={() => shiftMonth(-1)}
-              className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-secondary hover:bg-surface-subtle cursor-pointer"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-secondary hover:bg-surface-subtle"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -115,15 +115,15 @@ export function DatePicker({
               type="button"
               aria-label="Next month"
               onClick={() => shiftMonth(1)}
-              className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-secondary hover:bg-surface-subtle cursor-pointer"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-secondary hover:bg-surface-subtle"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="grid grid-cols-7 gap-1 mb-1">
+          <div className="mb-1 grid grid-cols-7 gap-1">
             {WEEKDAYS.map((day) => (
-              <div key={day} className="text-center text-[11px] font-medium text-fg-muted py-1">
+              <div key={day} className="py-1 text-center text-[11px] font-medium text-fg-muted">
                 {day}
               </div>
             ))}
@@ -143,11 +143,11 @@ export function DatePicker({
                     setOpen(false);
                   }}
                   className={cn(
-                    'h-8 w-full rounded-lg text-xs tabular-nums transition-colors cursor-pointer',
+                    'h-8 w-full cursor-pointer rounded-lg text-xs tabular-nums transition-colors',
                     selected
-                      ? 'bg-accent text-accent-fg font-semibold'
+                      ? 'bg-accent font-semibold text-accent-fg'
                       : isToday
-                        ? 'bg-accent-soft text-accent font-medium'
+                        ? 'bg-accent-soft font-medium text-accent'
                         : 'text-fg hover:bg-surface-subtle',
                   )}
                 >
@@ -157,7 +157,7 @@ export function DatePicker({
             })}
           </div>
 
-          <div className="mt-3 pt-2.5 border-t border-line flex items-center justify-between">
+          <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">
             <button
               type="button"
               onClick={() => {
@@ -167,7 +167,7 @@ export function DatePicker({
                 setViewMonth(today.getMonth());
                 setOpen(false);
               }}
-              className="text-xs font-medium text-accent hover:underline cursor-pointer"
+              className="cursor-pointer text-xs font-medium text-accent hover:underline"
             >
               Today
             </button>
@@ -178,7 +178,7 @@ export function DatePicker({
                   onChange(null);
                   setOpen(false);
                 }}
-                className="text-xs text-fg-muted hover:text-fg cursor-pointer"
+                className="cursor-pointer text-xs text-fg-muted hover:text-fg"
               >
                 Clear
               </button>

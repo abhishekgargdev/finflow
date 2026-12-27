@@ -227,7 +227,7 @@ export function PortfolioWorkspace() {
 
       {/* Top KPI Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {Array.from({ length: 5 }).map((_, i) => (
             <StatCardSkeleton key={i} />
           ))}
@@ -236,7 +236,7 @@ export function PortfolioWorkspace() {
         <ErrorState message={error.message} onRetry={() => void refetch()} />
       ) : portfolio ? (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             <StatCard
               label="Current Value"
               value={portfolio.currentValueMinor}
@@ -345,7 +345,7 @@ export function PortfolioWorkspace() {
             <div
               role="tablist"
               aria-label="Investments sections"
-              className="bg-surface-muted/40 inline-flex flex-wrap items-center gap-1 rounded-xl border border-line p-1"
+              className="bg-surface-muted/40 inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-line p-1"
             >
               {TAB_ITEMS.map((item) => {
                 const active = tab === item.id;

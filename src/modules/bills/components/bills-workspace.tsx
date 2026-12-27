@@ -126,13 +126,13 @@ export function BillsWorkspace() {
           <>
             <Link
               href={ROUTES.CALENDAR}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 h-10 text-xs font-medium text-fg hover:bg-surface-subtle transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-xs font-medium whitespace-nowrap text-fg transition-colors hover:bg-surface-subtle"
             >
               <CalendarDays className="h-4 w-4 text-accent" />
               Financial Calendar
             </Link>
-            <Button type="button" onClick={openAddBill} className="whitespace-nowrap shrink-0">
-              <Plus className="h-4 w-4 mr-1.5" />
+            <Button type="button" onClick={openAddBill} className="shrink-0 whitespace-nowrap">
+              <Plus className="mr-1.5 h-4 w-4" />
               Add bill
             </Button>
           </>
@@ -140,7 +140,7 @@ export function BillsWorkspace() {
       />
 
       {/* KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {billsQuery.isLoading ? (
           <>
             <StatCardSkeleton />
@@ -201,12 +201,11 @@ export function BillsWorkspace() {
 
       {/* Filter Toolbar & Bills List */}
       <Card className="overflow-hidden">
-        <div className="p-4 border-b border-line flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-surface-subtle rounded-xl overflow-x-auto">
+        <div className="flex flex-col justify-between gap-3 border-b border-line p-4 lg:flex-row lg:items-center">
+          <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-surface-subtle p-1">
             {FILTER_TABS.map((tab) => {
               const active = dueFilter === tab.id;
-              const overdueBadgeCount =
-                tab.id === 'overdue' ? (summary?.overdueCount ?? 0) : 0;
+              const overdueBadgeCount = tab.id === 'overdue' ? (summary?.overdueCount ?? 0) : 0;
 
               return (
                 <button
@@ -214,15 +213,13 @@ export function BillsWorkspace() {
                   type="button"
                   onClick={() => setDueFilter(tab.id)}
                   className={cn(
-                    'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 min-h-[36px]',
-                    active
-                      ? 'bg-surface text-fg shadow-sm'
-                      : 'text-fg-muted hover:text-fg',
+                    'flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors',
+                    active ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg',
                   )}
                 >
                   <span>{tab.label}</span>
                   {overdueBadgeCount > 0 ? (
-                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-loss text-white text-[10px] font-semibold tabular-nums">
+                    <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-loss px-1 text-[10px] font-semibold text-white tabular-nums">
                       {overdueBadgeCount}
                     </span>
                   ) : null}
@@ -231,9 +228,9 @@ export function BillsWorkspace() {
             })}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <div className="relative min-w-[200px]">
-              <Search className="h-4 w-4 text-fg-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-auto sm:min-w-[200px]">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-muted" />
               <Input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
@@ -256,7 +253,7 @@ export function BillsWorkspace() {
         </div>
 
         {billsQuery.isLoading ? (
-          <div className="p-4 space-y-3">
+          <div className="space-y-3 p-4">
             <ListItemSkeleton />
             <ListItemSkeleton />
             <ListItemSkeleton />
@@ -305,16 +302,20 @@ export function BillsWorkspace() {
                   key={bill.id}
                   initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.18, delay: Math.min(idx * 0.025, 0.18), ease: SMOOTH_EASE }}
-                  className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3.5 hover:bg-surface-subtle/50 transition-colors"
+                  transition={{
+                    duration: 0.18,
+                    delay: Math.min(idx * 0.025, 0.18),
+                    ease: SMOOTH_EASE,
+                  }}
+                  className="flex flex-col justify-between gap-3.5 p-4 transition-colors hover:bg-surface-subtle/50 md:flex-row md:items-center"
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedBillId(bill.id)}
-                    className="min-w-0 flex-1 text-left space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-md"
+                    className="min-w-0 flex-1 space-y-1 rounded-md text-left focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                   >
-                    <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5">
-                      <span className="text-sm font-semibold text-fg truncate">{bill.name}</span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="truncate text-sm font-semibold text-fg">{bill.name}</span>
                       {isOverdue ? (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-loss">
                           <AlertTriangle className="h-3.5 w-3.5" />
@@ -327,7 +328,7 @@ export function BillsWorkspace() {
                       ) : null}
                     </div>
 
-                    <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
                       <span>{BILL_TYPE_META[bill.type].label}</span>
                       <span aria-hidden="true">·</span>
                       <span>{BILL_FREQUENCY_LABELS[bill.frequency]}</span>
@@ -367,16 +368,18 @@ export function BillsWorkspace() {
                     </div>
                   </button>
 
-                  <div className="flex items-center justify-between md:justify-end gap-4 shrink-0">
+                  <div className="flex shrink-0 items-center justify-between gap-4 md:justify-end">
                     <div className="text-left md:text-right">
                       <AmountText
                         amountMinor={bill.amount}
                         currency={bill.currency}
                         kind="expense"
-                        className="text-sm font-semibold block"
+                        className="block text-sm font-semibold"
                       />
                       <span className="text-xs text-fg-muted tabular-nums">
-                        {bill.nextDueDate ? `Due ${bill.nextDueDate.slice(0, 10)}` : 'No upcoming due'}
+                        {bill.nextDueDate
+                          ? `Due ${bill.nextDueDate.slice(0, 10)}`
+                          : 'No upcoming due'}
                       </span>
                     </div>
 
@@ -388,7 +391,7 @@ export function BillsWorkspace() {
                           size="sm"
                           onClick={() => setPayingBill(bill)}
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                          <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
                           Mark paid
                         </Button>
                       ) : null}

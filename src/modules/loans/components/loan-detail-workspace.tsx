@@ -3,7 +3,6 @@
 import {
   ArrowLeft,
   CalendarClock,
-  CheckCircle2,
   Edit3,
   Mail,
   MessageCircle,
@@ -62,8 +61,8 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
   if (detailQuery.isPending) {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-12 w-64 rounded-xl" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <Skeleton className="h-12 w-64 max-w-full rounded-xl" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <StatCardSkeleton key={i} />
           ))}
@@ -90,7 +89,7 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
       <div className="flex items-center gap-2 text-xs text-fg-muted">
         <Link
           href={ROUTES.LOANS}
-          className="inline-flex items-center gap-1.5 hover:text-fg transition-colors"
+          className="inline-flex items-center gap-1.5 transition-colors hover:text-fg"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Back to Lending & Borrowing</span>
@@ -112,7 +111,7 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                   href={whatsAppReminderUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl border border-gain/30 bg-gain/10 text-xs font-medium text-gain hover:bg-gain/15 transition-colors whitespace-nowrap"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-gain/30 bg-gain/10 px-3.5 text-xs font-medium whitespace-nowrap text-gain transition-colors hover:bg-gain/15"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
                   <span>WhatsApp</span>
@@ -154,7 +153,7 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
       />
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Principal"
           value={loan.principal}
@@ -188,7 +187,7 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
       </div>
 
       {/* Progress & Counterparty Metadata Card */}
-      <Card className="p-5 space-y-4">
+      <Card className="space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 text-xs text-fg-secondary">
             <LoanStatusChip status={loan.status} daysOverdue={loan.daysOverdue} />
@@ -217,7 +216,7 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           </span>
         </div>
 
-        <div className="h-3 w-full rounded-full bg-surface-muted overflow-hidden">
+        <div className="bg-surface-muted h-3 w-full overflow-hidden rounded-full">
           <div
             className={cn(
               'h-full rounded-full transition-all duration-300',
@@ -231,17 +230,17 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           />
         </div>
 
-        {loan.notes ? <p className="text-xs text-fg-secondary pt-1">{loan.notes}</p> : null}
+        {loan.notes ? <p className="pt-1 text-xs text-fg-secondary">{loan.notes}</p> : null}
 
         {loan.attachments.length > 0 ? (
-          <div className="flex flex-wrap gap-2 pt-2 border-t border-line">
+          <div className="flex flex-wrap gap-2 border-t border-line pt-2">
             {loan.attachments.map((att, idx) => (
               <a
                 key={`${att.name}-${idx}`}
                 href={att.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-muted px-2.5 py-1 text-xs text-accent hover:underline"
+                className="bg-surface-muted inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-xs text-accent hover:underline"
               >
                 <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{att.name}</span>
@@ -252,9 +251,9 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
       </Card>
 
       {/* Two-Column Detail: Payment Timeline + Amortization Schedule */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Payment Timeline */}
-        <Card className="xl:col-span-5 p-5 space-y-4">
+        <Card className="space-y-4 p-5 xl:col-span-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-fg">Payment Timeline</h2>
             <span className="text-xs text-fg-muted tabular-nums">{payments.length} entries</span>
@@ -270,11 +269,11 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
               onAction={loan.status !== 'closed' ? () => setPaymentOpen(true) : undefined}
             />
           ) : (
-            <ol className="relative border-l border-line ml-2.5 space-y-4 pl-5">
+            <ol className="relative ml-2.5 space-y-4 border-l border-line pl-5">
               {payments.map((payment) => (
                 <li key={payment.id} className="relative">
                   <span
-                    className="absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full bg-accent ring-4 ring-surface"
+                    className="absolute top-1.5 -left-[25px] h-2.5 w-2.5 rounded-full bg-accent ring-4 ring-surface"
                     aria-hidden="true"
                   />
                   <div className="flex items-start justify-between gap-2">
@@ -289,20 +288,20 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
                           {LOAN_PAYMENT_TYPE_LABELS[payment.type]}
                         </span>
                       </div>
-                      <p className="text-xs text-fg-muted tabular-nums mt-0.5">
+                      <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
                         {payment.date.slice(0, 10)}
                         {payment.linkedTransactionKind
                           ? ` · Synced to ${payment.linkedTransactionKind}`
                           : ''}
                       </p>
                       {payment.notes ? (
-                        <p className="text-xs text-fg-secondary mt-1">{payment.notes}</p>
+                        <p className="mt-1 text-xs text-fg-secondary">{payment.notes}</p>
                       ) : null}
                     </div>
                     <button
                       type="button"
                       onClick={() => setDeletingPaymentId(payment.id)}
-                      className="text-fg-muted hover:text-loss p-1.5 rounded-lg"
+                      className="rounded-lg p-1.5 text-fg-muted hover:text-loss"
                       aria-label="Delete payment"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -315,7 +314,7 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
         </Card>
 
         {/* Amortization Schedule */}
-        <Card className="xl:col-span-7 p-5 space-y-4">
+        <Card className="space-y-4 p-5 xl:col-span-7">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-sm font-semibold text-fg">EMI Amortization Schedule</h2>
@@ -343,15 +342,15 @@ export function LoanDetailWorkspace({ loanId }: { loanId: string }) {
           ) : (
             <div className="max-h-[420px] overflow-auto rounded-xl border border-line">
               <table className="w-full text-left text-xs">
-                <thead className="bg-surface-muted/60 text-fg-muted sticky top-0">
+                <thead className="bg-surface-muted/60 sticky top-0 text-fg-muted">
                   <tr>
                     <th className="px-3 py-2.5 font-medium">#</th>
                     <th className="px-3 py-2.5 font-medium">Due Date</th>
-                    <th className="px-3 py-2.5 font-medium text-right">EMI</th>
-                    <th className="px-3 py-2.5 font-medium text-right">Principal</th>
-                    <th className="px-3 py-2.5 font-medium text-right">Interest</th>
-                    <th className="px-3 py-2.5 font-medium text-right">Balance</th>
-                    <th className="px-3 py-2.5 font-medium text-right">Status</th>
+                    <th className="px-3 py-2.5 text-right font-medium">EMI</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Principal</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Interest</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Balance</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line tabular-nums">

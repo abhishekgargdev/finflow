@@ -72,7 +72,9 @@ export function DropdownMenu({
     if (enabledIndices.length === 0) return;
 
     const wrapped =
-      enabledIndices[((nextIdx % enabledIndices.length) + enabledIndices.length) % enabledIndices.length]!;
+      enabledIndices[
+        ((nextIdx % enabledIndices.length) + enabledIndices.length) % enabledIndices.length
+      ];
     setActiveIndex(wrapped);
     itemRefs.current[wrapped]?.focus();
   };
@@ -124,7 +126,7 @@ export function DropdownMenu({
             exit="exit"
             onKeyDown={handleMenuKeyDown}
             className={cn(
-              'absolute top-full mt-2 z-50 min-w-[200px] glass-elevated rounded-xl p-1.5 shadow-float',
+              'glass-elevated absolute top-full z-50 mt-2 max-w-[calc(100vw-1.5rem)] min-w-[min(200px,calc(100vw-1.5rem))] rounded-xl p-1.5 shadow-float',
               align === 'right' ? 'right-0' : 'left-0',
               className,
             )}
@@ -145,18 +147,22 @@ export function DropdownMenu({
                     item.onSelect();
                   }}
                   className={cn(
-                    'w-full flex items-center justify-between gap-3 px-3 py-2 min-h-[38px] rounded-lg text-sm transition-colors text-left cursor-pointer disabled:opacity-45 disabled:pointer-events-none',
+                    'flex min-h-[38px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors disabled:pointer-events-none disabled:opacity-45',
                     item.danger
                       ? 'text-loss hover:bg-loss-soft/70 focus-visible:bg-loss-soft/70'
                       : 'text-fg hover:bg-surface-subtle focus-visible:bg-surface-subtle',
                   )}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    {item.icon ? <span className="shrink-0" aria-hidden="true">{item.icon}</span> : null}
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    {item.icon ? (
+                      <span className="shrink-0" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                    ) : null}
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.shortcut ? (
-                    <span className="font-mono text-[11px] text-fg-muted shrink-0">
+                    <span className="shrink-0 font-mono text-[11px] text-fg-muted">
                       {item.shortcut}
                     </span>
                   ) : null}

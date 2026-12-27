@@ -60,12 +60,12 @@ export function TopBar({
   }, []);
 
   return (
-    <header className="sticky top-0 z-20 h-14 md:h-16 border-b border-line bg-canvas/80 backdrop-blur-xl px-3 sm:px-4 md:px-8 flex items-center justify-between gap-2 sm:gap-4">
+    <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-line bg-canvas/80 px-3 backdrop-blur-xl sm:gap-4 sm:px-4 md:h-16 md:px-8">
       {/* Left: Mobile Brand + Command Palette Trigger */}
-      <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0 max-w-md">
+      <div className="flex max-w-md min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
         <Link
           href={ROUTES.DASHBOARD}
-          className="md:hidden text-base font-semibold tracking-tight text-fg whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg px-1"
+          className="shrink-0 rounded-lg px-1 text-base font-semibold tracking-tight whitespace-nowrap text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none md:hidden"
         >
           {APP_CONFIG.NAME}
         </Link>
@@ -75,21 +75,20 @@ export function TopBar({
           data-tour="command-palette"
           onClick={onOpenCommandPalette}
           aria-label="Open command palette (Ctrl+K)"
-          className="w-full max-w-xs min-h-[44px] md:min-h-[40px] h-11 md:h-10 rounded-xl border border-line bg-surface px-3 text-sm text-fg-muted hover:border-line-strong hover:text-fg transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-line bg-surface text-sm text-fg-muted transition-colors hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none sm:h-10 sm:min-h-[40px] sm:w-full sm:max-w-xs sm:justify-between sm:px-3"
         >
-          <span className="inline-flex items-center gap-2 truncate">
+          <span className="inline-flex min-w-0 items-center gap-2">
             <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate hidden sm:inline">Search pages &amp; actions...</span>
-            <span className="truncate sm:hidden">Search...</span>
+            <span className="hidden truncate sm:inline">Search pages &amp; actions...</span>
           </span>
-          <kbd className="hidden sm:inline-flex items-center rounded border border-line px-1.5 py-0.5 text-[10px] font-medium text-fg-muted shrink-0">
+          <kbd className="hidden shrink-0 items-center rounded border border-line px-1.5 py-0.5 text-[10px] font-medium text-fg-muted sm:inline-flex">
             Ctrl K
           </kbd>
         </button>
       </div>
 
       {/* Right: Actions */}
-      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
         <div className="md:hidden">
           <PWAInstallPrompt compact />
         </div>
@@ -99,7 +98,7 @@ export function TopBar({
           onClick={onOpenShortcuts}
           aria-label="Keyboard shortcuts"
           title="Keyboard shortcuts (?)"
-          className="hidden lg:flex h-10 w-10 min-h-[40px] min-w-[40px] rounded-xl items-center justify-center text-fg-secondary hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="hidden h-10 min-h-[40px] w-10 min-w-[40px] cursor-pointer items-center justify-center rounded-xl text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none lg:flex"
         >
           <Keyboard className="h-[18px] w-[18px]" aria-hidden="true" />
         </button>
@@ -108,7 +107,7 @@ export function TopBar({
           type="button"
           onClick={toggleTheme}
           aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          className="h-11 w-11 md:h-10 md:w-10 min-h-[44px] min-w-[44px] md:min-h-[40px] md:min-w-[40px] rounded-xl flex items-center justify-center text-fg-secondary hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex h-11 min-h-[44px] w-11 min-w-[44px] cursor-pointer items-center justify-center rounded-xl text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none md:h-10 md:min-h-[40px] md:w-10 md:min-w-[40px]"
         >
           {resolvedTheme === 'dark' ? (
             <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -129,28 +128,28 @@ export function TopBar({
             }}
             aria-label="Account menu"
             aria-expanded={userOpen}
-            className="flex items-center gap-2.5 rounded-xl p-1 pr-1.5 md:pr-2 min-h-[44px] md:min-h-[40px] hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl p-1 pr-1.5 transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none md:min-h-[40px] md:pr-2"
           >
             <Avatar
               name={currentUser?.name ?? 'FinFlow Member'}
               src={currentUser?.avatar ?? undefined}
               size="sm"
             />
-            <span className="hidden lg:block text-left">
-              <span className="block text-xs font-medium text-fg leading-tight truncate max-w-[120px]">
+            <span className="hidden text-left lg:block">
+              <span className="block max-w-[120px] truncate text-xs leading-tight font-medium text-fg">
                 {currentUser?.name ?? 'Workspace'}
               </span>
-              <span className="block text-[11px] text-fg-muted leading-tight">{currency}</span>
+              <span className="block text-[11px] leading-tight text-fg-muted">{currency}</span>
             </span>
           </button>
 
           {userOpen ? (
-            <div className="absolute right-0 mt-2 w-64 rounded-2xl glass-elevated p-2 shadow-float z-50 space-y-2">
-              <div className="px-2.5 py-2 border-b border-line">
-                <p className="text-sm font-semibold text-fg truncate">
+            <div className="glass-elevated absolute right-0 z-50 mt-2 w-64 max-w-[calc(100vw-1.5rem)] space-y-2 rounded-2xl p-2 shadow-float">
+              <div className="border-b border-line px-2.5 py-2">
+                <p className="truncate text-sm font-semibold text-fg">
                   {currentUser?.name ?? 'Personal Workspace'}
                 </p>
-                <p className="text-xs text-fg-muted truncate">
+                <p className="truncate text-xs text-fg-muted">
                   {currentUser?.email ?? 'Display currency'}
                 </p>
               </div>
@@ -164,7 +163,7 @@ export function TopBar({
                       type="button"
                       onClick={() => setCurrency(code)}
                       className={cn(
-                        'h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer',
+                        'flex h-9 cursor-pointer items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors',
                         active
                           ? 'bg-accent-soft text-accent'
                           : 'text-fg-secondary hover:bg-surface-subtle',
@@ -177,11 +176,11 @@ export function TopBar({
                 })}
               </div>
 
-              <div className="pt-1 border-t border-line space-y-0.5">
+              <div className="space-y-0.5 border-t border-line pt-1">
                 <Link
                   href={ROUTES.HELP}
                   onClick={() => setUserOpen(false)}
-                  className="flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-fg-secondary hover:text-fg hover:bg-surface-subtle transition-colors"
+                  className="flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg"
                 >
                   <LifeBuoy className="h-4 w-4" aria-hidden="true" />
                   Help Center
@@ -192,7 +191,7 @@ export function TopBar({
                     setUserOpen(false);
                     onOpenFeedback();
                   }}
-                  className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-fg-secondary hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer"
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg"
                 >
                   <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
                   Send Feedback
@@ -203,7 +202,7 @@ export function TopBar({
                     setUserOpen(false);
                     onOpenWhatsNew();
                   }}
-                  className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-fg-secondary hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer"
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg"
                 >
                   <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
                   What&apos;s New (v{APP_CONFIG.VERSION})
@@ -212,7 +211,7 @@ export function TopBar({
                   <Link
                     href={ROUTES.ADMIN}
                     onClick={() => setUserOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-accent hover:bg-accent-soft transition-colors"
+                    className="flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-accent transition-colors hover:bg-accent-soft"
                   >
                     <Shield className="h-4 w-4" aria-hidden="true" />
                     Admin Panel
@@ -221,7 +220,7 @@ export function TopBar({
                 <Link
                   href={ROUTES.SETTINGS}
                   onClick={() => setUserOpen(false)}
-                  className="flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-fg-secondary hover:text-fg hover:bg-surface-subtle transition-colors"
+                  className="flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg"
                 >
                   <Settings className="h-4 w-4" aria-hidden="true" />
                   Security &amp; Settings
@@ -235,7 +234,7 @@ export function TopBar({
                     router.replace(ROUTES.LOGIN);
                     router.refresh();
                   }}
-                  className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-loss hover:bg-loss/10 transition-colors cursor-pointer disabled:opacity-50"
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-xs font-medium text-loss transition-colors hover:bg-loss/10 disabled:opacity-50"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                   {logoutMutation.isPending ? 'Signing out...' : 'Sign Out'}

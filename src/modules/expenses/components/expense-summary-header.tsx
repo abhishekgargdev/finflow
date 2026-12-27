@@ -47,7 +47,7 @@ export function ExpenseSummaryHeader({
 
   return (
     <section aria-label="Expense summary" className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         <StatCard
           label="Today"
           value={summary.todayMinor}
@@ -103,7 +103,7 @@ export function ExpenseSummaryHeader({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
             {summary.topCategories.map((item) => (
               <button
                 key={item.categoryId}

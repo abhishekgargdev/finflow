@@ -139,7 +139,7 @@ export function StepBudget({
       </div>
 
       {budgetStyle === 'custom' ? (
-        <div className="grid grid-cols-3 gap-3 rounded-xl border border-line bg-surface-subtle/40 p-4">
+        <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface-subtle/40 p-4 sm:grid-cols-3">
           <FieldWrapper label="Needs %" htmlFor="custom-needs-pct">
             <Input
               id="custom-needs-pct"
@@ -192,7 +192,7 @@ export function StepBudget({
           />
         </div>
 
-        <div className="grid grid-cols-3 gap-3 pt-1">
+        <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
           <div>
             <p className="text-xs text-fg-muted">Needs ({split.needsPct}%)</p>
             <p className="text-sm font-semibold text-fg tabular-nums">

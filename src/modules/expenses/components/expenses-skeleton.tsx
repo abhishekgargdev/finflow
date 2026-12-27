@@ -5,16 +5,16 @@ import { Skeleton, StatCardSkeleton, TableSkeleton } from '@/components/ui/skele
 export function ExpenseSummarySkeleton() {
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCardSkeleton />
         <StatCardSkeleton />
         <StatCardSkeleton />
         <StatCardSkeleton />
         <StatCardSkeleton />
       </div>
-      <div className="glass-panel rounded-2xl p-5 space-y-3">
+      <div className="glass-panel space-y-3 rounded-2xl p-5">
         <Skeleton className="h-4 w-36" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {Array.from({ length: 5 }).map((_, idx) => (
             <Skeleton key={idx} className="h-14 w-full rounded-xl" />
           ))}
@@ -26,9 +26,9 @@ export function ExpenseSummarySkeleton() {
 
 export function BudgetsGridSkeleton() {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       {Array.from({ length: 6 }).map((_, idx) => (
-        <div key={idx} className="glass-panel rounded-2xl p-5 space-y-4">
+        <div key={idx} className="glass-panel space-y-4 rounded-2xl p-5">
           <div className="flex items-center justify-between gap-2">
             <Skeleton className="h-5 w-36" />
             <Skeleton className="h-5 w-16" />
@@ -47,10 +47,10 @@ export function BudgetsGridSkeleton() {
 export function ExpensesPageSkeleton() {
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="space-y-2">
           <Skeleton className="h-8 w-44" />
-          <Skeleton className="h-4 w-72" />
+          <Skeleton className="h-4 w-72 max-w-full" />
         </div>
         <div className="flex items-center gap-2">
           <Skeleton className="h-10 w-32 rounded-xl" />

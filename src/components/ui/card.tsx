@@ -56,7 +56,7 @@ export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivEleme
 export function CardFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('mt-5 pt-4 border-t border-line flex items-center justify-between gap-3', className)}
+      className={cn('mt-5 pt-4 border-t border-line flex flex-wrap items-center justify-between gap-3', className)}
       {...props}
     />
   );

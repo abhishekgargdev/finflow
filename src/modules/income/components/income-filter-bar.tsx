@@ -67,19 +67,19 @@ export function IncomeFilterBar({
 
   const hasActiveFilters = Boolean(
     filters.search ||
-      filters.dateRange ||
-      filters.accountId ||
-      filters.categoryId ||
-      filters.tag ||
-      filters.status ||
-      filters.minAmount !== null ||
-      filters.maxAmount !== null,
+    filters.dateRange ||
+    filters.accountId ||
+    filters.categoryId ||
+    filters.tag ||
+    filters.status ||
+    filters.minAmount !== null ||
+    filters.maxAmount !== null,
   );
 
   return (
-    <div className="glass-panel rounded-2xl p-4 space-y-3">
-      <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-        <div className="flex-1 min-w-0">
+    <div className="glass-panel space-y-3 rounded-2xl p-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="min-w-0 flex-1">
           <Input
             value={filters.search}
             onChange={(event) => onChange({ ...filters, search: event.target.value })}
@@ -94,25 +94,27 @@ export function IncomeFilterBar({
             onChange={(nextRange) => onChange({ ...filters, dateRange: nextRange })}
           />
 
-          <Select
-            aria-label="Sort income"
-            value={`${filters.sortBy}:${filters.sortOrder}`}
-            onChange={(event) => {
-              const [sortBy, sortOrder] = event.target.value.split(':') as [
-                IncomeSortField,
-                'asc' | 'desc',
-              ];
-              onChange({ ...filters, sortBy, sortOrder });
-            }}
-            options={[
-              { value: 'date:desc', label: 'Newest first' },
-              { value: 'date:asc', label: 'Oldest first' },
-              { value: 'amount:desc', label: 'Highest amount' },
-              { value: 'amount:asc', label: 'Lowest amount' },
-              { value: 'title:asc', label: 'Source A–Z' },
-            ]}
-            className="w-40"
-          />
+          <div className="min-w-[140px] flex-1 sm:w-40 sm:flex-none">
+            <Select
+              aria-label="Sort income"
+              value={`${filters.sortBy}:${filters.sortOrder}`}
+              onChange={(event) => {
+                const [sortBy, sortOrder] = event.target.value.split(':') as [
+                  IncomeSortField,
+                  'asc' | 'desc',
+                ];
+                onChange({ ...filters, sortBy, sortOrder });
+              }}
+              options={[
+                { value: 'date:desc', label: 'Newest first' },
+                { value: 'date:asc', label: 'Oldest first' },
+                { value: 'amount:desc', label: 'Highest amount' },
+                { value: 'amount:asc', label: 'Lowest amount' },
+                { value: 'title:asc', label: 'Source A–Z' },
+              ]}
+              className="w-full"
+            />
+          </div>
 
           <Button
             variant={showAdvanced ? 'primary' : 'secondary'}
@@ -137,7 +139,7 @@ export function IncomeFilterBar({
       </div>
 
       {showAdvanced ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 pt-3 border-t border-line">
+        <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <Select
             aria-label="Filter by account"
             value={filters.accountId}

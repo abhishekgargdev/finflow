@@ -295,18 +295,16 @@ export function CommandPalette({
     return searchQuery.data.groups.map((grp) => ({
       group: grp.group,
       label: grp.label,
-      entries: grp.items.map(
-        (item): SearchHitEntry => ({
-          kind: 'hit',
-          id: `search-opt-${item.group}-${item.id}`,
-          item,
-          run: () => {
-            addRecentSearch(debouncedQuery);
-            handleClose();
-            router.push(item.href);
-          },
-        }),
-      ),
+      entries: grp.items.map((item): SearchHitEntry => ({
+        kind: 'hit',
+        id: `search-opt-${item.group}-${item.id}`,
+        item,
+        run: () => {
+          addRecentSearch(debouncedQuery);
+          handleClose();
+          router.push(item.href);
+        },
+      })),
     }));
   }, [addRecentSearch, debouncedQuery, handleClose, isSearching, router, searchQuery.data]);
 
@@ -317,7 +315,8 @@ export function CommandPalette({
     return [...matchingQuickActions, ...serverGroups.flatMap((g) => g.entries)];
   }, [defaultNavItems, isSearching, matchingQuickActions, serverGroups]);
 
-  const safeActiveIndex = flatOptions.length > 0 ? Math.min(activeIndex, flatOptions.length - 1) : 0;
+  const safeActiveIndex =
+    flatOptions.length > 0 ? Math.min(activeIndex, flatOptions.length - 1) : 0;
 
   useEffect(() => {
     if (!open) return;
@@ -349,7 +348,7 @@ export function CommandPalette({
     <AnimatePresence>
       {open ? (
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center pt-[8vh] sm:pt-[12vh] p-4"
+          className="fixed inset-0 z-50 flex items-start justify-center p-2.5 pt-[6vh] sm:p-4 sm:pt-[12vh]"
           role="dialog"
           aria-modal="true"
           aria-label="Global search and command palette"
@@ -368,13 +367,13 @@ export function CommandPalette({
             initial="hidden"
             animate="visible"
             exit="exit"
-            className="relative z-10 w-full max-w-2xl glass-elevated rounded-2xl border border-line-strong shadow-float overflow-hidden"
+            className="glass-elevated relative z-10 w-full max-w-2xl overflow-hidden rounded-2xl border border-line-strong shadow-float"
           >
-            <div className="flex items-center gap-3 px-4 h-14 border-b border-line">
+            <div className="flex h-14 items-center gap-3 border-b border-line px-4">
               {searchQuery.isFetching ? (
-                <Loader2 className="h-4 w-4 text-accent animate-spin shrink-0" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" aria-hidden="true" />
               ) : (
-                <Search className="h-4 w-4 text-fg-muted shrink-0" aria-hidden="true" />
+                <Search className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden="true" />
               )}
               <input
                 ref={inputRef}
@@ -402,12 +401,12 @@ export function CommandPalette({
                     inputRef.current?.focus();
                   }}
                   aria-label="Clear search"
-                  className="p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-subtle cursor-pointer"
+                  className="cursor-pointer rounded-lg p-1.5 text-fg-muted hover:bg-surface-subtle hover:text-fg"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               ) : null}
-              <kbd className="hidden sm:inline-flex items-center rounded-md border border-line px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">
+              <kbd className="hidden items-center rounded-md border border-line px-1.5 py-0.5 text-[10px] font-medium text-fg-muted sm:inline-flex">
                 ESC
               </kbd>
             </div>
@@ -415,18 +414,18 @@ export function CommandPalette({
             <div
               id="command-palette-listbox"
               role="listbox"
-              className="max-h-[62vh] overflow-y-auto p-2 space-y-3"
+              className="max-h-[62vh] space-y-3 overflow-y-auto p-2"
             >
               {!isSearching && recent.length > 0 ? (
                 <div>
                   <div className="flex items-center justify-between px-3 py-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                    <p className="text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
                       Recent Searches
                     </p>
                     <button
                       type="button"
                       onClick={clearRecentSearches}
-                      className="text-[11px] text-fg-muted hover:text-fg cursor-pointer"
+                      className="cursor-pointer text-[11px] text-fg-muted hover:text-fg"
                     >
                       Clear
                     </button>
@@ -444,7 +443,7 @@ export function CommandPalette({
                             setDebouncedQuery(term);
                             setActiveIndex(0);
                           }}
-                          className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 hover:text-accent cursor-pointer"
+                          className="inline-flex cursor-pointer items-center gap-1.5 py-1 pr-1 pl-2.5 hover:text-accent"
                         >
                           <Clock className="h-3 w-3 text-fg-muted" aria-hidden="true" />
                           <span>{term}</span>
@@ -453,7 +452,7 @@ export function CommandPalette({
                           type="button"
                           onClick={() => removeRecentSearch(term)}
                           aria-label={`Remove ${term}`}
-                          className="pr-2 py-1 text-fg-muted hover:text-fg cursor-pointer"
+                          className="cursor-pointer py-1 pr-2 text-fg-muted hover:text-fg"
                         >
                           <X className="h-3 w-3" aria-hidden="true" />
                         </button>
@@ -465,7 +464,7 @@ export function CommandPalette({
 
               {matchingQuickActions.length > 0 ? (
                 <div>
-                  <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                  <p className="px-3 py-1 text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
                     Quick Actions
                   </p>
                   <div className="space-y-0.5">
@@ -482,21 +481,21 @@ export function CommandPalette({
                           onMouseEnter={() => setActiveIndex(idx)}
                           onClick={item.run}
                           className={cn(
-                            'w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer min-h-[44px]',
+                            'flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors',
                             active ? 'bg-accent-soft text-fg' : 'text-fg hover:bg-surface-subtle',
                           )}
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <span className="h-8 w-8 rounded-lg bg-surface-subtle flex items-center justify-center shrink-0">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-subtle">
                               {item.icon}
                             </span>
                             <div className="min-w-0">
-                              <p className="text-sm font-medium truncate">{item.label}</p>
-                              <p className="text-xs text-fg-muted truncate">{item.description}</p>
+                              <p className="truncate text-sm font-medium">{item.label}</p>
+                              <p className="truncate text-xs text-fg-muted">{item.description}</p>
                             </div>
                           </div>
                           {item.shortcut ? (
-                            <kbd className="hidden sm:inline-flex items-center rounded border border-line px-1.5 py-0.5 text-[10px] font-medium text-fg-muted shrink-0">
+                            <kbd className="hidden shrink-0 items-center rounded border border-line px-1.5 py-0.5 text-[10px] font-medium text-fg-muted sm:inline-flex">
                               {item.shortcut}
                             </kbd>
                           ) : null}
@@ -508,12 +507,12 @@ export function CommandPalette({
               ) : null}
 
               {isSearching && searchQuery.isError ? (
-                <div className="px-3 py-6 text-center space-y-2">
+                <div className="space-y-2 px-3 py-6 text-center">
                   <p className="text-xs text-loss">Search request failed. Check your connection.</p>
                   <button
                     type="button"
                     onClick={() => void searchQuery.refetch()}
-                    className="text-xs font-medium text-accent hover:underline cursor-pointer"
+                    className="cursor-pointer text-xs font-medium text-accent hover:underline"
                   >
                     Retry search
                   </button>
@@ -523,7 +522,7 @@ export function CommandPalette({
               {isSearching
                 ? serverGroups.map((grp) => (
                     <div key={grp.group}>
-                      <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                      <p className="px-3 py-1 text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
                         {grp.label}
                       </p>
                       <div className="space-y-0.5">
@@ -546,7 +545,7 @@ export function CommandPalette({
 
               {!isSearching ? (
                 <div>
-                  <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                  <p className="px-3 py-1 text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
                     Pages
                   </p>
                   <div className="space-y-0.5">
@@ -563,15 +562,17 @@ export function CommandPalette({
                           onMouseEnter={() => setActiveIndex(idx)}
                           onClick={item.run}
                           className={cn(
-                            'w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer min-h-[44px]',
+                            'flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors',
                             active ? 'bg-accent-soft text-fg' : 'text-fg hover:bg-surface-subtle',
                           )}
                         >
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex min-w-0 items-center gap-3">
                             {item.icon}
-                            <span className="text-sm font-medium truncate">{item.label}</span>
+                            <span className="truncate text-sm font-medium">{item.label}</span>
                           </div>
-                          <span className="text-xs text-fg-muted shrink-0">{item.href}</span>
+                          <span className="hidden shrink-0 text-xs text-fg-muted sm:inline">
+                            {item.href}
+                          </span>
                         </button>
                       );
                     })}
@@ -579,20 +580,26 @@ export function CommandPalette({
                 </div>
               ) : null}
 
-              {isSearching && !searchQuery.isFetching && !searchQuery.isError && flatOptions.length === 0 ? (
-                <div className="py-8 px-4 flex flex-col items-center text-center gap-2.5">
+              {isSearching &&
+              !searchQuery.isFetching &&
+              !searchQuery.isError &&
+              flatOptions.length === 0 ? (
+                <div className="flex flex-col items-center gap-2.5 px-4 py-8 text-center">
                   <IllustrationFrame size="sm" tone="info" floating={false}>
                     <Illustration name="searchNotFound" size="xs" decorative animated={false} />
                   </IllustrationFrame>
-                  <p className="text-sm font-medium text-fg">No matches for &ldquo;{debouncedQuery}&rdquo;</p>
-                  <p className="text-xs text-fg-muted max-w-xs">
-                    Try searching a merchant, account name, stock symbol, loan counterparty, or page.
+                  <p className="text-sm font-medium text-fg">
+                    No matches for &ldquo;{debouncedQuery}&rdquo;
+                  </p>
+                  <p className="max-w-xs text-xs text-fg-muted">
+                    Try searching a merchant, account name, stock symbol, loan counterparty, or
+                    page.
                   </p>
                 </div>
               ) : null}
             </div>
 
-            <div className="hidden sm:flex items-center justify-between px-4 py-2.5 border-t border-line bg-surface-subtle/40 text-[11px] text-fg-muted">
+            <div className="hidden items-center justify-between border-t border-line bg-surface-subtle/40 px-4 py-2.5 text-[11px] text-fg-muted sm:flex">
               <div className="flex items-center gap-3">
                 <span className="inline-flex items-center gap-1">
                   <kbd className="rounded border border-line px-1">↑</kbd>

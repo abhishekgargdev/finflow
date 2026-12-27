@@ -1,12 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { scaleIn } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
@@ -87,7 +82,7 @@ export function Popover({
             animate="visible"
             exit="exit"
             className={cn(
-              'absolute top-full mt-2 z-50 min-w-[240px] glass-elevated rounded-2xl p-4 shadow-float',
+              'glass-elevated absolute top-full z-50 mt-2 max-w-[calc(100vw-1.5rem)] min-w-[min(240px,calc(100vw-1.5rem))] rounded-2xl p-4 shadow-float',
               align === 'right' ? 'right-0' : 'left-0',
               className,
             )}

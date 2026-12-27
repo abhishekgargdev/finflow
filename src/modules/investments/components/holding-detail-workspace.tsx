@@ -1,17 +1,5 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import {
   ArrowLeft,
   Clock,
@@ -22,12 +10,24 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useMemo, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { AmountText } from '@/components/common/amount-text';
 import { ChartCard } from '@/components/common/chart-card';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { EmptyState } from '@/components/common/empty-state';
-import { InvestmentAssetGlyph } from '@/components/illustrations';
 import { ErrorState } from '@/components/common/error-state';
+import { InvestmentAssetGlyph } from '@/components/illustrations';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -103,7 +103,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
   if (isLoading) {
     return (
       <div className="space-y-5">
-        <Skeleton className="h-12 w-72 rounded-xl" />
+        <Skeleton className="h-12 w-72 max-w-full rounded-xl" />
         <Skeleton className="h-72 w-full rounded-2xl" />
         <Skeleton className="h-48 w-full rounded-2xl" />
       </div>
@@ -127,17 +127,17 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
   return (
     <div className="space-y-6">
       {/* Breadcrumb & Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div className="space-y-1">
           <Link
             href={ROUTES.INVESTMENTS}
-            className="inline-flex items-center gap-1.5 text-xs text-fg-muted hover:text-fg transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs text-fg-muted transition-colors hover:text-fg"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Back to Investments</span>
           </Link>
           <div className="flex items-center gap-3">
-            <span className="h-10 w-10 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
               <InvestmentAssetGlyph assetType={holding.assetType} className="h-5 w-5" />
             </span>
             <div className="flex flex-wrap items-baseline gap-2.5">
@@ -148,7 +148,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
               </span>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm font-mono tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 font-mono text-sm tabular-nums">
             <span className="text-xl font-semibold text-fg">
               {formatMoney(holding.currentPriceMinor, { currency: holding.currency })}
             </span>
@@ -166,7 +166,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
               {holding.dayChangePercent.toFixed(2)}% today
             </span>
             {holding.isStalePrice ? (
-              <span className="inline-flex items-center gap-1 text-xs font-sans text-amber-400">
+              <span className="inline-flex items-center gap-1 font-sans text-xs text-amber-400">
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{holding.staleReason ?? 'Stale cached quote'}</span>
               </span>
@@ -199,22 +199,22 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
       </div>
 
       {/* Key Position Metrics Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         <Card className="p-3.5">
           <div className="text-[11px] text-fg-muted">Quantity</div>
-          <div className="text-sm font-semibold font-mono tabular-nums text-fg mt-0.5">
+          <div className="mt-0.5 font-mono text-sm font-semibold text-fg tabular-nums">
             {holding.quantity.toLocaleString()}
           </div>
         </Card>
         <Card className="p-3.5">
           <div className="text-[11px] text-fg-muted">Avg Cost</div>
-          <div className="text-sm font-semibold font-mono tabular-nums text-fg mt-0.5">
+          <div className="mt-0.5 font-mono text-sm font-semibold text-fg tabular-nums">
             {formatMoney(holding.avgBuyPriceMinor, { currency: holding.currency })}
           </div>
         </Card>
         <Card className="p-3.5">
           <div className="text-[11px] text-fg-muted">Current Value</div>
-          <div className="text-sm font-semibold font-mono tabular-nums text-fg mt-0.5">
+          <div className="mt-0.5 font-mono text-sm font-semibold text-fg tabular-nums">
             {formatMoney(holding.currentValueMinor, { currency: holding.currency })}
           </div>
         </Card>
@@ -242,7 +242,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
         </Card>
         <Card className="p-3.5">
           <div className="text-[11px] text-fg-muted">XIRR</div>
-          <div className="text-sm font-semibold font-mono tabular-nums text-fg mt-0.5">
+          <div className="mt-0.5 font-mono text-sm font-semibold text-fg tabular-nums">
             {holding.xirrPercent !== null
               ? `${holding.xirrPercent >= 0 ? '+' : ''}${holding.xirrPercent.toFixed(2)}%`
               : '—'}
@@ -250,7 +250,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
         </Card>
         <Card className="p-3.5">
           <div className="text-[11px] text-fg-muted">Charges · Div/Int</div>
-          <div className="text-xs font-mono tabular-nums text-fg mt-0.5">
+          <div className="mt-0.5 font-mono text-xs text-fg tabular-nums">
             {formatMoney(holding.totalFeesMinor, { currency: holding.currency })} ·{' '}
             {formatMoney(holding.totalDividendInterestMinor, { currency: holding.currency })}
           </div>
@@ -262,13 +262,13 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
         title="Price Trend"
         description={`Provider: ${holding.priceProvider}`}
         action={
-          <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted/40 p-0.5">
+          <div className="bg-surface-muted/40 inline-flex items-center gap-1 rounded-lg border border-line p-0.5">
             {PRICE_CHART_RANGES.map((r) => (
               <button
                 key={r}
                 type="button"
                 onClick={() => setRange(r)}
-                className={`px-2.5 py-1 text-xs font-mono font-medium rounded-md transition-colors ${
+                className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
                   range === r ? 'bg-accent text-white' : 'text-fg-muted hover:text-fg'
                 }`}
               >
@@ -328,7 +328,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="h-44 flex items-center justify-center text-xs text-fg-muted">
+          <div className="flex h-44 items-center justify-center text-xs text-fg-muted">
             Historical chart points will populate as market snapshots are fetched.
           </div>
         )}
@@ -336,7 +336,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
 
       {/* Buy / Sell / SIP / Dividend History */}
       <Card className="overflow-hidden">
-        <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+        <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 className="text-sm font-semibold text-fg">
             Transaction History ({transactions.length})
           </h2>
@@ -357,53 +357,56 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
+            <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-line text-xs text-fg-muted">
-                  <th className="py-2.5 px-4 font-medium">Date</th>
-                  <th className="py-2.5 px-3 font-medium">Type</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Qty</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Price / Payout</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Fees</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Total</th>
-                  <th className="py-2.5 px-4 font-medium text-right">Action</th>
+                  <th className="px-4 py-2.5 font-medium">Date</th>
+                  <th className="px-3 py-2.5 font-medium">Type</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Qty</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Price / Payout</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Fees</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Total</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {transactions.map((tx) => (
                   <tr key={tx.id} className="hover:bg-surface-muted/30">
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-xs text-fg-muted">
+                    <td className="px-4 py-2.5 font-mono text-xs text-fg-muted tabular-nums">
                       {tx.date.slice(0, 10)}
                     </td>
-                    <td className="py-2.5 px-3 text-xs font-medium uppercase text-fg">
+                    <td className="px-3 py-2.5 text-xs font-medium text-fg uppercase">
                       {tx.type}
                       {tx.linkedIncomeId ? (
-                        <span className="text-emerald-400 font-normal normal-case">
+                        <span className="font-normal text-emerald-400 normal-case">
                           {' '}
                           · Synced to Income
                         </span>
                       ) : null}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-fg">
+                    <td className="px-3 py-2.5 text-right font-mono text-xs text-fg tabular-nums">
                       {tx.quantity > 0 ? tx.quantity.toLocaleString() : '—'}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-fg">
+                    <td className="px-3 py-2.5 text-right font-mono text-xs text-fg tabular-nums">
                       {formatMoney(tx.priceMinor, { currency: holding.currency })}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-fg-muted">
+                    <td className="px-3 py-2.5 text-right font-mono text-xs text-fg-muted tabular-nums">
                       {formatMoney(tx.feesMinor, { currency: holding.currency })}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs font-medium text-fg">
+                    <td className="px-3 py-2.5 text-right font-mono text-xs font-medium text-fg tabular-nums">
                       {formatMoney(tx.totalMinor, { currency: holding.currency })}
                     </td>
-                    <td className="py-2.5 px-4 text-right">
+                    <td className="px-4 py-2.5 text-right">
                       <Button
                         size="sm"
                         variant="ghost"
                         aria-label="Delete transaction"
                         onClick={() => setDeleteTxId(tx.id)}
                       >
-                        <Trash2 className="h-3.5 w-3.5 text-fg-muted hover:text-rose-400" aria-hidden="true" />
+                        <Trash2
+                          className="h-3.5 w-3.5 text-fg-muted hover:text-rose-400"
+                          aria-hidden="true"
+                        />
                       </Button>
                     </td>
                   </tr>

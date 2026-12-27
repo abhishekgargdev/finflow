@@ -123,7 +123,7 @@ export function FeedbackModal({ open, onClose }: FeedbackModalProps) {
         {/* Type selector */}
         <fieldset disabled={submitMutation.isPending} className="space-y-2">
           <legend className="text-xs font-medium text-fg-secondary">Feedback type</legend>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-3">
             {FEEDBACK_TYPES.map((option) => {
               const Icon = FEEDBACK_ICONS[option];
               const selected = type === option;
@@ -134,10 +134,10 @@ export function FeedbackModal({ open, onClose }: FeedbackModalProps) {
                   onClick={() => setType(option)}
                   aria-pressed={selected}
                   className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer min-h-[44px]',
+                    'flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors',
                     selected
                       ? 'border-accent bg-accent-soft text-accent'
-                      : 'border-line bg-surface text-fg-muted hover:text-fg hover:bg-surface-subtle',
+                      : 'border-line bg-surface text-fg-muted hover:bg-surface-subtle hover:text-fg',
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -151,12 +151,13 @@ export function FeedbackModal({ open, onClose }: FeedbackModalProps) {
         {/* Message */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="finflow-feedback-message" className="text-xs font-medium text-fg-secondary">
+            <label
+              htmlFor="finflow-feedback-message"
+              className="text-xs font-medium text-fg-secondary"
+            >
               {activeMeta.label}
             </label>
-            <span className="text-[11px] text-fg-muted tabular-nums">
-              {remainingChars} left
-            </span>
+            <span className="text-[11px] text-fg-muted tabular-nums">{remainingChars} left</span>
           </div>
           <Textarea
             id="finflow-feedback-message"
@@ -177,7 +178,8 @@ export function FeedbackModal({ open, onClose }: FeedbackModalProps) {
         {/* Optional screenshot */}
         <div className="space-y-1.5">
           <span className="block text-xs font-medium text-fg-secondary">
-            Screenshot <span className="text-fg-muted font-normal">(optional, PNG/JPG/WebP, max 2 MB)</span>
+            Screenshot{' '}
+            <span className="font-normal text-fg-muted">(optional, PNG/JPG/WebP, max 2 MB)</span>
           </span>
           <input
             ref={fileInputRef}
@@ -192,9 +194,10 @@ export function FeedbackModal({ open, onClose }: FeedbackModalProps) {
           {screenshot ? (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-subtle/60 px-3.5 py-2.5">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-fg truncate">{screenshot.name}</p>
+                <p className="truncate text-xs font-medium text-fg">{screenshot.name}</p>
                 <p className="text-[11px] text-fg-muted tabular-nums">
-                  {(screenshot.size / 1024).toFixed(0)} KB · {screenshot.type.replace('image/', '').toUpperCase()}
+                  {(screenshot.size / 1024).toFixed(0)} KB ·{' '}
+                  {screenshot.type.replace('image/', '').toUpperCase()}
                 </p>
               </div>
               <button
@@ -205,7 +208,7 @@ export function FeedbackModal({ open, onClose }: FeedbackModalProps) {
                   if (fileInputRef.current) fileInputRef.current.value = '';
                 }}
                 aria-label="Remove screenshot"
-                className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-loss hover:bg-loss/10 transition-colors cursor-pointer shrink-0"
+                className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-loss/10 hover:text-loss"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -214,8 +217,8 @@ export function FeedbackModal({ open, onClose }: FeedbackModalProps) {
             <label
               htmlFor="finflow-feedback-screenshot"
               className={cn(
-                'flex items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 py-3 text-xs font-medium text-fg-muted hover:text-fg hover:border-line-strong hover:bg-surface-subtle/50 transition-colors cursor-pointer min-h-[44px]',
-                submitMutation.isPending && 'opacity-50 pointer-events-none',
+                'flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 py-3 text-xs font-medium text-fg-muted transition-colors hover:border-line-strong hover:bg-surface-subtle/50 hover:text-fg',
+                submitMutation.isPending && 'pointer-events-none opacity-50',
               )}
             >
               <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -226,12 +229,13 @@ export function FeedbackModal({ open, onClose }: FeedbackModalProps) {
         </div>
 
         {/* Auto-attached context line */}
-        <p className="text-[11px] text-fg-muted tabular-nums pt-1">
-          Context attached automatically: <span className="font-mono text-fg-secondary">{pathname}</span> ·{' '}
+        <p className="pt-1 text-[11px] text-fg-muted tabular-nums">
+          Context attached automatically:{' '}
+          <span className="font-mono text-fg-secondary">{pathname}</span> ·{' '}
           <span className="font-mono text-fg-secondary">v{APP_CONFIG.VERSION}</span>
         </p>
 
-        <div className="pt-3 border-t border-line flex items-center justify-end gap-2.5">
+        <div className="flex items-center justify-end gap-2.5 border-t border-line pt-3">
           <Button
             type="button"
             variant="ghost"

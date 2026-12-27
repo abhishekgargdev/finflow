@@ -1,14 +1,6 @@
 'use client';
 
-import {
-  Calendar,
-  ExternalLink,
-  FileText,
-  History,
-  Pencil,
-  Sparkles,
-  Trash2,
-} from 'lucide-react';
+import { Calendar, ExternalLink, FileText, History, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { AmountText } from '@/components/common/amount-text';
 import { Button } from '@/components/ui/button';
@@ -67,16 +59,16 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
   return (
     <div className="space-y-6">
       {/* Core Valuation Summary */}
-      <div className="grid grid-cols-2 gap-4 pb-5 border-b border-line">
+      <div className="grid grid-cols-1 gap-4 border-b border-line pb-5 min-[380px]:grid-cols-2">
         <div>
           <p className="text-xs text-fg-muted">Current Value</p>
           <AmountText
             minorUnits={asset.currentValue}
             currency={asset.currency}
             kind="neutral"
-            className="text-xl font-semibold text-fg mt-0.5 block"
+            className="mt-0.5 block text-xl font-semibold text-fg"
           />
-          <p className="text-[11px] text-fg-muted mt-0.5">
+          <p className="mt-0.5 text-[11px] text-fg-muted">
             Valued {asset.daysSinceLastValuation}d ago
           </p>
         </div>
@@ -86,22 +78,23 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
             minorUnits={asset.gainLossMinor}
             currency={asset.currency}
             showSign
-            className="text-xl font-semibold mt-0.5 block"
+            className="mt-0.5 block text-xl font-semibold"
           />
-          <p className="text-[11px] text-fg-muted mt-0.5 tabular-nums">
+          <p className="mt-0.5 text-[11px] text-fg-muted tabular-nums">
             {asset.gainLossPercent > 0 ? '+' : ''}
-            {asset.gainLossPercent}% · Cost {formatMoney(asset.purchaseValue, { currency: asset.currency })}
+            {asset.gainLossPercent}% · Cost{' '}
+            {formatMoney(asset.purchaseValue, { currency: asset.currency })}
           </p>
         </div>
         <div>
           <p className="text-xs text-fg-muted">Rate-Projected Book Value</p>
-          <p className="text-sm font-medium text-fg tabular-nums mt-0.5">
+          <p className="mt-0.5 text-sm font-medium text-fg tabular-nums">
             {formatMoney(asset.projectedValueMinor, { currency: asset.currency })}
           </p>
         </div>
         <div>
           <p className="text-xs text-fg-muted">Configured Annual Rate</p>
-          <p className="text-sm font-medium text-fg tabular-nums mt-0.5">
+          <p className="mt-0.5 text-sm font-medium text-fg tabular-nums">
             {asset.appreciationRate
               ? `+${asset.appreciationRate}% appreciation`
               : asset.depreciationRate
@@ -112,9 +105,9 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
       </div>
 
       {/* Quick Manual Valuation Log */}
-      <form onSubmit={handleRecordValuation} className="space-y-3 pb-5 border-b border-line">
+      <form onSubmit={handleRecordValuation} className="space-y-3 border-b border-line pb-5">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+          <h3 className="text-xs font-semibold tracking-wider text-fg-muted uppercase">
             Log Manual Valuation
           </h3>
           {asset.needsValuationReview ? (
@@ -146,9 +139,9 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
       </form>
 
       {/* On-Demand AI Valuation Checklist */}
-      <div className="space-y-3 pb-5 border-b border-line">
+      <div className="space-y-3 border-b border-line pb-5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+          <h3 className="text-xs font-semibold tracking-wider text-fg-muted uppercase">
             AI Valuation Check
           </h3>
           <Button
@@ -163,14 +156,14 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
         </div>
 
         {aiReview ? (
-          <div className="rounded-xl border border-line bg-surface-subtle p-3.5 space-y-2.5 text-xs">
-            <p className="text-fg leading-relaxed">{aiReview.summary}</p>
-            <ul className="space-y-1.5 list-disc pl-4 text-fg-muted">
+          <div className="space-y-2.5 rounded-xl border border-line bg-surface-subtle p-3.5 text-xs">
+            <p className="leading-relaxed text-fg">{aiReview.summary}</p>
+            <ul className="list-disc space-y-1.5 pl-4 text-fg-muted">
               {aiReview.checklist.map((step, i) => (
                 <li key={i}>{step}</li>
               ))}
             </ul>
-            <p className="text-[11px] text-fg-muted pt-1 border-t border-line">
+            <p className="border-t border-line pt-1 text-[11px] text-fg-muted">
               {aiReview.disclaimer}
             </p>
           </div>
@@ -183,7 +176,7 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
 
       {/* Valuation History */}
       <div className="space-y-2.5">
-        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-fg-muted">
+        <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-fg-muted uppercase">
           <History className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Valuation History ({asset.valuationHistory.length})</span>
         </div>
@@ -191,19 +184,19 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
           {asset.valuationHistory.map((entry, idx) => (
             <li
               key={`${entry.valuedAt}-${idx}`}
-              className="flex items-start justify-between gap-3 py-2 border-b border-line last:border-b-0 text-xs"
+              className="flex items-start justify-between gap-3 border-b border-line py-2 text-xs last:border-b-0"
             >
               <div className="min-w-0">
                 <p className="font-medium text-fg capitalize">{entry.source} valuation</p>
                 {entry.notes ? (
-                  <p className="text-fg-muted truncate mt-0.5">{entry.notes}</p>
+                  <p className="mt-0.5 truncate text-fg-muted">{entry.notes}</p>
                 ) : null}
               </div>
-              <div className="text-right shrink-0">
+              <div className="shrink-0 text-right">
                 <p className="font-semibold text-fg tabular-nums">
                   {formatMoney(entry.valueMinor, { currency: asset.currency })}
                 </p>
-                <p className="text-[11px] text-fg-muted flex items-center justify-end gap-1 mt-0.5">
+                <p className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-fg-muted">
                   <Calendar className="h-3 w-3" aria-hidden="true" />
                   {formatDate(entry.valuedAt)}
                 </p>
@@ -215,8 +208,8 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
 
       {/* Documents & Notes */}
       {asset.documents.length > 0 ? (
-        <div className="space-y-2 pt-2 border-t border-line">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+        <div className="space-y-2 border-t border-line pt-2">
+          <h3 className="text-xs font-semibold tracking-wider text-fg-muted uppercase">
             Attached Documents
           </h3>
           <ul className="space-y-1.5">
@@ -226,7 +219,7 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
                   href={doc.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-2 rounded-lg bg-surface-subtle px-3 py-2 text-xs text-fg hover:text-accent transition-colors"
+                  className="flex items-center justify-between gap-2 rounded-lg bg-surface-subtle px-3 py-2 text-xs text-fg transition-colors hover:text-accent"
                 >
                   <span className="flex items-center gap-2 truncate">
                     <FileText className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
@@ -241,23 +234,16 @@ function AssetDetailBody({ asset }: { asset: AssetDTO }) {
       ) : null}
 
       {asset.notes ? (
-        <div className="space-y-1 pt-2 border-t border-line">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">Notes</h3>
-          <p className="text-xs text-fg-muted whitespace-pre-wrap leading-relaxed">
-            {asset.notes}
-          </p>
+        <div className="space-y-1 border-t border-line pt-2">
+          <h3 className="text-xs font-semibold tracking-wider text-fg-muted uppercase">Notes</h3>
+          <p className="text-xs leading-relaxed whitespace-pre-wrap text-fg-muted">{asset.notes}</p>
         </div>
       ) : null}
     </div>
   );
 }
 
-export function AssetDetailDrawer({
-  asset,
-  onClose,
-  onEdit,
-  onDelete,
-}: AssetDetailDrawerProps) {
+export function AssetDetailDrawer({ asset, onClose, onEdit, onDelete }: AssetDetailDrawerProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const meta = asset ? PHYSICAL_ASSET_TYPE_META[asset.type] : null;
 
@@ -267,10 +253,12 @@ export function AssetDetailDrawer({
         open={Boolean(asset)}
         onClose={onClose}
         title={asset?.name ?? 'Asset Details'}
-        description={meta ? `${meta.label} · Purchased ${formatDate(asset!.purchaseDate)}` : undefined}
+        description={
+          meta ? `${meta.label} · Purchased ${formatDate(asset!.purchaseDate)}` : undefined
+        }
         footer={
           asset ? (
-            <div className="flex items-center justify-between w-full gap-2">
+            <div className="flex w-full items-center justify-between gap-2">
               <Button
                 variant="ghost"
                 size="sm"

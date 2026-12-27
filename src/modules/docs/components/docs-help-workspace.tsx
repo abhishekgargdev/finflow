@@ -14,11 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ROUTES } from '@/constants/routes';
 import { cn } from '@/lib/utils';
 import { useUpdateOnboardingMutation } from '@/modules/onboarding/hooks';
-import {
-  resolveDocSlugFromRelativeHref,
-  type DocCatalogEntry,
-  type DocCategory,
-} from '../catalog';
+import { resolveDocSlugFromRelativeHref, type DocCatalogEntry, type DocCategory } from '../catalog';
 import type { DocHeading } from '../reader';
 
 export interface DocsHelpWorkspaceProps {
@@ -51,7 +47,9 @@ function extractPlainText(node: ReactNode): string {
 function isSafeExternalHref(href: string): boolean {
   try {
     const parsed = new URL(href);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:';
+    return (
+      parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:'
+    );
   } catch {
     return false;
   }
@@ -74,16 +72,16 @@ function CodeBlock({ className, children }: { className?: string; children?: Rea
   };
 
   return (
-    <div className="my-4 rounded-xl border border-line bg-surface-subtle overflow-hidden">
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-line text-xs text-fg-muted">
-        <span className="inline-flex items-center gap-1.5 font-mono uppercase tracking-wider text-[11px]">
+    <div className="my-4 overflow-hidden rounded-xl border border-line bg-surface-subtle">
+      <div className="flex items-center justify-between border-b border-line px-3.5 py-2 text-xs text-fg-muted">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-wider uppercase">
           <FileCode2 className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
           {language === 'mermaid' ? 'Mermaid Architecture Diagram' : language}
         </span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg cursor-pointer px-2 py-1 rounded-md hover:bg-surface"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-surface hover:text-fg"
         >
           {copied ? (
             <>
@@ -98,7 +96,7 @@ function CodeBlock({ className, children }: { className?: string; children?: Rea
           )}
         </button>
       </div>
-      <pre className="p-4 overflow-x-auto text-xs leading-relaxed font-mono text-fg">
+      <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-fg">
         <code>{raw}</code>
       </pre>
     </div>
@@ -110,11 +108,11 @@ export function DocsHelpSkeleton() {
     <div className="space-y-6">
       <div className="space-y-2 pb-6">
         <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-4 w-96" />
+        <Skeleton className="h-4 w-96 max-w-full" />
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Skeleton className="lg:col-span-3 h-[420px] rounded-2xl" />
-        <Skeleton className="lg:col-span-9 h-[560px] rounded-2xl" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <Skeleton className="h-[420px] rounded-2xl lg:col-span-3" />
+        <Skeleton className="h-[560px] rounded-2xl lg:col-span-9" />
       </div>
     </div>
   );
@@ -185,7 +183,7 @@ export function DocsHelpWorkspace({
               href={ROUTES.ONBOARDING}
               className={buttonVariants({ variant: 'primary', size: 'sm' })}
             >
-              <Play className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              <Play className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
               Guided Setup
             </Link>
           </div>
@@ -201,8 +199,8 @@ export function DocsHelpWorkspace({
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <aside className="hidden lg:block lg:col-span-3 sticky top-6 rounded-2xl border border-line bg-surface p-4 space-y-4 max-h-[calc(100dvh-7rem)] overflow-y-auto">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <aside className="sticky top-6 hidden max-h-[calc(100dvh-7rem)] space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-4 lg:col-span-3 lg:block">
           <Input
             value={filterQuery}
             onChange={(e) => setFilterQuery(e.target.value)}
@@ -212,13 +210,13 @@ export function DocsHelpWorkspace({
 
           <nav aria-label="Documentation index" className="space-y-5">
             {grouped.length === 0 ? (
-              <p className="text-xs text-fg-muted px-2 py-4 text-center">
+              <p className="px-2 py-4 text-center text-xs text-fg-muted">
                 No guides match &ldquo;{filterQuery}&rdquo;.
               </p>
             ) : (
               grouped.map((group) => (
                 <div key={group.category} className="space-y-1">
-                  <p className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+                  <p className="px-2.5 text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
                     {group.category}
                   </p>
                   <ul className="space-y-0.5">
@@ -231,8 +229,8 @@ export function DocsHelpWorkspace({
                             className={cn(
                               'block rounded-xl px-3 py-2 text-sm transition-colors',
                               isActive
-                                ? 'bg-accent-soft text-accent font-medium'
-                                : 'text-fg-muted hover:text-fg hover:bg-surface-subtle',
+                                ? 'bg-accent-soft font-medium text-accent'
+                                : 'text-fg-muted hover:bg-surface-subtle hover:text-fg',
                             )}
                           >
                             {item.title}
@@ -247,20 +245,20 @@ export function DocsHelpWorkspace({
           </nav>
         </aside>
 
-        <article className="lg:col-span-9 xl:col-span-7 rounded-2xl border border-line bg-surface p-6 sm:p-8 min-w-0">
-          <div className="flex items-center gap-2 text-xs text-fg-muted pb-4 mb-6 border-b border-line">
-            <BookOpen className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
+        <article className="min-w-0 rounded-2xl border border-line bg-surface p-6 sm:p-8 lg:col-span-9 xl:col-span-7">
+          <div className="mb-6 flex items-center gap-2 border-b border-line pb-4 text-xs text-fg-muted">
+            <BookOpen className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
             <span>{activeEntry.category}</span>
             <span>·</span>
             <span className="font-mono">{activeEntry.relativePath}</span>
           </div>
 
-          <div className="space-y-4 text-sm text-fg leading-relaxed break-words">
+          <div className="space-y-4 text-sm leading-relaxed break-words text-fg">
             <Markdown
               remarkPlugins={[remarkGfm]}
               components={{
                 h1: ({ children }) => (
-                  <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-fg pb-2 border-b border-line">
+                  <h1 className="border-b border-line pb-2 text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
                     {children}
                   </h1>
                 ),
@@ -269,7 +267,7 @@ export function DocsHelpWorkspace({
                   return (
                     <h2
                       id={id}
-                      className="scroll-mt-24 text-xl font-semibold tracking-tight text-fg pt-6 pb-1.5 border-b border-line/60"
+                      className="scroll-mt-24 border-b border-line/60 pt-6 pb-1.5 text-xl font-semibold tracking-tight text-fg"
                     >
                       {children}
                     </h2>
@@ -278,47 +276,42 @@ export function DocsHelpWorkspace({
                 h3: ({ children }) => {
                   const id = headingIdFromChildren(children);
                   return (
-                    <h3
-                      id={id}
-                      className="scroll-mt-24 text-base font-semibold text-fg pt-4"
-                    >
+                    <h3 id={id} className="scroll-mt-24 pt-4 text-base font-semibold text-fg">
                       {children}
                     </h3>
                   );
                 },
-                p: ({ children }) => (
-                  <p className="text-sm text-fg/90 leading-7">{children}</p>
-                ),
+                p: ({ children }) => <p className="text-sm leading-7 text-fg/90">{children}</p>,
                 ul: ({ children }) => (
-                  <ul className="list-disc pl-5 space-y-1.5 text-fg/90">{children}</ul>
+                  <ul className="list-disc space-y-1.5 pl-5 text-fg/90">{children}</ul>
                 ),
                 ol: ({ children }) => (
-                  <ol className="list-decimal pl-5 space-y-1.5 text-fg/90">{children}</ol>
+                  <ol className="list-decimal space-y-1.5 pl-5 text-fg/90">{children}</ol>
                 ),
                 li: ({ children }) => <li className="leading-6">{children}</li>,
                 blockquote: ({ children }) => (
-                  <blockquote className="border-l-2 border-accent pl-4 py-1 text-fg-muted italic bg-surface-subtle/40 rounded-r-lg">
+                  <blockquote className="rounded-r-lg border-l-2 border-accent bg-surface-subtle/40 py-1 pl-4 text-fg-muted italic">
                     {children}
                   </blockquote>
                 ),
-                hr: () => <hr className="border-line my-6" />,
+                hr: () => <hr className="my-6 border-line" />,
                 table: ({ children }) => (
                   <div className="my-4 overflow-x-auto rounded-xl border border-line">
-                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                    <table className="w-full border-collapse text-left text-xs sm:text-sm">
                       {children}
                     </table>
                   </div>
                 ),
                 thead: ({ children }) => (
-                  <thead className="bg-surface-subtle text-fg font-medium">{children}</thead>
+                  <thead className="bg-surface-subtle font-medium text-fg">{children}</thead>
                 ),
                 th: ({ children }) => (
-                  <th className="px-3.5 py-2.5 border-b border-line font-semibold whitespace-nowrap">
+                  <th className="border-b border-line px-3.5 py-2.5 font-semibold whitespace-nowrap">
                     {children}
                   </th>
                 ),
                 td: ({ children }) => (
-                  <td className="px-3.5 py-2.5 border-b border-line/60 align-top text-fg/90">
+                  <td className="border-b border-line/60 px-3.5 py-2.5 align-top text-fg/90">
                     {children}
                   </td>
                 ),
@@ -329,7 +322,7 @@ export function DocsHelpWorkspace({
                     return <CodeBlock className={className}>{children}</CodeBlock>;
                   }
                   return (
-                    <code className="px-1.5 py-0.5 rounded-md bg-surface-subtle font-mono text-xs text-accent">
+                    <code className="rounded-md bg-surface-subtle px-1.5 py-0.5 font-mono text-xs text-accent">
                       {children}
                     </code>
                   );
@@ -338,7 +331,7 @@ export function DocsHelpWorkspace({
                   const rawHref = href ?? '';
                   if (rawHref.startsWith('#')) {
                     return (
-                      <a href={rawHref} className="text-accent hover:underline font-medium">
+                      <a href={rawHref} className="font-medium text-accent hover:underline">
                         {children}
                       </a>
                     );
@@ -348,7 +341,7 @@ export function DocsHelpWorkspace({
                     return (
                       <Link
                         href={`${ROUTES.HELP}?doc=${mappedSlug}`}
-                        className="text-accent hover:underline font-medium"
+                        className="font-medium text-accent hover:underline"
                       >
                         {children}
                       </Link>
@@ -360,7 +353,7 @@ export function DocsHelpWorkspace({
                         href={rawHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-accent hover:underline font-medium"
+                        className="font-medium text-accent hover:underline"
                       >
                         {children}
                       </a>
@@ -375,8 +368,8 @@ export function DocsHelpWorkspace({
           </div>
         </article>
 
-        <aside className="hidden xl:block xl:col-span-2 sticky top-6 rounded-2xl border border-line bg-surface p-4 max-h-[calc(100dvh-7rem)] overflow-y-auto">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted mb-2.5">
+        <aside className="sticky top-6 hidden max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-4 xl:col-span-2 xl:block">
+          <p className="mb-2.5 text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
             On This Page
           </p>
           {headings.length === 0 ? (
@@ -387,7 +380,7 @@ export function DocsHelpWorkspace({
                 <li key={h.id} className={cn(h.level === 3 && 'pl-3')}>
                   <a
                     href={`#${h.id}`}
-                    className="block text-fg-muted hover:text-accent transition-colors leading-snug"
+                    className="block leading-snug text-fg-muted transition-colors hover:text-accent"
                   >
                     {h.text}
                   </a>

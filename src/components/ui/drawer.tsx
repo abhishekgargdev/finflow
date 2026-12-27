@@ -58,7 +58,7 @@ export function Drawer({
           role="dialog"
           aria-modal="true"
           aria-label={title ?? 'Drawer'}
-          className="fixed inset-0 z-50 flex justify-end items-end md:items-stretch"
+          className="fixed inset-0 z-50 flex items-end justify-end md:items-stretch"
         >
           <motion.div
             variants={fadeIn}
@@ -79,40 +79,36 @@ export function Drawer({
             dragElastic={{ top: 0, bottom: 0.45 }}
             onDragEnd={handleMobileDragEnd}
             className={cn(
-              'relative z-10 w-full glass-elevated flex flex-col shadow-float',
-              isMobile
-                ? 'max-h-[88dvh] rounded-t-3xl'
-                : 'max-w-md h-full rounded-l-2xl border-r-0',
+              'glass-elevated relative z-10 flex w-full flex-col shadow-float',
+              isMobile ? 'max-h-[88dvh] rounded-t-3xl' : 'h-full max-w-md rounded-l-2xl border-r-0',
               className,
             )}
           >
             {isMobile ? (
-              <div className="pt-3 pb-1 flex justify-center cursor-grab active:cursor-grabbing">
+              <div className="flex cursor-grab justify-center pt-3 pb-1 active:cursor-grabbing">
                 <div className="h-1.5 w-10 rounded-full bg-line-strong" />
               </div>
             ) : null}
 
-            <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-line">
-              <div>
+            <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-6">
+              <div className="min-w-0">
                 {title ? <h2 className="text-base font-semibold text-fg">{title}</h2> : null}
-                {description ? (
-                  <p className="text-xs text-fg-muted mt-0.5">{description}</p>
-                ) : null}
+                {description ? <p className="mt-0.5 text-xs text-fg-muted">{description}</p> : null}
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close drawer"
-                className="h-9 w-9 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors shrink-0 cursor-pointer"
+                className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">{children}</div>
 
             {footer ? (
-              <div className="px-6 py-4 border-t border-line flex items-center justify-end gap-2.5">
+              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line px-4 py-4 sm:px-6">
                 {footer}
               </div>
             ) : null}

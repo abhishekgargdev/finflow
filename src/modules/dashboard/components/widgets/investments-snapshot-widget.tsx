@@ -1,7 +1,7 @@
 'use client';
 
+import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
-import { ArrowDownRight, ArrowUpRight, TrendingUp } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { EmptyState } from '@/components/common/empty-state';
 import { Button } from '@/components/ui/button';
@@ -42,24 +42,24 @@ export function InvestmentsSnapshotWidget({ data, currency }: InvestmentsSnapsho
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-3 text-xs tabular-nums">
-        <div>
+      <div className="grid grid-cols-1 gap-2.5 text-xs tabular-nums min-[360px]:grid-cols-3 sm:gap-3">
+        <div className="min-w-0">
           <p className="text-fg-muted">Invested</p>
-          <p className="text-sm font-semibold text-fg mt-0.5">
+          <p className="mt-0.5 truncate text-sm font-semibold text-fg">
             {formatMoney(data.investedMinor, { currency, compact: true })}
           </p>
         </div>
-        <div>
+        <div className="min-w-0">
           <p className="text-fg-muted">Current Value</p>
-          <p className="text-sm font-semibold text-fg mt-0.5">
+          <p className="mt-0.5 truncate text-sm font-semibold text-fg">
             {formatMoney(data.currentValueMinor, { currency, compact: true })}
           </p>
         </div>
-        <div>
+        <div className="min-w-0">
           <p className="text-fg-muted">Total P&amp;L</p>
           <p
             className={cn(
-              'text-sm font-semibold mt-0.5 inline-flex items-center gap-0.5',
+              'mt-0.5 inline-flex items-center gap-0.5 text-sm font-semibold',
               pnlPositive ? 'text-gain' : 'text-loss',
             )}
           >
@@ -69,7 +69,7 @@ export function InvestmentsSnapshotWidget({ data, currency }: InvestmentsSnapsho
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+      <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-2">
         <div className="h-36 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
@@ -108,8 +108,8 @@ export function InvestmentsSnapshotWidget({ data, currency }: InvestmentsSnapsho
         <div className="space-y-2 text-xs">
           {data.topGainer ? (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-fg-muted truncate">Top Gainer</span>
-              <span className="inline-flex items-center gap-0.5 font-medium text-gain tabular-nums shrink-0">
+              <span className="truncate text-fg-muted">Top Gainer</span>
+              <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-gain tabular-nums">
                 <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 {data.topGainer.symbol} +{data.topGainer.pnlPercent.toFixed(1)}%
               </span>
@@ -118,20 +118,20 @@ export function InvestmentsSnapshotWidget({ data, currency }: InvestmentsSnapsho
 
           {data.topLoser ? (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-fg-muted truncate">Top Loser</span>
-              <span className="inline-flex items-center gap-0.5 font-medium text-loss tabular-nums shrink-0">
+              <span className="truncate text-fg-muted">Top Loser</span>
+              <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-loss tabular-nums">
                 <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" />
                 {data.topLoser.symbol} {data.topLoser.pnlPercent.toFixed(1)}%
               </span>
             </div>
           ) : null}
 
-          <div className="pt-1 border-t border-line space-y-1">
+          <div className="space-y-1 border-t border-line pt-1">
             {data.allocation.slice(0, 3).map((slice) => (
               <div key={slice.assetType} className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-fg-secondary truncate">
+                <span className="inline-flex items-center gap-1.5 truncate text-fg-secondary">
                   <span
-                    className="h-2 w-2 rounded-xs shrink-0"
+                    className="h-2 w-2 shrink-0 rounded-xs"
                     style={{ backgroundColor: slice.color }}
                     aria-hidden="true"
                   />

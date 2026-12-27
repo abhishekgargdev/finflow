@@ -77,10 +77,10 @@ export function LoanEmiCalculator({
   const interestSharePct = Math.max(0, Math.round((100 - principalSharePct) * 10) / 10);
 
   return (
-    <Card className="p-5 sm:p-6 space-y-6">
+    <Card className="space-y-6 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center text-accent">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/20 bg-accent/10 text-accent">
             <Calculator className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
@@ -113,9 +113,9 @@ export function LoanEmiCalculator({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Inputs */}
-        <div className="lg:col-span-6 space-y-4">
+        <div className="space-y-4 lg:col-span-6">
           <FieldWrapper label="Loan Principal" htmlFor="emi-calc-principal" required>
             <MoneyInput
               id="emi-calc-principal"
@@ -125,7 +125,7 @@ export function LoanEmiCalculator({
             />
           </FieldWrapper>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FieldWrapper label="Annual Rate (%)" htmlFor="emi-calc-rate">
               <Input
                 id="emi-calc-rate"
@@ -161,18 +161,18 @@ export function LoanEmiCalculator({
         </div>
 
         {/* Right Summary Breakdown */}
-        <div className="lg:col-span-6 rounded-xl border border-line bg-surface-muted/40 p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div className="bg-surface-muted/40 flex flex-col justify-between gap-4 rounded-xl border border-line p-4 sm:p-5 lg:col-span-6">
           <div>
             <p className="text-xs font-medium text-fg-muted">
               Estimated {LOAN_EMI_FREQUENCY_LABELS[frequency]} EMI
             </p>
-            <p className="text-2xl sm:text-3xl font-bold text-fg tabular-nums mt-1">
+            <p className="mt-1 text-2xl font-bold text-fg tabular-nums sm:text-3xl">
               {formatMoney(result.emiMinor, { currency })}
             </p>
           </div>
 
           <div className="space-y-2">
-            <div className="h-2.5 w-full rounded-full bg-surface overflow-hidden flex">
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface">
               <div
                 className="h-full bg-accent transition-all duration-300"
                 style={{ width: `${principalSharePct}%` }}
@@ -185,22 +185,22 @@ export function LoanEmiCalculator({
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+            <div className="grid grid-cols-1 gap-2.5 pt-1 text-xs sm:grid-cols-3 sm:gap-2">
               <div>
                 <p className="text-fg-muted">Principal ({principalSharePct}%)</p>
-                <p className="font-semibold text-fg tabular-nums mt-0.5">
+                <p className="mt-0.5 font-semibold text-fg tabular-nums">
                   {formatMoney(principalMinor, { currency })}
                 </p>
               </div>
               <div>
                 <p className="text-fg-muted">Total Interest ({interestSharePct}%)</p>
-                <p className="font-semibold text-amber-500 tabular-nums mt-0.5">
+                <p className="mt-0.5 font-semibold text-amber-500 tabular-nums">
                   {formatMoney(result.totalInterestMinor, { currency })}
                 </p>
               </div>
               <div>
                 <p className="text-fg-muted">Total Payable</p>
-                <p className="font-semibold text-fg tabular-nums mt-0.5">
+                <p className="mt-0.5 font-semibold text-fg tabular-nums">
                   {formatMoney(result.totalPayableMinor, { currency })}
                 </p>
               </div>
@@ -214,7 +214,7 @@ export function LoanEmiCalculator({
         <button
           type="button"
           onClick={() => setShowSchedule((prev) => !prev)}
-          className="inline-flex items-center gap-2 text-xs font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-md px-1 py-1"
+          className="inline-flex items-center gap-2 rounded-md px-1 py-1 text-xs font-medium text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         >
           {showSchedule ? (
             <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -231,14 +231,14 @@ export function LoanEmiCalculator({
         {showSchedule ? (
           <div className="mt-3 max-h-80 overflow-auto rounded-xl border border-line">
             <table className="w-full text-left text-xs">
-              <thead className="bg-surface-muted/60 text-fg-muted sticky top-0">
+              <thead className="bg-surface-muted/60 sticky top-0 text-fg-muted">
                 <tr>
                   <th className="px-3 py-2.5 font-medium">#</th>
                   <th className="px-3 py-2.5 font-medium">Due Date</th>
-                  <th className="px-3 py-2.5 font-medium text-right">EMI</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Principal</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Interest</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Closing Balance</th>
+                  <th className="px-3 py-2.5 text-right font-medium">EMI</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Principal</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Interest</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Closing Balance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line tabular-nums">

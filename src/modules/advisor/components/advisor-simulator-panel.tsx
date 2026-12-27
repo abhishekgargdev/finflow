@@ -82,17 +82,19 @@ export function AdvisorSimulatorPanel() {
   };
 
   const activeMetrics =
-    aiResult && aiResult.scenario === scenario ? aiResult.summaryMetrics : livePreview.summaryMetrics;
+    aiResult && aiResult.scenario === scenario
+      ? aiResult.summaryMetrics
+      : livePreview.summaryMetrics;
   const activeSeries =
     aiResult && aiResult.scenario === scenario ? aiResult.series : livePreview.series;
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <Card variant="glass" padding="lg" className="lg:col-span-5">
           <form onSubmit={handleRunWithAi} className="space-y-4">
             <div className="space-y-1">
-              <h2 className="text-base font-semibold text-fg flex items-center gap-2">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-fg">
                 <Calculator className="h-4 w-4 text-accent" aria-hidden="true" />
                 What-If Financial Simulator
               </h2>
@@ -137,7 +139,10 @@ export function AdvisorSimulatorPanel() {
 
             {scenario !== 'lump_sum' ? (
               <div className="space-y-1.5">
-                <label htmlFor="sim-monthly" className="block text-xs font-medium text-fg-secondary">
+                <label
+                  htmlFor="sim-monthly"
+                  className="block text-xs font-medium text-fg-secondary"
+                >
                   {scenario === 'loan_prepay'
                     ? 'Extra Monthly Prepayment'
                     : scenario === 'savings_boost'
@@ -155,7 +160,10 @@ export function AdvisorSimulatorPanel() {
 
             {scenario === 'loan_prepay' || scenario === 'emergency_runway' ? (
               <div className="space-y-1.5">
-                <label htmlFor="sim-baseline" className="block text-xs font-medium text-fg-secondary">
+                <label
+                  htmlFor="sim-baseline"
+                  className="block text-xs font-medium text-fg-secondary"
+                >
                   {scenario === 'loan_prepay'
                     ? 'Current Monthly EMI (0 = auto-compute)'
                     : 'Monthly Essential Expenses'}
@@ -229,14 +237,14 @@ export function AdvisorSimulatorPanel() {
           </form>
         </Card>
 
-        <div className="lg:col-span-7 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-4 lg:col-span-7">
+          <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2">
             {activeMetrics.map((metric) => (
-              <Card key={metric.label} variant="glass" padding="md" className="space-y-1">
-                <p className="text-[11px] uppercase tracking-wide text-fg-muted">{metric.label}</p>
+              <Card key={metric.label} variant="glass" padding="md" className="min-w-0 space-y-1">
+                <p className="text-[11px] tracking-wide text-fg-muted uppercase">{metric.label}</p>
                 <p
                   className={cn(
-                    'text-lg sm:text-xl font-bold tabular-nums',
+                    'text-lg font-bold break-words tabular-nums sm:text-xl',
                     metric.tone === 'gain'
                       ? 'text-gain'
                       : metric.tone === 'loss'
@@ -256,11 +264,7 @@ export function AdvisorSimulatorPanel() {
             title="Deterministic Projection Curve"
             description="Calculated purely via integer-minor-unit compounding math. AI never invents or alters these numbers."
           >
-            <SimulatorChart
-              series={activeSeries}
-              scenario={scenario}
-              currency={DEFAULT_CURRENCY}
-            />
+            <SimulatorChart series={activeSeries} scenario={scenario} currency={DEFAULT_CURRENCY} />
           </ChartCard>
 
           {aiResult?.aiExplanation && aiResult.scenario === scenario ? (
@@ -270,21 +274,21 @@ export function AdvisorSimulatorPanel() {
                   <Sparkles className="h-4 w-4" />
                   AI Scenario Breakdown
                 </span>
-                <Badge variant="neutral" className="uppercase text-[10px]">
+                <Badge variant="neutral" className="text-[10px] uppercase">
                   {aiResult.aiExplanation.provider}
                 </Badge>
               </div>
               <h3 className="text-sm font-semibold text-fg">{aiResult.aiExplanation.headline}</h3>
-              <p className="text-xs text-fg leading-relaxed">
+              <p className="text-xs leading-relaxed text-fg">
                 <span className="font-semibold text-accent">What: </span>
                 {aiResult.aiExplanation.what}
               </p>
-              <p className="text-xs text-fg-secondary leading-relaxed">
+              <p className="text-xs leading-relaxed text-fg-secondary">
                 <span className="font-semibold text-fg">Why: </span>
                 {aiResult.aiExplanation.why}
               </p>
               {aiResult.aiExplanation.caveats.length > 0 ? (
-                <ul className="list-disc pl-4 space-y-1 text-[11px] text-fg-muted">
+                <ul className="list-disc space-y-1 pl-4 text-[11px] text-fg-muted">
                   {aiResult.aiExplanation.caveats.map((caveat, idx) => (
                     <li key={idx}>{caveat}</li>
                   ))}
