@@ -1,3 +1,4 @@
+export * from './expense-manager-template';
 export * from './model';
 export * from './oauth';
 export * from './repository';
