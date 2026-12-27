@@ -5,7 +5,12 @@ import { CookieBanner, Footer, PublicNavbar } from '@/components/public';
 import { APP_CONFIG } from '@/constants/app';
 import { isPricingEnabled } from '@/content/site';
 import { verifySessionToken } from '@/lib/auth';
-import { buildOrganizationJsonLd, buildWebApplicationJsonLd, serializeJsonLd } from '@/lib/seo';
+import {
+  buildOrganizationJsonLd,
+  buildWebApplicationJsonLd,
+  buildWebSiteJsonLd,
+  serializeJsonLd,
+} from '@/lib/seo';
 
 export default async function PublicLayout({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();
@@ -14,6 +19,7 @@ export default async function PublicLayout({ children }: { children: ReactNode }
   const showPricing = isPricingEnabled();
 
   const orgJsonLd = serializeJsonLd(buildOrganizationJsonLd());
+  const webSiteJsonLd = serializeJsonLd(buildWebSiteJsonLd());
   const appJsonLd = serializeJsonLd(buildWebApplicationJsonLd());
 
   return (
@@ -26,6 +32,7 @@ export default async function PublicLayout({ children }: { children: ReactNode }
       </a>
 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: orgJsonLd }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: webSiteJsonLd }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: appJsonLd }} />
 
       <PublicNavbar isAuthenticated={Boolean(sessionUser)} showPricing={showPricing} />

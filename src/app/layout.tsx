@@ -26,6 +26,7 @@ export const viewport: Viewport = {
 };
 
 const siteUrl = getSiteUrl();
+const defaultOgImage = `${siteUrl}/og-image.jpg`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -35,18 +36,49 @@ export const metadata: Metadata = {
   },
   description: APP_CONFIG.DESCRIPTION,
   applicationName: APP_CONFIG.NAME,
+  category: 'finance',
+  referrer: 'origin-when-cross-origin',
+  formatDetection: {
+    email: false,
+    address: false,
+    telephone: false,
+  },
   keywords: [
     'personal finance',
     'expense tracker',
+    'income tracker',
     'budgeting app',
+    'net worth tracker',
     'investment portfolio tracker',
     'XIRR calculator',
+    'bill reminders',
+    'loan tracker',
+    'split group expenses',
     'Google Sheets finance sync',
     'AI financial insights',
-    'finance PWA',
+    'offline finance PWA',
+    'multi-currency finance app',
   ],
   authors: [{ name: APP_CONFIG.NAME }],
   creator: APP_CONFIG.NAME,
+  publisher: APP_CONFIG.NAME,
+  alternates: {
+    canonical: siteUrl,
+    types: {
+      'application/rss+xml': `${siteUrl}/blog/rss.xml`,
+    },
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-video-preview': -1,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
@@ -56,21 +88,25 @@ export const metadata: Metadata = {
     icon: [
       { url: '/icon.svg', type: 'image/svg+xml' },
       { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
     ],
+    shortcut: ['/icon.svg'],
     apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   openGraph: {
     type: 'website',
+    locale: 'en_US',
     siteName: APP_CONFIG.NAME,
     title: `${APP_CONFIG.NAME} — Personal Finance Management PWA`,
     description: APP_CONFIG.DESCRIPTION,
     url: siteUrl,
     images: [
       {
-        url: '/api/og?title=FinFlow&subtitle=Clarity+for+every+account%2C+budget%2C+and+investment',
+        url: defaultOgImage,
         width: 1200,
         height: 630,
-        alt: `${APP_CONFIG.NAME} personal finance workspace`,
+        type: 'image/jpeg',
+        alt: `${APP_CONFIG.NAME} — Personal finance, budgets, and investments dashboard`,
       },
     ],
   },
@@ -78,7 +114,15 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: `${APP_CONFIG.NAME} — Personal Finance Management PWA`,
     description: APP_CONFIG.DESCRIPTION,
-    images: ['/api/og?title=FinFlow&subtitle=Clarity+for+every+account%2C+budget%2C+and+investment'],
+    images: [defaultOgImage],
+  },
+  verification: {
+    ...(process.env.GOOGLE_SITE_VERIFICATION
+      ? { google: process.env.GOOGLE_SITE_VERIFICATION }
+      : {}),
+    ...(process.env.BING_SITE_VERIFICATION
+      ? { other: { 'msvalidate.01': process.env.BING_SITE_VERIFICATION } }
+      : {}),
   },
 };
 

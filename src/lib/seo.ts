@@ -66,7 +66,12 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
     ...(input.ogSection ? { section: input.ogSection } : {}),
     ...(coverUrl ? { cover: coverUrl } : {}),
   });
-  const ogImageUrl = customOgUrl || `${siteUrl}${API_ROUTES.OG_IMAGE}?${ogParams.toString()}`;
+  const defaultStaticOgUrl = `${siteUrl}/og-image.jpg`;
+  const ogImageUrl =
+    customOgUrl ||
+    (input.path === '/'
+      ? defaultStaticOgUrl
+      : `${siteUrl}${API_ROUTES.OG_IMAGE}?${ogParams.toString()}`);
 
   return {
     title: input.title,
@@ -74,9 +79,7 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
     alternates: {
       canonical: canonicalUrl,
     },
-    robots: input.noIndex
-      ? { index: false, follow: false }
-      : { index: true, follow: true },
+    robots: input.noIndex ? { index: false, follow: false } : { index: true, follow: true },
     openGraph: {
       type: input.type ?? 'website',
       siteName: APP_CONFIG.NAME,
@@ -107,6 +110,34 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
  */
 export function serializeJsonLd(data: Record<string, unknown>): string {
   return JSON.stringify(data).replace(/</g, '\\u003c');
+}
+
+export function buildWebSiteJsonLd(): Record<string, unknown> {
+  const siteUrl = getSiteUrl();
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: APP_CONFIG.NAME,
+    url: siteUrl,
+    description: APP_CONFIG.DESCRIPTION,
+    inLanguage: 'en',
+  };
+}
+
+export function buildBreadcrumbJsonLd(
+  items: readonly { name: string; path: string }[],
+): Record<string, unknown> {
+  const siteUrl = getSiteUrl();
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      name: item.name,
+      item: `${siteUrl}${item.path === '/' ? '' : item.path}`,
+    })),
+  };
 }
 
 export function buildOrganizationJsonLd(): Record<string, unknown> {

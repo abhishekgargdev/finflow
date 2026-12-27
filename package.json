@@ -1,6 +1,23 @@
 {
   "name": "finflow",
   "version": "1.12.0",
+  "description": "Personal finance management PWA for cash flow, multi-account tracking, budgets, net worth, lending, and portfolio analytics with offline support and Google Sheets sync.",
+  "keywords": [
+    "finflow",
+    "personal-finance",
+    "nextjs",
+    "pwa",
+    "expense-tracker",
+    "budgeting",
+    "investment-tracker",
+    "xirr",
+    "net-worth",
+    "google-sheets",
+    "mongodb",
+    "typescript"
+  ],
+  "author": "FinFlow",
+  "license": "UNLICENSED",
   "private": true,
   "packageManager": "pnpm@10.4.1",
   "engines": {
