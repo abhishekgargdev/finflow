@@ -36,7 +36,7 @@
     "@google/genai": "^2.4.0",
     "@googleapis/drive": "^28.0.0",
     "@googleapis/sheets": "^18.3.0",
-    "@hookform/resolvers": "^5.2.1",
+    "@hookform/resolvers": "^7.0.22",
     "@react-pdf/renderer": "^4.9.2",
     "@tanstack/react-query": "^5.108.7",
     "@types/bcryptjs": "^2.4.6",
