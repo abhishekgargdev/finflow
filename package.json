@@ -29,6 +29,7 @@
     "clean": "next clean",
     "jobs:sync": "tsx scripts/sync-jobs.ts",
     "docs:api": "tsx scripts/generate-api-docs.ts",
+    "seed": "tsx --env-file=.env scripts/seed.ts",
     "prepare": "husky"
   },
   "dependencies": {
