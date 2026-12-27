@@ -71,12 +71,14 @@ describe('API Infrastructure: Idempotency, Concurrency, RBAC & OpenAPI', () => {
     );
 
     const idemKey = 'idem-key-12345678';
+    const emptyContext = { params: Promise.resolve({}) };
     const first = await postHandler(
       buildPostRequest(
         'http://localhost:3000/api/expenses',
         { amount: 5000 },
         { 'Idempotency-Key': idemKey },
       ),
+      emptyContext,
     );
     expect(first.status).toBe(200);
     const firstJson = (await first.json()) as { data: { executions: number; amount: number } };
@@ -89,6 +91,7 @@ describe('API Infrastructure: Idempotency, Concurrency, RBAC & OpenAPI', () => {
         { amount: 5000 },
         { 'Idempotency-Key': idemKey },
       ),
+      emptyContext,
     );
     expect(replay.status).toBe(200);
     expect(replay.headers.get('X-Idempotent-Replayed')).toBe('true');
@@ -103,6 +106,7 @@ describe('API Infrastructure: Idempotency, Concurrency, RBAC & OpenAPI', () => {
         { amount: 9999 },
         { 'Idempotency-Key': idemKey },
       ),
+      emptyContext,
     );
     expect(mismatch.status).toBe(409);
     const mismatchJson = (await mismatch.json()) as {
@@ -144,6 +148,7 @@ describe('API Infrastructure: Idempotency, Concurrency, RBAC & OpenAPI', () => {
 
     const forbiddenRes = await guardedMutation(
       new NextRequest('http://localhost:3000/api/workspaces/current', { method: 'PATCH' }),
+      { params: Promise.resolve({}) },
     );
     expect(forbiddenRes.status).toBe(403);
     const body = (await forbiddenRes.json()) as { error: { code: string } };
@@ -172,7 +177,9 @@ describe('API Infrastructure: Idempotency, Concurrency, RBAC & OpenAPI', () => {
   it('serves OpenAPI 3.1.0 JSON at /api/docs in non-production and returns 404 in production', async () => {
     hoistedMocks.getSessionFromRequest.mockResolvedValue(null);
 
-    const devRes = await getOpenApiDocs(new NextRequest('http://localhost:3000/api/docs'));
+    const devRes = await getOpenApiDocs(new NextRequest('http://localhost:3000/api/docs'), {
+      params: Promise.resolve({}),
+    });
     expect(devRes.status).toBe(200);
     const spec = (await devRes.json()) as {
       openapi: string;
@@ -184,7 +191,9 @@ describe('API Infrastructure: Idempotency, Concurrency, RBAC & OpenAPI', () => {
 
     vi.stubEnv('NODE_ENV', 'production');
     try {
-      const prodRes = await getOpenApiDocs(new NextRequest('http://localhost:3000/api/docs'));
+      const prodRes = await getOpenApiDocs(new NextRequest('http://localhost:3000/api/docs'), {
+        params: Promise.resolve({}),
+      });
       expect(prodRes.status).toBe(404);
     } finally {
       vi.unstubAllEnvs();

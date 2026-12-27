@@ -8,8 +8,8 @@ import { ERROR_CODES, HTTP_STATUS } from '@/constants/errors';
 import type { RbacAction, RbacResource, WorkspaceRole } from '@/constants/tenancy';
 import { apiError } from '@/lib/api-response';
 import { getSessionFromRequest, verifyMutationOrigin } from '@/lib/auth';
-import { AppError, RateLimitError, UnauthorizedError, ValidationError } from '@/lib/errors';
 import { captureServerException } from '@/lib/error-reporting';
+import { AppError, RateLimitError, UnauthorizedError, ValidationError } from '@/lib/errors';
 import {
   assertIdempotencyMatchOrReplay,
   buildIdempotencyScopeKey,
@@ -22,11 +22,7 @@ import {
 import { logger } from '@/lib/logger';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { assertCan, requireRole as assertRequiredRole } from '@/lib/rbac';
-import {
-  hashIpAddress,
-  runWithRequestContext,
-  sanitizeUserAgent,
-} from '@/lib/request-context';
+import { hashIpAddress, runWithRequestContext, sanitizeUserAgent } from '@/lib/request-context';
 import { hasUnsafeMongoOperatorKey } from '@/lib/sanitize';
 import { workspaceService } from '@/modules/workspaces/service';
 import type { SessionUser } from '@/types/api';
@@ -81,7 +77,7 @@ function getClientIdentifier(req: NextRequest, userId?: string): string {
 function hasAuthCookies(req: NextRequest): boolean {
   return Boolean(
     req.cookies.get(APP_CONFIG.SESSION_COOKIE_NAME)?.value ||
-      req.cookies.get(APP_CONFIG.REFRESH_COOKIE_NAME)?.value,
+    req.cookies.get(APP_CONFIG.REFRESH_COOKIE_NAME)?.value,
   );
 }
 
@@ -98,16 +94,10 @@ function canResolveWorkspaceFromDb(): boolean {
  * idempotency replay, NoSQL operator rejection, Zod validation, and uniform error mapping.
  */
 export function withApi<TBody = unknown, TQuery = unknown, TParams = Record<string, string>>(
-  handler: (
-    req: NextRequest,
-    ctx: ApiContext<TBody, TQuery, TParams>,
-  ) => Promise<NextResponse>,
+  handler: (req: NextRequest, ctx: ApiContext<TBody, TQuery, TParams>) => Promise<NextResponse>,
   options: WithApiOptions<TBody, TQuery, TParams> = {},
 ) {
-  return async (
-    req: NextRequest,
-    routeContext?: RouteContext<TParams>,
-  ): Promise<NextResponse> => {
+  return async (req: NextRequest, routeContext: RouteContext<TParams>): Promise<NextResponse> => {
     const requestId = req.headers.get('x-request-id') ?? crypto.randomUUID();
     const startedAt = Date.now();
     const responseHeaders = new Headers({ 'X-Request-Id': requestId });
