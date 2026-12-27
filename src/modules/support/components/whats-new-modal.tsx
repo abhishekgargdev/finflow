@@ -2,14 +2,12 @@
 
 import { ArrowUpRight, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Skeleton } from '@/components/ui/skeleton';
 import { APP_CONFIG } from '@/constants/app';
 import { ROUTES } from '@/constants/routes';
 import { SUPPORT_STORAGE_KEYS } from '@/constants/support';
-import { shouldOpenWhatsNew } from '../calculations';
 import { useWhatsNewQuery } from '../hooks';
 
 export interface WhatsNewModalProps {
@@ -19,22 +17,6 @@ export interface WhatsNewModalProps {
 
 export function WhatsNewModal({ open, onOpenChange }: WhatsNewModalProps) {
   const { data, isLoading } = useWhatsNewQuery({ enabled: open });
-
-  // Auto-open once per version after initial mount
-  useEffect(() => {
-    try {
-      const seenVersion = window.localStorage.getItem(SUPPORT_STORAGE_KEYS.WHATS_NEW_SEEN_VERSION);
-      if (shouldOpenWhatsNew(APP_CONFIG.VERSION, seenVersion)) {
-        const timer = window.setTimeout(() => {
-          onOpenChange(true);
-        }, 900);
-        return () => window.clearTimeout(timer);
-      }
-    } catch {
-      // localStorage unavailable in restricted contexts
-    }
-    return undefined;
-  }, [onOpenChange]);
 
   const handleDismiss = () => {
     try {
@@ -57,14 +39,14 @@ export function WhatsNewModal({ open, onOpenChange }: WhatsNewModalProps) {
       description="Recent platform releases sourced directly from the FinFlow changelog."
       size="lg"
       footer={
-        <div className="w-full flex flex-wrap items-center justify-between gap-2">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <Link
             href={ROUTES.CHANGELOG}
             onClick={handleDismiss}
             className={buttonVariants({ variant: 'ghost', size: 'sm' })}
           >
             Full Changelog
-            <ArrowUpRight className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
+            <ArrowUpRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
           </Link>
           <Button type="button" size="sm" onClick={handleDismiss}>
             Got it
@@ -83,7 +65,7 @@ export function WhatsNewModal({ open, onOpenChange }: WhatsNewModalProps) {
           {/* Current release */}
           <section className="space-y-3">
             <div className="flex items-center gap-2 text-xs text-fg-muted tabular-nums">
-              <Sparkles className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
+              <Sparkles className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
               <span className="font-semibold text-fg">v{latestRelease.version}</span>
               <span aria-hidden="true">·</span>
               <span>Released {latestRelease.date}</span>
@@ -91,9 +73,9 @@ export function WhatsNewModal({ open, onOpenChange }: WhatsNewModalProps) {
 
             <ul className="divide-y divide-line rounded-xl border border-line bg-surface-subtle/40">
               {latestRelease.highlights.slice(0, 5).map((item, idx) => (
-                <li key={`${latestRelease.version}-${idx}`} className="px-4 py-3 space-y-1">
+                <li key={`${latestRelease.version}-${idx}`} className="space-y-1 px-4 py-3">
                   <p className="text-sm font-medium text-fg">{item.title}</p>
-                  <p className="text-xs text-fg-muted leading-relaxed">{item.description}</p>
+                  <p className="text-xs leading-relaxed text-fg-muted">{item.description}</p>
                 </li>
               ))}
             </ul>
@@ -101,24 +83,24 @@ export function WhatsNewModal({ open, onOpenChange }: WhatsNewModalProps) {
 
           {/* Previous releases */}
           {earlierReleases.length > 0 ? (
-            <section className="space-y-2.5 pt-2 border-t border-line">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+            <section className="space-y-2.5 border-t border-line pt-2">
+              <h3 className="text-xs font-semibold tracking-wider text-fg-muted uppercase">
                 Earlier releases
               </h3>
               <div className="space-y-2">
                 {earlierReleases.map((release) => (
                   <div
                     key={release.version}
-                    className="flex items-baseline justify-between gap-4 text-xs py-1.5"
+                    className="flex items-baseline justify-between gap-4 py-1.5 text-xs"
                   >
                     <div className="min-w-0">
                       <span className="font-semibold text-fg tabular-nums">v{release.version}</span>
-                      <span className="text-fg-muted mx-1.5">·</span>
+                      <span className="mx-1.5 text-fg-muted">·</span>
                       <span className="text-fg-secondary">
                         {release.highlights[0]?.title ?? 'Platform improvements'}
                       </span>
                     </div>
-                    <span className="text-fg-muted tabular-nums shrink-0">{release.date}</span>
+                    <span className="shrink-0 text-fg-muted tabular-nums">{release.date}</span>
                   </div>
                 ))}
               </div>
@@ -126,9 +108,13 @@ export function WhatsNewModal({ open, onOpenChange }: WhatsNewModalProps) {
           ) : null}
         </div>
       ) : (
-        <p className="text-sm text-fg-muted py-4">
+        <p className="py-4 text-sm text-fg-muted">
           Visit the{' '}
-          <Link href={ROUTES.CHANGELOG} onClick={handleDismiss} className="text-accent hover:underline">
+          <Link
+            href={ROUTES.CHANGELOG}
+            onClick={handleDismiss}
+            className="text-accent hover:underline"
+          >
             Changelog
           </Link>{' '}
           for the complete release history.
