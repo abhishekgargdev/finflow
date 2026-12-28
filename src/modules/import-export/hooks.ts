@@ -186,7 +186,7 @@ export function useValidateImportMutation() {
   });
 }
 
-export function useCommitImportMutation() {
+export function useCommitImportMutation(options: { silent?: boolean } = {}) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -198,6 +198,7 @@ export function useCommitImportMutation() {
       return res.data;
     },
     onSuccess: async (data) => {
+      if (options.silent) return;
       await invalidateAllFinanceQueries(queryClient);
       toast({
         title: 'Import completed',
@@ -206,6 +207,7 @@ export function useCommitImportMutation() {
       });
     },
     onError: (error) => {
+      if (options.silent) return;
       toast({
         title: 'Import failed',
         description: getErrorMessage(error, 'Transaction rolled back safely'),
@@ -303,7 +305,7 @@ export function useExportDataMutation() {
   });
 }
 
-export function useRestoreBackupMutation() {
+export function useRestoreBackupMutation(options: { silent?: boolean } = {}) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -315,6 +317,7 @@ export function useRestoreBackupMutation() {
       return res.data;
     },
     onSuccess: async (data) => {
+      if (options.silent) return;
       await invalidateAllFinanceQueries(queryClient);
       const total =
         data.counts.accounts +
@@ -334,6 +337,7 @@ export function useRestoreBackupMutation() {
       });
     },
     onError: (error) => {
+      if (options.silent) return;
       toast({
         title: 'Restore failed',
         description: getErrorMessage(error, 'Backup validation or transaction failed'),

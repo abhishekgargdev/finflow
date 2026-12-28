@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,10 +16,12 @@ import { FileDropzone } from '@/components/common/file-dropzone';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select } from '@/components/ui/select';
+import { useToast } from '@/components/ui/toast';
 import {
   IMPORT_COLUMN_DEFINITIONS,
   IMPORT_ENTITY_META,
   IMPORT_ENTITY_TYPES,
+  IMPORT_LIMITS,
   type DuplicateStrategy,
   type ImportEntityType,
 } from '@/constants/import-export';
@@ -77,12 +80,20 @@ export function ImportWizard({
     {},
   );
   const [commitResult, setCommitResult] = useState<CommitImportResponseDTO | null>(null);
+  const [batchProgress, setBatchProgress] = useState<{
+    currentBatch: number;
+    totalBatches: number;
+    processedRows: number;
+    totalRows: number;
+  } | null>(null);
 
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
   const downloadTemplate = useDownloadTemplateMutation();
   const parseMutation = useParseImportMutation();
   const aiReviewMutation = useAiReviewImportMutation();
   const validateMutation = useValidateImportMutation();
-  const commitMutation = useCommitImportMutation();
+  const commitMutation = useCommitImportMutation({ silent: true });
   const errorReportMutation = useDownloadErrorReportMutation();
 
   const handleFileSelect = async (files: File[]) => {
@@ -232,20 +243,116 @@ export function ImportWizard({
 
   const handleCommit = async () => {
     if (!parsed) return;
-    const result = await commitMutation.mutateAsync({
-      fileName: parsed.fileName,
-      fileType: parsed.fileType,
-      targetType,
-      mapping,
-      rows,
-      skippedRowNumbers: Array.from(skippedRows),
-      duplicateStrategy,
-      accountResolutions: Object.values(accountResolutions),
-      categoryResolutions: Object.values(categoryResolutions),
-    });
-    setCommitResult(result);
-    setStep(6);
-    onImportComplete?.();
+    const batchSize = IMPORT_LIMITS.COMMIT_BATCH_SIZE;
+    const chunks: RawImportRow[][] = [];
+    for (let i = 0; i < rows.length; i += batchSize) {
+      chunks.push(rows.slice(i, i + batchSize));
+    }
+
+    const totalBatches = Math.max(1, chunks.length);
+    const skippedList = Array.from(skippedRows);
+    const accountResList = Object.values(accountResolutions);
+    const categoryResList = Object.values(categoryResolutions);
+
+    let lastJobId = '';
+    const aggCounts = {
+      total: 0,
+      imported: 0,
+      overwritten: 0,
+      skipped: 0,
+      failed: 0,
+      createdAccounts: 0,
+      createdCategories: 0,
+    };
+    const aggFailedRows: CommitImportResponseDTO['failedRows'] = [];
+
+    try {
+      for (let idx = 0; idx < chunks.length; idx += 1) {
+        const chunk = chunks[idx];
+        const processedBefore = idx * batchSize;
+        setBatchProgress({
+          currentBatch: idx + 1,
+          totalBatches,
+          processedRows: processedBefore,
+          totalRows: rows.length,
+        });
+
+        const res = await commitMutation.mutateAsync({
+          fileName: parsed.fileName,
+          fileType: parsed.fileType,
+          targetType,
+          mapping,
+          rows: chunk,
+          skippedRowNumbers: skippedList,
+          duplicateStrategy,
+          accountResolutions: accountResList,
+          categoryResolutions: categoryResList,
+          batchIndex: idx,
+          totalBatches,
+        });
+
+        lastJobId = res.jobId;
+        aggCounts.total += res.counts.total;
+        aggCounts.imported += res.counts.imported;
+        aggCounts.overwritten += res.counts.overwritten;
+        aggCounts.skipped += res.counts.skipped;
+        aggCounts.failed += res.counts.failed;
+        aggCounts.createdAccounts += res.counts.createdAccounts;
+        aggCounts.createdCategories += res.counts.createdCategories;
+        aggFailedRows.push(...res.failedRows);
+
+        setBatchProgress({
+          currentBatch: idx + 1,
+          totalBatches,
+          processedRows: Math.min(rows.length, processedBefore + chunk.length),
+          totalRows: rows.length,
+        });
+      }
+
+      const finalStatus: CommitImportResponseDTO['status'] =
+        aggCounts.imported + aggCounts.overwritten === 0 && aggCounts.failed > 0
+          ? 'failed'
+          : aggCounts.failed > 0
+            ? 'partial'
+            : 'completed';
+
+      setCommitResult({
+        jobId: lastJobId,
+        status: finalStatus,
+        counts: aggCounts,
+        failedRows: aggFailedRows,
+        batchCount: totalBatches,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['import-export'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+        queryClient.invalidateQueries({ queryKey: ['categories'] }),
+        queryClient.invalidateQueries({ queryKey: ['income'] }),
+        queryClient.invalidateQueries({ queryKey: ['expenses'] }),
+        queryClient.invalidateQueries({ queryKey: ['budgets'] }),
+        queryClient.invalidateQueries({ queryKey: ['loans'] }),
+        queryClient.invalidateQueries({ queryKey: ['investments'] }),
+      ]);
+      toast({
+        title: 'Import completed',
+        description: `${aggCounts.imported} imported, ${aggCounts.overwritten} overwritten, ${aggCounts.skipped} skipped across ${totalBatches} batch${totalBatches === 1 ? '' : 'es'}.`,
+        variant: aggCounts.failed > 0 ? 'warning' : 'success',
+      });
+      setStep(6);
+      onImportComplete?.();
+    } catch (error) {
+      toast({
+        title: 'Batch import paused',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'A batch failed. Already-committed batches are saved in Import History.',
+        variant: 'error',
+      });
+    } finally {
+      setBatchProgress(null);
+    }
   };
 
   const handleReset = () => {
@@ -532,13 +639,30 @@ export function ImportWizard({
                   }
                 />
 
-                {commitMutation.isPending ? (
+                {batchProgress ? (
                   <div className="space-y-2 rounded-xl border border-line bg-surface-subtle/60 p-4">
-                    <p className="text-xs font-medium text-fg">
-                      Committing batches inside an atomic MongoDB transaction...
-                    </p>
+                    <div className="flex items-center justify-between text-xs font-medium text-fg">
+                      <span>
+                        Importing batch {batchProgress.currentBatch} of {batchProgress.totalBatches}
+                        ...
+                      </span>
+                      <span className="text-fg-muted tabular-nums">
+                        {batchProgress.processedRows} / {batchProgress.totalRows} rows
+                      </span>
+                    </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-surface">
-                      <div className="h-full w-2/3 animate-pulse rounded-full bg-accent" />
+                      <div
+                        className="h-full rounded-full bg-accent transition-all duration-300"
+                        style={{
+                          width: `${Math.max(
+                            4,
+                            Math.round(
+                              (batchProgress.processedRows / Math.max(1, batchProgress.totalRows)) *
+                                100,
+                            ),
+                          )}%`,
+                        }}
+                      />
                     </div>
                   </div>
                 ) : null}
@@ -547,12 +671,15 @@ export function ImportWizard({
                   <Button
                     variant="ghost"
                     onClick={() => setStep(4)}
-                    disabled={commitMutation.isPending}
+                    disabled={Boolean(batchProgress) || commitMutation.isPending}
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Back
                   </Button>
-                  <Button onClick={handleCommit} loading={commitMutation.isPending}>
+                  <Button
+                    onClick={handleCommit}
+                    loading={Boolean(batchProgress) || commitMutation.isPending}
+                  >
                     <Upload className="h-4 w-4" aria-hidden="true" />
                     Commit import ({validation.summary.validCount} rows)
                   </Button>

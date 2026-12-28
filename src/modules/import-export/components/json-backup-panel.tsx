@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { DatabaseBackup, Download, ShieldAlert, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
@@ -15,8 +16,9 @@ import type { JsonBackupEnvelope } from '../schema';
 
 export function JsonBackupPanel() {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const exportMutation = useExportDataMutation();
-  const restoreMutation = useRestoreBackupMutation();
+  const restoreMutation = useRestoreBackupMutation({ silent: true });
 
   const [parsedBackup, setParsedBackup] = useState<{
     fileName: string;
@@ -26,6 +28,11 @@ export function JsonBackupPanel() {
   const [lastWarnings, setLastWarnings] = useState<string[]>([]);
   const [mode, setMode] = useState<RestoreMode>('merge');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [restoreProgress, setRestoreProgress] = useState<{
+    label: string;
+    completedChunks: number;
+    totalChunks: number;
+  } | null>(null);
 
   const handleJsonFile = async (files: File[]) => {
     const file = files[0];
@@ -68,15 +75,177 @@ export function JsonBackupPanel() {
 
   const handleConfirmRestore = async () => {
     if (!parsedBackup) return;
-    const res = await restoreMutation.mutateAsync({
-      fileName: parsedBackup.fileName,
-      mode,
-      unitMode: parsedBackup.unitMode,
-      backup: parsedBackup.envelope,
-    });
-    setLastWarnings(res.warnings ?? []);
-    setConfirmOpen(false);
-    setParsedBackup(null);
+    const { envelope, fileName, unitMode } = parsedBackup;
+    const hasFullAccountsSnapshot = envelope.data.accounts.length > 0;
+    const CHUNK_SIZE = 150;
+
+    // Build client-side ID -> Name maps so cross-batch foreign keys (accountId / categoryId)
+    // always resolve cleanly to the exact created/existing records across separate HTTP requests.
+    const accountNameByOldId = new Map<string, string>();
+    for (const acc of envelope.data.accounts) {
+      const id = typeof acc.id === 'string' ? acc.id : '';
+      const name = typeof acc.name === 'string' ? acc.name.trim() : '';
+      if (id && name) accountNameByOldId.set(id, name);
+    }
+    const categoryNameByOldId = new Map<string, string>();
+    for (const cat of envelope.data.categories) {
+      const id = typeof cat.id === 'string' ? cat.id : '';
+      const name = typeof cat.name === 'string' ? cat.name.trim() : '';
+      if (id && name) categoryNameByOldId.set(id, name);
+    }
+
+    const enrichForeignKeyNames = (
+      key: keyof JsonBackupEnvelope['data'],
+      row: Record<string, unknown>,
+    ): Record<string, unknown> => {
+      if (key !== 'income' && key !== 'expenses' && key !== 'budgets' && key !== 'holdings') {
+        return row;
+      }
+      const next = { ...row };
+      if (typeof row.accountId === 'string' && !next.account) {
+        const mapped = accountNameByOldId.get(row.accountId);
+        if (mapped) {
+          next.account = mapped;
+          delete next.accountId;
+        }
+      }
+      if (typeof row.categoryId === 'string' && !next.category) {
+        const mapped = categoryNameByOldId.get(row.categoryId);
+        if (mapped) {
+          next.category = mapped;
+          delete next.categoryId;
+        }
+      }
+      return next;
+    };
+
+    // Process modules in strict foreign-key dependency order so requests never time out
+    const orderedKeys: Array<keyof JsonBackupEnvelope['data']> = [
+      'accounts',
+      'categories',
+      'budgets',
+      'income',
+      'expenses',
+      'loans',
+      'loanPayments',
+      'holdings',
+      'investmentTransactions',
+      'goals',
+    ];
+
+    const tasks: Array<{
+      key: keyof JsonBackupEnvelope['data'];
+      rows: Array<Record<string, unknown>>;
+      batchNum: number;
+      batchTotal: number;
+    }> = [];
+
+    for (const key of orderedKeys) {
+      const list = (envelope.data[key] ?? []).map((row) => enrichForeignKeyNames(key, row));
+      if (list.length === 0) continue;
+      const totalForKey = Math.ceil(list.length / CHUNK_SIZE);
+      for (let i = 0; i < totalForKey; i += 1) {
+        tasks.push({
+          key,
+          rows: list.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE),
+          batchNum: i + 1,
+          batchTotal: totalForKey,
+        });
+      }
+    }
+
+    const totalChunks = Math.max(1, tasks.length);
+    const warnings: string[] = [];
+    let totalImported = 0;
+    let totalSkipped = 0;
+
+    try {
+      for (let idx = 0; idx < tasks.length; idx += 1) {
+        const task = tasks[idx];
+        setRestoreProgress({
+          label: `${task.key} (batch ${task.batchNum}/${task.batchTotal})`,
+          completedChunks: idx,
+          totalChunks,
+        });
+
+        const chunkData: JsonBackupEnvelope['data'] = {
+          accounts: [],
+          categories: [],
+          income: [],
+          expenses: [],
+          budgets: [],
+          loans: [],
+          loanPayments: [],
+          holdings: [],
+          investmentTransactions: [],
+          goals: [],
+          [task.key]: task.rows,
+        };
+
+        const res = await restoreMutation.mutateAsync({
+          fileName,
+          // Only apply 'replace' on the very first chunk so subsequent batches never wipe earlier data
+          mode: idx === 0 ? mode : 'merge',
+          unitMode,
+          applyBalanceDeltas: !hasFullAccountsSnapshot,
+          backup: {
+            ...envelope,
+            data: chunkData,
+          },
+        });
+
+        totalImported +=
+          res.counts.accounts +
+          res.counts.categories +
+          res.counts.income +
+          res.counts.expenses +
+          res.counts.budgets +
+          res.counts.loans +
+          res.counts.loanPayments +
+          res.counts.holdings +
+          res.counts.investmentTransactions +
+          res.counts.goals;
+        totalSkipped += res.counts.skipped;
+        if (res.warnings?.length) warnings.push(...res.warnings);
+
+        setRestoreProgress({
+          label: `${task.key} (batch ${task.batchNum}/${task.batchTotal})`,
+          completedChunks: idx + 1,
+          totalChunks,
+        });
+      }
+
+      setLastWarnings(warnings.slice(0, 25));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['import-export'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+        queryClient.invalidateQueries({ queryKey: ['categories'] }),
+        queryClient.invalidateQueries({ queryKey: ['income'] }),
+        queryClient.invalidateQueries({ queryKey: ['expenses'] }),
+        queryClient.invalidateQueries({ queryKey: ['budgets'] }),
+        queryClient.invalidateQueries({ queryKey: ['loans'] }),
+        queryClient.invalidateQueries({ queryKey: ['investments'] }),
+      ]);
+      toast({
+        title: 'Backup restored',
+        description: `${totalImported} records restored across ${totalChunks} batch${totalChunks === 1 ? '' : 'es'}${totalSkipped > 0 ? ` · ${totalSkipped} skipped` : ''}.`,
+        variant: warnings.length > 0 ? 'warning' : 'success',
+      });
+      setConfirmOpen(false);
+      setParsedBackup(null);
+    } catch (error) {
+      toast({
+        title: 'Batched restore stopped',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'A restore batch failed. Already-committed batches are saved in Import History.',
+        variant: 'error',
+      });
+    } finally {
+      setRestoreProgress(null);
+    }
   };
 
   const counts = parsedBackup?.envelope.data
@@ -219,12 +388,44 @@ export function JsonBackupPanel() {
                 </div>
               ) : null}
 
+              {restoreProgress ? (
+                <div className="space-y-2 rounded-xl border border-line bg-surface p-3.5">
+                  <div className="flex items-center justify-between text-xs font-medium text-fg">
+                    <span>Restoring {restoreProgress.label}...</span>
+                    <span className="text-fg-muted tabular-nums">
+                      {restoreProgress.completedChunks} / {restoreProgress.totalChunks}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                    <div
+                      className="h-full rounded-full bg-accent transition-all duration-300"
+                      style={{
+                        width: `${Math.max(
+                          4,
+                          Math.round(
+                            (restoreProgress.completedChunks /
+                              Math.max(1, restoreProgress.totalChunks)) *
+                              100,
+                          ),
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
               <div className="flex items-center justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setParsedBackup(null)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={Boolean(restoreProgress)}
+                  onClick={() => setParsedBackup(null)}
+                >
                   Cancel
                 </Button>
                 <Button
                   size="sm"
+                  loading={Boolean(restoreProgress)}
                   variant={mode === 'replace' ? 'danger' : 'primary'}
                   onClick={() => setConfirmOpen(true)}
                 >

@@ -201,6 +201,8 @@ export const commitImportSchema = z.object({
   duplicateStrategy: duplicateStrategySchema.default('skip'),
   accountResolutions: z.array(unknownResolutionSchema).default([]),
   categoryResolutions: z.array(unknownResolutionSchema).default([]),
+  batchIndex: z.number().int().min(0).optional(),
+  totalBatches: z.number().int().min(1).optional(),
 });
 
 export const aiReviewRequestSchema = z.object({
@@ -283,6 +285,7 @@ export const restoreBackupRequestSchema = z.object({
   fileName: z.string().trim().min(1).max(180).default('finflow-backup.json'),
   mode: restoreModeSchema.default('merge'),
   unitMode: z.enum(['minor', 'major']).optional(),
+  applyBalanceDeltas: z.boolean().optional(),
   backup: jsonBackupEnvelopeSchema,
 });
 
