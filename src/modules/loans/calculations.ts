@@ -1,3 +1,4 @@
+import type { CurrencyCode } from '@/constants/currencies';
 import {
   LOAN_EMI_PERIODS_PER_YEAR,
   type LoanDirection,
@@ -6,7 +7,6 @@ import {
   type LoanPaymentType,
   type LoanStatus,
 } from '@/constants/loans';
-import type { CurrencyCode } from '@/constants/currencies';
 import type { AmortizationInstallmentDTO, PersonLedgerDTO } from '@/modules/loans/schema';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -353,7 +353,10 @@ export function computeLoanMetrics(
 /**
  * Normalizes EMI outflow to a monthly minor-unit equivalent for summary KPIs.
  */
-export function normalizeEmiToMonthlyMinor(amountMinor: number, frequency: LoanEmiFrequency): number {
+export function normalizeEmiToMonthlyMinor(
+  amountMinor: number,
+  frequency: LoanEmiFrequency,
+): number {
   const amt = Math.max(0, Math.trunc(amountMinor));
   const periodsPerYear = LOAN_EMI_PERIODS_PER_YEAR[frequency];
   return Math.round((amt * periodsPerYear) / 12);
@@ -443,5 +446,115 @@ export function buildWhatsAppReminderUrl(params: {
       : `Hi ${params.counterpartyName}, quick update regarding my remaining loan balance of ${params.formattedOutstanding}${dueFragment}.`;
 
   const encoded = encodeURIComponent(message);
-  return digits.length >= 7 ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+  return digits.length >= 7
+    ? `https://wa.me/${digits}?text=${encoded}`
+    : `https://wa.me/?text=${encoded}`;
+}
+
+export interface MonthlyLoanPendingPoint {
+  monthKey: string;
+  label: string;
+  lentPendingMinor: number;
+  borrowedPendingMinor: number;
+}
+
+/**
+ * Pure helper: computes a month-by-month historical trend of pending `lent` vs `borrowed`
+ * principal balances over the trailing `months` months.
+ */
+export function computeMonthlyLoanPendingTrend(
+  loans: ReadonlyArray<{
+    id: string;
+    direction: LoanDirection;
+    principalMinor: number;
+    startDate: Date;
+  }>,
+  payments: ReadonlyArray<{
+    loanId: string;
+    amountMinor: number;
+    date: Date;
+  }>,
+  months = 12,
+  asOf: Date = new Date(),
+): MonthlyLoanPendingPoint[] {
+  const monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const points: MonthlyLoanPendingPoint[] = [];
+
+  for (let offset = months - 1; offset >= 0; offset -= 1) {
+    const endOfMonth = new Date(
+      Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth() - offset + 1, 0, 23, 59, 59, 999),
+    );
+    const monthKey = `${endOfMonth.getUTCFullYear()}-${String(endOfMonth.getUTCMonth() + 1).padStart(2, '0')}`;
+    const label = `${monthNames[endOfMonth.getUTCMonth()]} ${String(endOfMonth.getUTCFullYear()).slice(-2)}`;
+
+    const paidByLoanUpToMonth = new Map<string, number>();
+    for (const p of payments) {
+      if (p.date.getTime() <= endOfMonth.getTime()) {
+        paidByLoanUpToMonth.set(
+          p.loanId,
+          (paidByLoanUpToMonth.get(p.loanId) ?? 0) + Math.trunc(p.amountMinor),
+        );
+      }
+    }
+
+    let lentPendingMinor = 0;
+    let borrowedPendingMinor = 0;
+
+    for (const loan of loans) {
+      if (loan.startDate.getTime() > endOfMonth.getTime()) continue;
+      const paid = paidByLoanUpToMonth.get(loan.id) ?? 0;
+      const pending = Math.max(0, Math.trunc(loan.principalMinor) - paid);
+      if (loan.direction === 'lent') lentPendingMinor += pending;
+      else borrowedPendingMinor += pending;
+    }
+
+    points.push({ monthKey, label, lentPendingMinor, borrowedPendingMinor });
+  }
+
+  return points;
+}
+
+export interface TopCounterpartyItem {
+  name: string;
+  pendingMinor: number;
+}
+
+/**
+ * Pure helper: ranks top open counterparties (borrowers for `lent`, lenders for `borrowed`).
+ */
+export function computeTopCounterparties(
+  loans: ReadonlyArray<{
+    direction: LoanDirection;
+    counterpartyName: string;
+    outstandingMinor: number;
+  }>,
+  direction: LoanDirection,
+  limit = 6,
+): TopCounterpartyItem[] {
+  const byName = new Map<string, { name: string; pendingMinor: number }>();
+
+  for (const loan of loans) {
+    if (loan.direction !== direction || loan.outstandingMinor <= 0) continue;
+    const key = loan.counterpartyName.trim().toLowerCase();
+    const existing = byName.get(key) ?? { name: loan.counterpartyName.trim(), pendingMinor: 0 };
+    existing.pendingMinor += Math.trunc(loan.outstandingMinor);
+    byName.set(key, existing);
+  }
+
+  return Array.from(byName.values())
+    .sort((a, b) => b.pendingMinor - a.pendingMinor)
+    .slice(0, limit);
 }

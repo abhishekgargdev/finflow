@@ -1,14 +1,17 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  BarChart3,
   Bell,
   Calculator,
   CalendarClock,
   CheckCheck,
   HandCoins,
+  History,
   Mail,
   MessageCircle,
   Plus,
@@ -17,7 +20,9 @@ import {
   X,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { AmountText } from '@/components/common/amount-text';
 import { EmptyState } from '@/components/common/empty-state';
@@ -28,18 +33,32 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Skeleton, StatCardSkeleton } from '@/components/ui/skeleton';
-import { DEFAULT_CURRENCY } from '@/constants/currencies';
+import { DEFAULT_CURRENCY, type CurrencyCode } from '@/constants/currencies';
 import {
   LOAN_EMI_FREQUENCY_LABELS,
   LOAN_INTEREST_TYPE_LABELS,
   LOAN_STATUSES,
   LOAN_STATUS_LABELS,
+  type LoanDirection,
   type LoanStatus,
 } from '@/constants/loans';
-import { ROUTES } from '@/constants/routes';
+import { API_ROUTES, ROUTES } from '@/constants/routes';
+import { http } from '@/lib/http';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import { buildWhatsAppReminderUrl } from '@/modules/loans/calculations';
+import {
+  buildWhatsAppReminderUrl,
+  type MonthlyLoanPendingPoint,
+  type TopCounterpartyItem,
+} from '@/modules/loans/calculations';
+
+const LoansAnalyticsCharts = dynamic(
+  () =>
+    import('@/modules/loans/components/loans-analytics-charts').then(
+      (mod) => mod.LoansAnalyticsCharts,
+    ),
+  { ssr: false, loading: () => <Skeleton className="h-64 rounded-2xl" /> },
+);
 import {
   LoanEmiCalculator,
   type EmiCalculatorPreset,
@@ -59,7 +78,30 @@ import {
 } from '@/modules/loans/hooks';
 import type { LoanDTO } from '@/modules/loans/schema';
 
-type WorkspaceTab = 'lent' | 'borrowed' | 'people' | 'calculator';
+type WorkspaceTab = 'lent' | 'borrowed' | 'people' | 'history' | 'analytics' | 'calculator';
+
+interface LoansHistoryResponseDTO {
+  repayments: Array<{
+    id: string;
+    loanId: string;
+    counterpartyName: string;
+    direction: LoanDirection;
+    amountMinor: number;
+    currency: CurrencyCode;
+    type: string;
+    date: string;
+    notes: string;
+  }>;
+  monthlyTrend: MonthlyLoanPendingPoint[];
+  comparison: Array<{
+    group: string;
+    totalMinor: number;
+    returnedMinor: number;
+    pendingMinor: number;
+  }>;
+  topBorrowers: TopCounterpartyItem[];
+  topLenders: TopCounterpartyItem[];
+}
 
 function QuickRemindButton({ loan }: { loan: LoanDTO }) {
   const remindMutation = useSendLoanReminderMutation(loan.id);
@@ -89,14 +131,25 @@ function QuickRemindButton({ loan }: { loan: LoanDTO }) {
 
 export function LoansWorkspace() {
   const reduceMotion = useReducedMotion();
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('lent');
   const [statusFilter, setStatusFilter] = useState<LoanStatus | 'all'>('all');
   const [personFilter, setPersonFilter] = useState<string>('');
   const [search, setSearch] = useState('');
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(() => searchParams.get('add') === 'true');
   const [calcPreset, setCalcPreset] = useState<EmiCalculatorPreset | null>(null);
   const [payingLoan, setPayingLoan] = useState<LoanDTO | null>(null);
+
+  const historyQuery = useQuery({
+    queryKey: ['loans', 'history'],
+    enabled: activeTab === 'history' || activeTab === 'analytics',
+    queryFn: async () => {
+      const res = await http.get<LoansHistoryResponseDTO>(API_ROUTES.LOANS_HISTORY);
+      return res.data;
+    },
+    staleTime: 30_000,
+  });
 
   const summaryQuery = useLoansSummaryQuery();
   const listQuery = useLoansListQuery({
@@ -257,6 +310,8 @@ export function LoansWorkspace() {
               { id: 'lent', label: 'I lent', icon: ArrowDownLeft },
               { id: 'borrowed', label: 'I borrowed', icon: ArrowUpRight },
               { id: 'people', label: 'People Ledger', icon: Users },
+              { id: 'history', label: 'Repayments', icon: History },
+              { id: 'analytics', label: 'Analytics', icon: BarChart3 },
               { id: 'calculator', label: 'EMI Calculator', icon: Calculator },
             ] as const
           ).map(({ id, label, icon: Icon }) => {
@@ -297,6 +352,100 @@ export function LoansWorkspace() {
       {/* Tab Content */}
       {activeTab === 'calculator' ? (
         <LoanEmiCalculator currency={currency} onApplyToNewLoan={handleOpenCreateFromPreset} />
+      ) : activeTab === 'analytics' ? (
+        historyQuery.isPending ? (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Skeleton className="h-72 rounded-2xl" />
+            <Skeleton className="h-72 rounded-2xl" />
+          </div>
+        ) : historyQuery.isError || !historyQuery.data ? (
+          <ErrorState
+            title="Could not load lending analytics"
+            message="Please retry to load historical trends and comparisons."
+            onRetry={() => void historyQuery.refetch()}
+          />
+        ) : (
+          <LoansAnalyticsCharts
+            currency={currency}
+            monthlyTrend={historyQuery.data.monthlyTrend}
+            comparison={historyQuery.data.comparison}
+            topBorrowers={historyQuery.data.topBorrowers}
+            topLenders={historyQuery.data.topLenders}
+          />
+        )
+      ) : activeTab === 'history' ? (
+        historyQuery.isPending ? (
+          <Skeleton className="h-64 rounded-2xl" />
+        ) : historyQuery.isError || !historyQuery.data ? (
+          <ErrorState
+            title="Could not load repayment history"
+            message="Please retry to fetch repayment entries."
+            onRetry={() => void historyQuery.refetch()}
+          />
+        ) : historyQuery.data.repayments.length === 0 ? (
+          <EmptyState
+            illustration="lendingHandshake"
+            illustrationTone="info"
+            title="No repayments recorded yet"
+            description="Once you record returns or EMI payments on any loan, they will appear chronologically here."
+          />
+        ) : (
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="border-b border-line bg-surface-subtle text-fg-muted">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Date</th>
+                    <th className="px-4 py-3 font-medium">Person</th>
+                    <th className="px-4 py-3 font-medium">Direction</th>
+                    <th className="px-4 py-3 font-medium">Type</th>
+                    <th className="px-4 py-3 font-medium">Notes</th>
+                    <th className="px-4 py-3 text-right font-medium">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line tabular-nums">
+                  {historyQuery.data.repayments.map((rep) => (
+                    <tr key={rep.id} className="hover:bg-surface-subtle/40">
+                      <td className="px-4 py-3 whitespace-nowrap text-fg-muted">
+                        {rep.date.slice(0, 10)}
+                      </td>
+                      <td className="px-4 py-3 font-medium whitespace-nowrap text-fg">
+                        <Link href={`${ROUTES.LOANS}/${rep.loanId}`} className="hover:text-accent">
+                          {rep.counterpartyName}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                            rep.direction === 'lent'
+                              ? 'bg-gain-soft/20 text-gain'
+                              : 'bg-loss-soft/30 text-loss',
+                          )}
+                        >
+                          {rep.direction === 'lent' ? 'Returned to you' : 'Paid back'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap text-fg-secondary capitalize">
+                        {rep.type}
+                      </td>
+                      <td className="px-4 py-3 text-fg-muted">{rep.notes || '—'}</td>
+                      <td
+                        className={cn(
+                          'px-4 py-3 text-right font-semibold whitespace-nowrap',
+                          rep.direction === 'lent' ? 'text-gain' : 'text-loss',
+                        )}
+                      >
+                        {rep.direction === 'lent' ? '+' : '-'}
+                        {formatMoney(rep.amountMinor, { currency: rep.currency })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )
       ) : activeTab === 'people' ? (
         <PeopleLedgerView
           people={peopleQuery.data ?? []}

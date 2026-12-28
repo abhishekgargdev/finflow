@@ -63,7 +63,10 @@ const MS_PER_DAY = 86_400_000;
  */
 export function calculateXirr(cashFlows: XirrCashFlow[]): number | null {
   const valid = cashFlows
-    .filter((cf) => Number.isFinite(cf.amount) && Math.abs(cf.amount) > 0 && !Number.isNaN(cf.date.getTime()))
+    .filter(
+      (cf) =>
+        Number.isFinite(cf.amount) && Math.abs(cf.amount) > 0 && !Number.isNaN(cf.date.getTime()),
+    )
     .sort((a, b) => a.date.getTime() - b.date.getTime());
 
   if (valid.length < 2) return null;
@@ -231,26 +234,35 @@ export function calculateFixedReturnValuation(
 ): FixedReturnValuationResult {
   const now = input.asOf ?? new Date();
   const effectiveEnd =
-    input.maturityDate && input.maturityDate.getTime() < now.getTime()
-      ? input.maturityDate
-      : now;
+    input.maturityDate && input.maturityDate.getTime() < now.getTime() ? input.maturityDate : now;
 
   const principal = Math.max(0, Math.trunc(input.principalMinor));
   const rate = Math.max(0, input.annualRatePercent) / 100;
-  const elapsedDays = Math.max(0, (effectiveEnd.getTime() - input.startDate.getTime()) / MS_PER_DAY);
+  const elapsedDays = Math.max(
+    0,
+    (effectiveEnd.getTime() - input.startDate.getTime()) / MS_PER_DAY,
+  );
   const years = elapsedDays / 365;
   const n = periodsPerYear(input.compoundingFrequency);
 
   const computeAtYears = (tYears: number): number => {
     if (tYears <= 0 || rate === 0) {
-      if (input.assetType === 'rd' && input.monthlyInstallmentMinor && input.monthlyInstallmentMinor > 0) {
+      if (
+        input.assetType === 'rd' &&
+        input.monthlyInstallmentMinor &&
+        input.monthlyInstallmentMinor > 0
+      ) {
         const months = Math.max(1, Math.floor(tYears * 12));
         return Math.round(input.monthlyInstallmentMinor * months);
       }
       return principal;
     }
 
-    if (input.assetType === 'rd' && input.monthlyInstallmentMinor && input.monthlyInstallmentMinor > 0) {
+    if (
+      input.assetType === 'rd' &&
+      input.monthlyInstallmentMinor &&
+      input.monthlyInstallmentMinor > 0
+    ) {
       // Recurring deposit: each monthly installment compounds for its remaining duration
       const months = Math.max(1, Math.floor(tYears * 12));
       const pmt = input.monthlyInstallmentMinor;
@@ -367,8 +379,7 @@ export function buildPortfolioAllocations(holdings: HoldingDTO[]): {
       label: ASSET_TYPE_LABELS[assetType],
       valueMinor: agg.valueMinor,
       investedMinor: agg.investedMinor,
-      sharePercent:
-        totalValue > 0 ? Math.round((agg.valueMinor / totalValue) * 10_000) / 100 : 0,
+      sharePercent: totalValue > 0 ? Math.round((agg.valueMinor / totalValue) * 10_000) / 100 : 0,
       color: ASSET_TYPE_COLORS[assetType],
     }))
     .sort((a, b) => b.valueMinor - a.valueMinor);
@@ -474,4 +485,105 @@ export function classifyHeadlineSentiment(headline: string): NewsSentiment {
   if (score > 0) return 'positive';
   if (score < 0) return 'negative';
   return 'neutral';
+}
+
+/**
+ * Computes signed days until maturity (negative = overdue, 0 = matures today).
+ */
+export function daysToMaturity(
+  maturityDate: Date | string | null | undefined,
+  asOf: Date = new Date(),
+): number | null {
+  if (!maturityDate) return null;
+  const target = maturityDate instanceof Date ? maturityDate : new Date(maturityDate);
+  if (Number.isNaN(target.getTime())) return null;
+  const startOfAsOf = Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate());
+  const startOfTarget = Date.UTC(
+    target.getUTCFullYear(),
+    target.getUTCMonth(),
+    target.getUTCDate(),
+  );
+  return Math.round((startOfTarget - startOfAsOf) / MS_PER_DAY);
+}
+
+/**
+ * Computes tenure completion percentage (0..100) for a fixed-tenure instrument.
+ */
+export function tenureProgressPercent(
+  startDate: Date | string | null | undefined,
+  maturityDate: Date | string | null | undefined,
+  asOf: Date = new Date(),
+): number {
+  if (!startDate || !maturityDate) return 0;
+  const start = startDate instanceof Date ? startDate : new Date(startDate);
+  const end = maturityDate instanceof Date ? maturityDate : new Date(maturityDate);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0;
+  const totalMs = end.getTime() - start.getTime();
+  if (totalMs <= 0) return 100;
+  const elapsedMs = asOf.getTime() - start.getTime();
+  const pct = (elapsedMs / totalMs) * 100;
+  return Math.min(100, Math.max(0, Math.round(pct * 10) / 10));
+}
+
+export interface UpcomingMaturityItem {
+  holdingId: string;
+  symbol: string;
+  name: string;
+  assetType: AssetType;
+  currency: string;
+  maturityDate: string;
+  daysRemaining: number;
+  progressPercent: number;
+  projectedPayoutMinor: number;
+  currentValueMinor: number;
+  isOverdue: boolean;
+}
+
+/**
+ * Extracts active fixed-tenure holdings maturing within `withinDays` (or already overdue),
+ * sorted soonest-first.
+ */
+export function findUpcomingMaturities(
+  holdings: readonly HoldingDTO[],
+  withinDays = 60,
+  asOf: Date = new Date(),
+): UpcomingMaturityItem[] {
+  const items: UpcomingMaturityItem[] = [];
+
+  for (const h of holdings) {
+    if (!h.fixedReturn?.maturityDate) continue;
+    const daysRemaining = daysToMaturity(h.fixedReturn.maturityDate, asOf);
+    if (daysRemaining === null || daysRemaining > withinDays) continue;
+
+    const val = calculateFixedReturnValuation({
+      assetType: h.assetType,
+      principalMinor: h.investedMinor,
+      annualRatePercent: h.fixedReturn.annualRatePercent,
+      startDate: new Date(h.fixedReturn.startDate),
+      maturityDate: new Date(h.fixedReturn.maturityDate),
+      compoundingFrequency: h.fixedReturn.compoundingFrequency,
+      monthlyInstallmentMinor: h.fixedReturn.monthlyInstallmentMinor,
+      asOf,
+    });
+
+    items.push({
+      holdingId: h.id,
+      symbol: h.symbol,
+      name: h.name,
+      assetType: h.assetType,
+      currency: h.currency,
+      maturityDate: h.fixedReturn.maturityDate.slice(0, 10),
+      daysRemaining,
+      progressPercent: tenureProgressPercent(
+        h.fixedReturn.startDate,
+        h.fixedReturn.maturityDate,
+        asOf,
+      ),
+      projectedPayoutMinor: val.maturityValueMinor ?? val.currentValueMinor,
+      currentValueMinor: h.currentValueMinor,
+      isOverdue: daysRemaining < 0,
+    });
+  }
+
+  return items.sort((a, b) => a.daysRemaining - b.daysRemaining);
 }

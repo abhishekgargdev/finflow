@@ -1,5 +1,6 @@
 'use client';
 
+import { useMutation } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -30,8 +31,10 @@ import { InvestmentAssetGlyph } from '@/components/illustrations';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
 import { Select } from '@/components/ui/select';
 import { ChartSkeleton, StatCardSkeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/components/ui/toast';
 import {
   ASSET_TYPE_LABELS,
   ASSET_TYPES,
@@ -39,18 +42,18 @@ import {
   type AssetType,
   type InvestmentTransactionType,
 } from '@/constants/investments';
-import { ROUTES } from '@/constants/routes';
+import { API_ROUTES, ROUTES } from '@/constants/routes';
+import { http } from '@/lib/http';
 import { formatMoney } from '@/lib/money';
 import { useAccountsQuery } from '@/modules/accounts/hooks';
+import type { PortfolioAuditResultDTO } from '@/modules/investments/ai-analyzer';
+import {
+  calculateFixedReturnValuation,
+  daysToMaturity,
+  findUpcomingMaturities,
+  tenureProgressPercent,
+} from '@/modules/investments/calculations';
 import { HoldingAiDrawer } from '@/modules/investments/components/holding-ai-drawer';
-
-const AllocationCharts = dynamic(
-  () =>
-    import('@/modules/investments/components/allocation-charts').then(
-      (mod) => mod.AllocationCharts,
-    ),
-  { ssr: false, loading: () => <ChartSkeleton /> },
-);
 import {
   HoldingFormModal,
   type AccountOption,
@@ -67,10 +70,19 @@ import {
 } from '@/modules/investments/hooks';
 import type { HoldingAiAnalysisDTO, HoldingDTO } from '@/modules/investments/schema';
 
-type WorkspaceTab = 'holdings' | 'allocation' | 'sips' | 'watchlist' | 'news';
+const AllocationCharts = dynamic(
+  () =>
+    import('@/modules/investments/components/allocation-charts').then(
+      (mod) => mod.AllocationCharts,
+    ),
+  { ssr: false, loading: () => <ChartSkeleton /> },
+);
+
+type WorkspaceTab = 'holdings' | 'fixed' | 'allocation' | 'sips' | 'watchlist' | 'news';
 
 const TAB_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'holdings', label: 'Holdings' },
+  { id: 'fixed', label: 'Fixed-Tenure' },
   { id: 'allocation', label: 'Allocation & Movers' },
   { id: 'sips', label: 'SIP Tracker' },
   { id: 'watchlist', label: 'Watchlist' },
@@ -100,9 +112,42 @@ export function PortfolioWorkspace() {
     type: InvestmentTransactionType;
   } | null>(null);
 
+  const { toast } = useToast();
   const [aiTarget, setAiTarget] = useState<HoldingDTO | null>(null);
   const [aiResult, setAiResult] = useState<HoldingAiAnalysisDTO | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [auditResult, setAuditResult] = useState<PortfolioAuditResultDTO | null>(null);
+
+  const auditMutation = useMutation({
+    mutationFn: async () => {
+      const res = await http.post<PortfolioAuditResultDTO>(
+        API_ROUTES.INVESTMENTS_AI_PORTFOLIO_AUDIT,
+      );
+      return res.data;
+    },
+    onSuccess: (data) => {
+      setAuditResult(data);
+      setAuditOpen(true);
+    },
+    onError: (err) => {
+      toast({
+        title: 'Portfolio audit failed',
+        description: err instanceof Error ? err.message : 'Unable to run portfolio audit.',
+        variant: 'error',
+      });
+    },
+  });
+
+  const upcomingMaturities = useMemo(
+    () => findUpcomingMaturities(portfolio?.holdings ?? [], 60),
+    [portfolio],
+  );
+
+  const fixedTenureHoldings = useMemo(
+    () => (portfolio?.holdings ?? []).filter((h) => Boolean(h.fixedReturn)),
+    [portfolio],
+  );
 
   const accountOptions: AccountOption[] = useMemo(
     () =>
@@ -158,7 +203,17 @@ export function PortfolioWorkspace() {
         title="Investments"
         description="Live portfolio valuation, XIRR performance, SIP tracker, watchlist, and grounded market context."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={auditMutation.isPending}
+              disabled={!portfolio || portfolio.holdings.length === 0}
+              onClick={() => auditMutation.mutate()}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              <span className="whitespace-nowrap">AI Portfolio Audit</span>
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -181,6 +236,48 @@ export function PortfolioWorkspace() {
           </div>
         }
       />
+
+      {/* Upcoming Maturities Banner (60-day countdown) */}
+      {upcomingMaturities.length > 0 ? (
+        <Card className="space-y-2.5 border-accent/30 bg-accent-soft/10 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-accent">
+              <CalendarClock className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {upcomingMaturities.length} Upcoming Maturit
+                {upcomingMaturities.length === 1 ? 'y' : 'ies'} (within 60 days)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab('fixed')}
+              className="text-xs font-medium text-accent hover:underline"
+            >
+              View Fixed-Tenure
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {upcomingMaturities.slice(0, 3).map((item) => (
+              <div
+                key={item.holdingId}
+                className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface/80 px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-fg">{item.name}</p>
+                  <p className="text-fg-muted">
+                    {item.isOverdue
+                      ? `Matured ${Math.abs(item.daysRemaining)}d ago`
+                      : `In ${item.daysRemaining} day${item.daysRemaining === 1 ? '' : 's'} · ${item.maturityDate}`}
+                  </p>
+                </div>
+                <span className="shrink-0 font-semibold text-gain tabular-nums">
+                  {formatMoney(item.projectedPayoutMinor, { currency: item.currency as 'INR' })}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
 
       {/* Unread Loss Alerts & SIP Reminders Banner */}
       {portfolio && portfolio.unreadAlerts.length > 0 ? (
@@ -376,6 +473,109 @@ export function PortfolioWorkspace() {
               </div>
             ) : null}
           </div>
+
+          {/* TAB: FIXED-TENURE */}
+          {tab === 'fixed' ? (
+            fixedTenureHoldings.length === 0 ? (
+              <EmptyState
+                illustration="investmentGrowth"
+                illustrationTone="info"
+                title="No fixed-tenure instruments yet"
+                description="Add FD, RD, PPF, NPS, or Bonds with start date, maturity date, and interest rate to track tenure completion and projected payouts."
+                actionLabel="Add Fixed-Tenure Holding"
+                onAction={() => {
+                  setPrefill({ assetType: 'fd' });
+                  setAddModalOpen(true);
+                }}
+              />
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {fixedTenureHoldings.map((h) => {
+                  const fr = h.fixedReturn!;
+                  const daysLeft = daysToMaturity(fr.maturityDate);
+                  const progress = tenureProgressPercent(fr.startDate, fr.maturityDate);
+                  const val = calculateFixedReturnValuation({
+                    assetType: h.assetType,
+                    principalMinor: h.investedMinor,
+                    annualRatePercent: fr.annualRatePercent,
+                    startDate: new Date(fr.startDate),
+                    maturityDate: fr.maturityDate ? new Date(fr.maturityDate) : null,
+                    compoundingFrequency: fr.compoundingFrequency,
+                    monthlyInstallmentMinor: fr.monthlyInstallmentMinor,
+                  });
+                  const payout = val.maturityValueMinor ?? h.currentValueMinor;
+                  return (
+                    <Card key={h.id} className="space-y-3 p-5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <Link
+                            href={`${ROUTES.INVESTMENTS}/${h.id}`}
+                            className="block truncate text-sm font-semibold text-fg hover:text-accent"
+                          >
+                            {h.name}
+                          </Link>
+                          <p className="mt-0.5 text-xs text-fg-muted">
+                            {ASSET_TYPE_LABELS[h.assetType]} · {fr.annualRatePercent}% p.a. ·{' '}
+                            {fr.compoundingFrequency}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                            daysLeft !== null && daysLeft < 0
+                              ? 'bg-warning-soft/30 text-warning'
+                              : 'bg-accent-soft/30 text-accent'
+                          }`}
+                        >
+                          {daysLeft === null
+                            ? 'Active'
+                            : daysLeft < 0
+                              ? `Matured ${Math.abs(daysLeft)}d ago`
+                              : `${daysLeft}d left`}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-[11px] text-fg-muted">
+                          <span>Start: {fr.startDate.slice(0, 10)}</span>
+                          <span className="font-medium text-fg tabular-nums">{progress}%</span>
+                          <span>
+                            Maturity: {fr.maturityDate ? fr.maturityDate.slice(0, 10) : '—'}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                          <div
+                            className="h-full rounded-full bg-accent transition-all duration-300"
+                            style={{ width: `${progress}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs">
+                        <div>
+                          <p className="text-fg-muted">Invested</p>
+                          <p className="font-semibold text-fg tabular-nums">
+                            {formatMoney(h.investedMinor, { currency: h.currency })}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-fg-muted">Current</p>
+                          <p className="font-semibold text-fg tabular-nums">
+                            {formatMoney(h.currentValueMinor, { currency: h.currency })}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-fg-muted">Projected</p>
+                          <p className="font-semibold text-gain tabular-nums">
+                            {formatMoney(payout, { currency: h.currency })}
+                          </p>
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            )
+          ) : null}
 
           {/* TAB 1: HOLDINGS */}
           {tab === 'holdings' ? (
@@ -787,6 +987,105 @@ export function PortfolioWorkspace() {
           if (aiTarget) void openAiExplain(aiTarget);
         }}
       />
+
+      <Modal
+        open={auditOpen}
+        onClose={() => setAuditOpen(false)}
+        title="AI Portfolio Audit"
+        description={auditResult?.disclaimer ?? INVESTMENT_DISCLAIMER}
+        size="lg"
+        footer={
+          <Button variant="primary" onClick={() => setAuditOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        {auditResult ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
+                <p className="text-xs text-fg-muted">Health Score</p>
+                <p className="mt-0.5 text-2xl font-semibold text-fg tabular-nums">
+                  {auditResult.healthScore} / 100
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
+                <p className="text-xs text-fg-muted">Diversification</p>
+                <p className="mt-1 text-sm font-semibold text-accent">
+                  {auditResult.diversificationRating}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
+                <p className="text-xs text-fg-muted">Analysis Source</p>
+                <p className="mt-1 text-sm font-semibold text-fg">
+                  {auditResult.source === 'ai'
+                    ? `AI (${auditResult.model ?? auditResult.provider})`
+                    : 'Smart Rules'}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs leading-relaxed text-fg-secondary">
+              {auditResult.portfolioSummary}
+            </p>
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-fg">Key Educational Checkpoints</p>
+              <ul className="list-disc space-y-1 pl-4 text-xs text-fg-muted">
+                {auditResult.topActionables.map((item, idx) => (
+                  <li key={`${idx}-${item.slice(0, 12)}`}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            {auditResult.holdingsReview.length > 0 ? (
+              <div className="overflow-x-auto rounded-xl border border-line">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="border-b border-line bg-surface-subtle">
+                    <tr>
+                      <th className="px-3 py-2 font-medium text-fg-muted">Holding</th>
+                      <th className="px-3 py-2 text-right font-medium text-fg-muted">Return</th>
+                      <th className="px-3 py-2 font-medium text-fg-muted">Status</th>
+                      <th className="px-3 py-2 font-medium text-fg-muted">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {auditResult.holdingsReview.map((row) => (
+                      <tr key={row.symbol}>
+                        <td className="px-3 py-2 font-medium whitespace-nowrap text-fg">
+                          {row.symbol}
+                        </td>
+                        <td
+                          className={`px-3 py-2 text-right whitespace-nowrap tabular-nums ${
+                            row.unrealizedPnlPercent >= 0 ? 'text-gain' : 'text-loss'
+                          }`}
+                        >
+                          {row.unrealizedPnlPercent >= 0 ? '+' : ''}
+                          {row.unrealizedPnlPercent.toFixed(1)}%
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              row.status === 'Review'
+                                ? 'bg-loss-soft/30 text-loss'
+                                : row.status === 'Monitor'
+                                  ? 'bg-warning-soft/30 text-warning'
+                                  : 'bg-gain-soft/20 text-gain'
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-fg-muted">{row.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }
