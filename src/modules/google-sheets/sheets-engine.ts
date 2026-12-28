@@ -10,6 +10,7 @@ import {
   type GoogleSheetsSyncModule,
 } from '@/constants/google-sheets';
 import { sanitizeSpreadsheetCell } from '@/modules/import-export/csv';
+import { parseSheetAccountBalances, type SheetAccountBalanceRow } from './balance-reconcile';
 
 export type SheetColumnKind = 'text' | 'date' | 'money' | 'number';
 
@@ -88,7 +89,13 @@ function extractGoogleErrorMeta(error: unknown): {
   message: string;
 } {
   if (!error || typeof error !== 'object') {
-    return { status: null, reason: '', message: String(error ?? '') };
+    const safeMsg =
+      typeof error === 'string'
+        ? error
+        : typeof error === 'number' || typeof error === 'boolean'
+          ? String(error)
+          : '';
+    return { status: null, reason: '', message: safeMsg };
   }
 
   const errObj = error as {
@@ -121,9 +128,7 @@ function extractGoogleErrorMeta(error: unknown): {
 
   const responseErr = errObj.response?.data?.error;
   const reason =
-    typeof responseErr === 'string'
-      ? responseErr
-      : responseErr?.errors?.[0]?.reason ?? '';
+    typeof responseErr === 'string' ? responseErr : (responseErr?.errors?.[0]?.reason ?? '');
 
   const message =
     errObj.response?.data?.error_description ??
@@ -270,12 +275,7 @@ export function buildSummaryTabRows(params: {
       `=COUNTA(${investmentsTab}!B2:B)`,
       'Investments tab',
     ],
-    [
-      'Loans Principal Tracked',
-      `=SUM(${loansTab}!C2:C)`,
-      `=COUNTA(${loansTab}!B2:B)`,
-      'Loans tab',
-    ],
+    ['Loans Principal Tracked', `=SUM(${loansTab}!C2:C)`, `=COUNTA(${loansTab}!B2:B)`, 'Loans tab'],
     [
       'Monthly Budgets Total',
       `=SUM(${budgetsTab}!C2:C)`,
@@ -682,6 +682,60 @@ export interface SheetsSyncExecutionResult {
 }
 
 /**
+ * Reads existing account balances from the user's connected Google Sheet
+ * (`Accounts` or `Bank Accounts` tab) BEFORE clearing/overwriting tabs during sync.
+ * Returns an empty array if the spreadsheet does not exist or has no account balance tab.
+ */
+export async function readSheetAccountBalances(params: {
+  authClient: OAuth2Client;
+  spreadsheetId: string | null;
+  fallbackCurrency: CurrencyCode;
+}): Promise<SheetAccountBalanceRow[]> {
+  const spreadsheetId = params.spreadsheetId;
+  if (!spreadsheetId) return [];
+  const sheets = googleSheets({ version: 'v4', auth: params.authClient });
+
+  try {
+    const meta = await withExponentialBackoff(() =>
+      sheets.spreadsheets.get({
+        spreadsheetId,
+        fields: 'sheets(properties(title))',
+      }),
+    );
+
+    const titles = (meta.data.sheets ?? [])
+      .map((s) => s.properties?.title)
+      .filter((t): t is string => typeof t === 'string' && t.length > 0);
+
+    const accountTab =
+      titles.find((t) => t.toLowerCase() === GOOGLE_SHEETS_TAB_NAMES.accounts.toLowerCase()) ??
+      titles.find((t) => t.toLowerCase() === 'bank accounts');
+
+    if (!accountTab) return [];
+
+    const range = `${formatSheetTitleForRange(accountTab)}!A1:L500`;
+    const res = await withExponentialBackoff(() =>
+      sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range,
+        valueRenderOption: 'UNFORMATTED_VALUE',
+      }),
+    );
+
+    const values = res.data.values ?? [];
+    return parseSheetAccountBalances(values, params.fallbackCurrency);
+  } catch (error) {
+    if (isSpreadsheetNotFoundError(error)) {
+      return [];
+    }
+    if (isGoogleTokenRevokedError(error)) {
+      throw error;
+    }
+    return [];
+  }
+}
+
+/**
  * Ensures the 'FinFlow Data' spreadsheet and all 9 standard tabs exist, clears selected tabs,
  * batch-writes rows in 5,000-row chunks with retry/backoff, and applies formatting + Summary chart.
  */
@@ -707,8 +761,7 @@ export async function syncDatasetsToGoogleSheets(params: {
       const meta = await withExponentialBackoff(() =>
         sheets.spreadsheets.get({
           spreadsheetId: spreadsheetId!,
-          fields:
-            'spreadsheetId,spreadsheetUrl,sheets(properties(sheetId,title),charts(chartId))',
+          fields: 'spreadsheetId,spreadsheetUrl,sheets(properties(sheetId,title),charts(chartId))',
         }),
       );
       spreadsheetUrl =
@@ -813,7 +866,7 @@ export async function syncDatasetsToGoogleSheets(params: {
 
     await withExponentialBackoff(() =>
       sheets.spreadsheets.values.clear({
-        spreadsheetId: spreadsheetId!,
+        spreadsheetId,
         range: `${safeTabRange}!A:${lastColLetter}`,
       }),
     );
@@ -830,7 +883,7 @@ export async function syncDatasetsToGoogleSheets(params: {
       const endRow = currentStartRow + chunk.length - 1;
       await withExponentialBackoff(() =>
         sheets.spreadsheets.values.update({
-          spreadsheetId: spreadsheetId!,
+          spreadsheetId,
           range: `${safeTabRange}!A${currentStartRow}:${lastColLetter}${endRow}`,
           valueInputOption: 'USER_ENTERED',
           requestBody: {
@@ -869,14 +922,14 @@ export async function syncDatasetsToGoogleSheets(params: {
 
   await withExponentialBackoff(() =>
     sheets.spreadsheets.values.clear({
-      spreadsheetId: spreadsheetId!,
+      spreadsheetId,
       range: `${summaryRangePrefix}!A:Z`,
     }),
   );
 
   await withExponentialBackoff(() =>
     sheets.spreadsheets.values.update({
-      spreadsheetId: spreadsheetId!,
+      spreadsheetId,
       range: `${summaryRangePrefix}!A1:D${summaryRows.length}`,
       valueInputOption: 'USER_ENTERED',
       requestBody: {
@@ -898,7 +951,7 @@ export async function syncDatasetsToGoogleSheets(params: {
   if (formattingRequests.length > 0) {
     await withExponentialBackoff(() =>
       sheets.spreadsheets.batchUpdate({
-        spreadsheetId: spreadsheetId!,
+        spreadsheetId,
         requestBody: {
           requests: formattingRequests,
         },

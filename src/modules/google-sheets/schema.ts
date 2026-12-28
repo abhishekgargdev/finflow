@@ -14,6 +14,7 @@ export const syncGoogleSheetsSchema = z.object({
     .min(1, 'Select at least one module to sync')
     .max(GOOGLE_SHEETS_SYNC_MODULES.length)
     .optional(),
+  reconcileBalances: z.boolean().default(true).optional(),
 });
 
 export type SyncGoogleSheetsInput = z.infer<typeof syncGoogleSheetsSchema>;
@@ -38,9 +39,7 @@ export const registerWorkspaceConnectionSchema = z.object({
   email: z.string().trim().email('Valid Google email is required').max(254),
 });
 
-export type RegisterWorkspaceConnectionInput = z.infer<
-  typeof registerWorkspaceConnectionSchema
->;
+export type RegisterWorkspaceConnectionInput = z.infer<typeof registerWorkspaceConnectionSchema>;
 
 export const googleConnectQuerySchema = z.object({
   redirect: z.enum(['0', '1']).optional(),
@@ -88,6 +87,37 @@ export const googleConnectionStatusDtoSchema = z.object({
 
 export type GoogleConnectionStatusDTO = z.infer<typeof googleConnectionStatusDtoSchema>;
 
+export const googleBalanceAdjustmentItemSchema = z.object({
+  accountId: z.string(),
+  accountName: z.string(),
+  currency: z.string(),
+  previousBalance: z.number(),
+  ledgerBalance: z.number(),
+  sheetBalance: z.number().nullable(),
+  finalBalance: z.number(),
+  delta: z.number(),
+  source: z.enum(['sheet_mismatch', 'ledger_drift', 'matched', 'created_from_sheet']),
+  action: z.enum(['add_income', 'add_expense', 'create_account', 'none']),
+});
+
+export type GoogleBalanceAdjustmentItemDTO = z.infer<typeof googleBalanceAdjustmentItemSchema>;
+
+export const googleBalanceCheckSummarySchema = z.object({
+  checked: z.boolean(),
+  accountsChecked: z.number().int().min(0),
+  matchedCount: z.number().int().min(0),
+  mismatchCount: z.number().int().min(0),
+  adjustmentsAdded: z.number().int().min(0),
+  accountsCreated: z.number().int().min(0),
+  incomeAddedCount: z.number().int().min(0),
+  expenseAddedCount: z.number().int().min(0),
+  totalAdjustedIncome: z.number(),
+  totalAdjustedExpense: z.number(),
+  items: z.array(googleBalanceAdjustmentItemSchema),
+});
+
+export type GoogleBalanceCheckSummaryDTO = z.infer<typeof googleBalanceCheckSummarySchema>;
+
 export const googleSyncResultDtoSchema = z.object({
   spreadsheetId: z.string(),
   spreadsheetUrl: z.string(),
@@ -97,6 +127,7 @@ export const googleSyncResultDtoSchema = z.object({
   chunksWritten: z.number().int().min(0),
   durationMs: z.number().int().min(0),
   syncedAt: z.string(),
+  balanceCheck: googleBalanceCheckSummarySchema.optional(),
 });
 
 export type GoogleSyncResultDTO = z.infer<typeof googleSyncResultDtoSchema>;

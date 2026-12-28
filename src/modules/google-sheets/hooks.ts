@@ -2,10 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/toast';
-import {
-  GOOGLE_SHEETS_CONFIG,
-  type GoogleSheetsSyncModule,
-} from '@/constants/google-sheets';
+import { GOOGLE_SHEETS_CONFIG, type GoogleSheetsSyncModule } from '@/constants/google-sheets';
 import { API_ROUTES } from '@/constants/routes';
 import { HttpClientError, http } from '@/lib/http';
 import type {
@@ -124,6 +121,7 @@ export function useSyncGoogleSheetsMutation() {
   return useMutation({
     mutationFn: async (params: {
       modules?: GoogleSheetsSyncModule[];
+      reconcileBalances?: boolean;
       hasOfflineRefreshToken: boolean;
       workspacePopupAvailable: boolean;
     }) => {
@@ -142,21 +140,37 @@ export function useSyncGoogleSheetsMutation() {
         headers[GOOGLE_SHEETS_CONFIG.GOOGLE_ACCESS_TOKEN_HEADER] = accessToken;
       }
 
-      const res = await http.post<GoogleSyncResultDTO>(
-        API_ROUTES.GOOGLE_SYNC,
-        params.modules ? { modules: params.modules } : {},
-        { headers, timeoutMs: 120_000 },
-      );
+      const body: { modules?: GoogleSheetsSyncModule[]; reconcileBalances?: boolean } = {};
+      if (params.modules) body.modules = params.modules;
+      if (params.reconcileBalances !== undefined) body.reconcileBalances = params.reconcileBalances;
+
+      const res = await http.post<GoogleSyncResultDTO>(API_ROUTES.GOOGLE_SYNC, body, {
+        headers,
+        timeoutMs: 120_000,
+      });
       return res.data;
     },
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: googleSheetsKeys.status() });
+      const check = result.balanceCheck;
+      if (check && (check.adjustmentsAdded > 0 || check.accountsCreated > 0)) {
+        void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+        void queryClient.invalidateQueries({ queryKey: ['income'] });
+        void queryClient.invalidateQueries({ queryKey: ['expenses'] });
+        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        void queryClient.invalidateQueries({ queryKey: ['categories'] });
+      }
+      const balanceNote = check
+        ? check.adjustmentsAdded > 0 || check.accountsCreated > 0
+          ? ` Balances reconciled: ${check.adjustmentsAdded} adjustment${check.adjustmentsAdded === 1 ? '' : 's'} added${check.accountsCreated > 0 ? `, ${check.accountsCreated} account${check.accountsCreated === 1 ? '' : 's'} created` : ''}.`
+          : ` All ${check.accountsChecked} account balance${check.accountsChecked === 1 ? '' : 's'} confirmed.`
+        : '';
       toast({
         title: result.createdNewSpreadsheet
           ? 'Created "FinFlow Data" spreadsheet'
           : 'Google Sheet synced',
-        description: `Synced ${result.rowsWritten.toLocaleString()} rows across ${result.tabsSynced.length} tabs.`,
-        variant: 'success',
+        description: `Synced ${result.rowsWritten.toLocaleString()} rows across ${result.tabsSynced.length} tabs.${balanceNote}`,
+        variant: check && check.adjustmentsAdded > 0 ? 'info' : 'success',
       });
     },
     onError: (error) => {

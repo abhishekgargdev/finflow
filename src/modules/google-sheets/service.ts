@@ -1,3 +1,4 @@
+import { CACHE_KEYS } from '@/constants/cache';
 import { DEFAULT_CURRENCY, type CurrencyCode } from '@/constants/currencies';
 import { ERROR_CODES, HTTP_STATUS } from '@/constants/errors';
 import {
@@ -13,15 +14,20 @@ import { AppError, ExternalServiceError, UnauthorizedError, ValidationError } fr
 import { logger } from '@/lib/logger';
 import { fromMinor } from '@/lib/money';
 import { connectToDatabase } from '@/lib/mongoose';
-import { AccountModel } from '@/modules/accounts/model';
+import { cacheDelete } from '@/lib/redis';
+import { AccountModel, BalanceAdjustmentModel, TransferModel } from '@/modules/accounts/model';
+import { auditService } from '@/modules/activity/service';
 import { UserModel } from '@/modules/auth/model';
 import { CategoryModel } from '@/modules/categories/model';
+import { normalizeMerchantKey } from '@/modules/expenses/calculations';
 import { BudgetModel, ExpenseModel } from '@/modules/expenses/model';
 import { GroupExpenseModel, GroupModel } from '@/modules/groups/model';
+import { normalizeLookupKey } from '@/modules/import-export/mapper';
 import { IncomeModel } from '@/modules/income/model';
 import { HoldingModel } from '@/modules/investments/model';
 import { LoanModel } from '@/modules/loans/model';
 import firebaseAppletConfig from '../../../firebase-applet-config.json';
+import { computeBalanceReconciliationPlan, type SheetAccountBalanceRow } from './balance-reconcile';
 import type { GoogleConnectionDocument } from './model';
 import {
   buildGoogleSheetsAuthorizeUrl,
@@ -35,12 +41,15 @@ import {
 } from './oauth';
 import { googleConnectionRepository } from './repository';
 import type {
+  GoogleBalanceAdjustmentItemDTO,
+  GoogleBalanceCheckSummaryDTO,
   GoogleConnectionStatusDTO,
   GoogleSyncResultDTO,
   UpdateGoogleSettingsInput,
 } from './schema';
 import {
   isGoogleTokenRevokedError,
+  readSheetAccountBalances,
   syncDatasetsToGoogleSheets,
   type GoogleSheetModuleDataset,
 } from './sheets-engine';
@@ -385,6 +394,320 @@ async function buildModuleDatasets(
   return datasets;
 }
 
+/**
+ * Confirms FinFlow account balances against both the existing Google Sheet
+ * (`Accounts` / `Bank Accounts` tab) and the user's ledger movement
+ * (`openingBalance + receivedIncome - expenses + transfersIn - transfersOut - fees`).
+ * Whenever a mismatch is detected, automatically adds a reconciling Income or Expense
+ * adjustment record, logs a BalanceAdjustment entry, updates `Account.currentBalance`,
+ * and creates any brand-new account rows found in the Google Sheet.
+ */
+async function confirmAndReconcileAccountBalances(
+  userId: string,
+  sheetBalances: readonly SheetAccountBalanceRow[],
+  workspaceCurrency: CurrencyCode,
+  syncedAt: Date,
+): Promise<GoogleBalanceCheckSummaryDTO> {
+  const [accounts, incomeAgg, expenseAgg, transferOutAgg, transferInAgg] = await Promise.all([
+    AccountModel.find({ userId, deletedAt: null }).sort({ sortOrder: 1, name: 1 }).lean().exec(),
+    IncomeModel.aggregate<{ _id: string; total: number }>([
+      { $match: { userId, deletedAt: null, status: 'received' } },
+      { $group: { _id: '$accountId', total: { $sum: '$amount' } } },
+    ]).exec(),
+    ExpenseModel.aggregate<{ _id: string; total: number }>([
+      { $match: { userId, deletedAt: null } },
+      { $group: { _id: '$accountId', total: { $sum: '$amount' } } },
+    ]).exec(),
+    TransferModel.aggregate<{ _id: string; total: number }>([
+      { $match: { userId, deletedAt: null } },
+      {
+        $group: { _id: '$fromAccountId', total: { $sum: { $add: ['$amountMinor', '$feeMinor'] } } },
+      },
+    ]).exec(),
+    TransferModel.aggregate<{ _id: string; total: number }>([
+      { $match: { userId, deletedAt: null } },
+      { $group: { _id: '$toAccountId', total: { $sum: '$amountMinor' } } },
+    ]).exec(),
+  ]);
+
+  const ledgerNetByAccountId = new Map<string, number>();
+  const addDelta = (accountId: string, delta: number) => {
+    ledgerNetByAccountId.set(accountId, (ledgerNetByAccountId.get(accountId) ?? 0) + delta);
+  };
+
+  for (const row of incomeAgg) addDelta(String(row._id), Math.trunc(row.total ?? 0));
+  for (const row of expenseAgg) addDelta(String(row._id), -Math.trunc(row.total ?? 0));
+  for (const row of transferOutAgg) addDelta(String(row._id), -Math.trunc(row.total ?? 0));
+  for (const row of transferInAgg) addDelta(String(row._id), Math.trunc(row.total ?? 0));
+
+  const plan = computeBalanceReconciliationPlan({
+    accounts: accounts.map((a) => ({
+      id: String(a._id),
+      name: a.name,
+      type: a.type,
+      currency: a.currency,
+      openingBalanceMinor: a.openingBalance,
+      currentBalanceMinor: a.currentBalance,
+    })),
+    ledgerNetByAccountId,
+    sheetBalances,
+  });
+
+  const needsIncomeCategory = plan.items.some((i) => i.action === 'add_income');
+  const needsExpenseCategory = plan.items.some((i) => i.action === 'add_expense');
+
+  const ensureAdjustmentCategory = async (type: 'income' | 'expense'): Promise<string> => {
+    const name = 'Balance Adjustment';
+    const normName = normalizeLookupKey(name);
+    const existing = await CategoryModel.findOne({
+      userId,
+      type,
+      normalizedName: normName,
+      deletedAt: null,
+    })
+      .lean()
+      .exec();
+    if (existing) return String(existing._id);
+
+    const created = await CategoryModel.create({
+      userId,
+      name,
+      normalizedName: normName,
+      type,
+      icon: 'folder',
+      color: type === 'income' ? 'emerald' : 'amber',
+      isDefault: false,
+      isArchived: false,
+    });
+    return String(created._id);
+  };
+
+  const incomeCatId = needsIncomeCategory ? await ensureAdjustmentCategory('income') : null;
+  const expenseCatId = needsExpenseCategory ? await ensureAdjustmentCategory('expense') : null;
+
+  const resultItems: GoogleBalanceAdjustmentItemDTO[] = [];
+  let incomeAddedCount = 0;
+  let expenseAddedCount = 0;
+  let accountsCreated = 0;
+  let totalAdjustedIncomeMinor = 0;
+  let totalAdjustedExpenseMinor = 0;
+  const adjustmentTags = ['google-sheets', 'balance-adjustment', 'reconciliation'];
+
+  for (const item of plan.items) {
+    if (item.action === 'add_income' && incomeCatId) {
+      const amountMinor = Math.abs(item.transactionDeltaMinor);
+      const sourceNote =
+        item.source === 'sheet_mismatch'
+          ? `Auto-added during Google Sheets sync to match sheet balance (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`
+          : `Auto-added during Google Sheets sync to reconcile account balance drift (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`;
+
+      await IncomeModel.create({
+        userId,
+        accountId: item.accountId,
+        categoryId: incomeCatId,
+        amount: amountMinor,
+        currency: item.currency,
+        date: syncedAt,
+        title: `Balance Adjustment (${item.accountName})`.slice(0, 120),
+        notes: sourceNote,
+        tags: adjustmentTags,
+        status: 'received',
+        attachments: [],
+        isRecurring: false,
+      });
+
+      incomeAddedCount += 1;
+      totalAdjustedIncomeMinor += amountMinor;
+    } else if (item.action === 'add_expense' && expenseCatId) {
+      const amountMinor = Math.abs(item.transactionDeltaMinor);
+      const merchant = `Balance Adjustment (${item.accountName})`.slice(0, 120);
+      const sourceNote =
+        item.source === 'sheet_mismatch'
+          ? `Auto-added during Google Sheets sync to match sheet balance (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`
+          : `Auto-added during Google Sheets sync to reconcile account balance drift (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`;
+
+      await ExpenseModel.create({
+        userId,
+        accountId: item.accountId,
+        categoryId: expenseCatId,
+        subCategoryId: null,
+        amount: amountMinor,
+        currency: item.currency,
+        date: syncedAt,
+        merchant,
+        normalizedMerchant: normalizeMerchantKey(merchant),
+        notes: sourceNote,
+        tags: adjustmentTags,
+        paymentMethod: 'other',
+        attachments: [],
+        isRecurring: false,
+        isSplit: false,
+        groupExpenseId: null,
+      });
+
+      expenseAddedCount += 1;
+      totalAdjustedExpenseMinor += amountMinor;
+    }
+
+    if (item.accountBalanceDeltaMinor !== 0) {
+      await AccountModel.updateOne(
+        { _id: item.accountId, userId, deletedAt: null },
+        { $set: { currentBalance: item.targetBalanceMinor } },
+      ).exec();
+
+      await BalanceAdjustmentModel.create({
+        userId,
+        accountId: item.accountId,
+        previousBalanceMinor: item.previousBalanceMinor,
+        newBalanceMinor: item.targetBalanceMinor,
+        deltaMinor: item.accountBalanceDeltaMinor,
+        reason: `Google Sheets sync balance confirmation (${item.source})`,
+        performedAt: syncedAt,
+      });
+    }
+
+    resultItems.push({
+      accountId: item.accountId,
+      accountName: item.accountName,
+      currency: item.currency,
+      previousBalance: fromMinor(item.previousBalanceMinor, item.currency),
+      ledgerBalance: fromMinor(item.ledgerBalanceMinor, item.currency),
+      sheetBalance:
+        item.sheetBalanceMinor !== null ? fromMinor(item.sheetBalanceMinor, item.currency) : null,
+      finalBalance: fromMinor(item.targetBalanceMinor, item.currency),
+      delta: fromMinor(item.transactionDeltaMinor, item.currency),
+      source: item.source,
+      action: item.action,
+    });
+  }
+
+  // Create any brand-new accounts found in the Google Sheet Accounts tab
+  for (const sheetAcc of plan.newAccountsFromSheet) {
+    const openingMinor = sheetAcc.openingBalanceMinor ?? sheetAcc.currentBalanceMinor;
+    const created = await AccountModel.create({
+      userId,
+      name: sheetAcc.name,
+      type: sheetAcc.type,
+      bankName: sheetAcc.bankName,
+      last4: sheetAcc.last4,
+      currency: sheetAcc.currency,
+      openingBalance: openingMinor,
+      currentBalance: sheetAcc.currentBalanceMinor,
+      creditLimit: sheetAcc.creditLimitMinor,
+      color: 'sky',
+      icon: 'landmark',
+      isDefault: false,
+      isArchived: false,
+    });
+    const createdId = String(created._id);
+    accountsCreated += 1;
+
+    // If sheet opening and current balances differ, record the difference as an adjustment entry too
+    const initialDelta = sheetAcc.currentBalanceMinor - openingMinor;
+    if (initialDelta > 0) {
+      const catId = incomeCatId ?? (await ensureAdjustmentCategory('income'));
+      await IncomeModel.create({
+        userId,
+        accountId: createdId,
+        categoryId: catId,
+        amount: initialDelta,
+        currency: sheetAcc.currency,
+        date: syncedAt,
+        title: `Opening Adjustment (${sheetAcc.name})`.slice(0, 120),
+        notes: 'Auto-added when importing new account from Google Sheets to match current balance.',
+        tags: adjustmentTags,
+        status: 'received',
+        attachments: [],
+        isRecurring: false,
+      });
+      incomeAddedCount += 1;
+      totalAdjustedIncomeMinor += initialDelta;
+    } else if (initialDelta < 0) {
+      const catId = expenseCatId ?? (await ensureAdjustmentCategory('expense'));
+      const merchant = `Opening Adjustment (${sheetAcc.name})`.slice(0, 120);
+      await ExpenseModel.create({
+        userId,
+        accountId: createdId,
+        categoryId: catId,
+        subCategoryId: null,
+        amount: Math.abs(initialDelta),
+        currency: sheetAcc.currency,
+        date: syncedAt,
+        merchant,
+        normalizedMerchant: normalizeMerchantKey(merchant),
+        notes: 'Auto-added when importing new account from Google Sheets to match current balance.',
+        tags: adjustmentTags,
+        paymentMethod: 'other',
+        attachments: [],
+        isRecurring: false,
+        isSplit: false,
+        groupExpenseId: null,
+      });
+      expenseAddedCount += 1;
+      totalAdjustedExpenseMinor += Math.abs(initialDelta);
+    }
+
+    resultItems.push({
+      accountId: createdId,
+      accountName: sheetAcc.name,
+      currency: sheetAcc.currency,
+      previousBalance: 0,
+      ledgerBalance: fromMinor(openingMinor, sheetAcc.currency),
+      sheetBalance: fromMinor(sheetAcc.currentBalanceMinor, sheetAcc.currency),
+      finalBalance: fromMinor(sheetAcc.currentBalanceMinor, sheetAcc.currency),
+      delta: fromMinor(initialDelta, sheetAcc.currency),
+      source: 'created_from_sheet',
+      action: 'create_account',
+    });
+  }
+
+  const adjustmentsAdded = incomeAddedCount + expenseAddedCount;
+  if (adjustmentsAdded > 0 || accountsCreated > 0) {
+    const monthKey = `${syncedAt.getUTCFullYear()}-${String(syncedAt.getUTCMonth() + 1).padStart(2, '0')}`;
+    await cacheDelete(
+      CACHE_KEYS.DASHBOARD_SUMMARY(userId),
+      CACHE_KEYS.ACCOUNT_BALANCES(userId),
+      CACHE_KEYS.INCOME_SUMMARY(userId, monthKey),
+      CACHE_KEYS.EXPENSE_SUMMARY(userId, monthKey),
+      CACHE_KEYS.BUDGETS_OVERVIEW(userId, monthKey),
+      CACHE_KEYS.CATEGORY_TREE(userId, monthKey),
+    );
+
+    await auditService
+      .record({
+        userId,
+        entity: 'import_export',
+        entityId: `google-sheets-reconcile:${syncedAt.toISOString()}`,
+        entityLabel: 'Google Sheets balance reconciliation',
+        action: 'update',
+        after: {
+          accountsChecked: plan.items.length,
+          matchedCount: plan.matchedCount,
+          mismatchCount: plan.mismatchCount,
+          adjustmentsAdded,
+          accountsCreated,
+          incomeAddedCount,
+          expenseAddedCount,
+        },
+      })
+      .catch(() => undefined);
+  }
+
+  return {
+    checked: true,
+    accountsChecked: plan.items.length + accountsCreated,
+    matchedCount: plan.matchedCount,
+    mismatchCount: plan.mismatchCount,
+    adjustmentsAdded,
+    accountsCreated,
+    incomeAddedCount,
+    expenseAddedCount,
+    totalAdjustedIncome: fromMinor(totalAdjustedIncomeMinor, workspaceCurrency),
+    totalAdjustedExpense: fromMinor(totalAdjustedExpenseMinor, workspaceCurrency),
+    items: resultItems,
+  };
+}
+
 class GoogleSheetsService {
   /**
    * Returns current Google Sheets connection status, spreadsheet link, and sync preferences.
@@ -529,6 +852,7 @@ class GoogleSheetsService {
       workspaceCurrency?: string;
       googleAccessToken?: string | null;
       userEmail?: string;
+      reconcileBalances?: boolean;
       trigger: GoogleSyncTrigger;
     },
   ): Promise<GoogleSyncResultDTO> {
@@ -599,8 +923,28 @@ class GoogleSheetsService {
         accessToken: decryptedRefreshToken ? null : accessToken,
       });
 
-      const datasets = await buildModuleDatasets(userId, targetModules, currencyCode);
       const syncedAt = new Date();
+      const shouldReconcile = options.reconcileBalances !== false;
+
+      // 1. Read existing Google Sheet balances BEFORE clearing tabs, confirm against FinFlow ledger,
+      //    and auto-add reconciling Income/Expense entries (or new accounts) if they do not match.
+      let balanceCheck: GoogleBalanceCheckSummaryDTO | undefined;
+      if (shouldReconcile) {
+        const sheetBalances = await readSheetAccountBalances({
+          authClient,
+          spreadsheetId: connection.spreadsheetId,
+          fallbackCurrency: currencyCode as CurrencyCode,
+        });
+        balanceCheck = await confirmAndReconcileAccountBalances(
+          userId,
+          sheetBalances,
+          currencyCode as CurrencyCode,
+          syncedAt,
+        );
+      }
+
+      // 2. Build fresh datasets (now including any auto-added adjustment entries & updated balances)
+      const datasets = await buildModuleDatasets(userId, targetModules, currencyCode);
       const result = await syncDatasetsToGoogleSheets({
         authClient,
         existingSpreadsheetId: connection.spreadsheetId,
@@ -630,6 +974,8 @@ class GoogleSheetsService {
         trigger: options.trigger,
         rowsWritten: result.rowsWritten,
         chunksWritten: result.chunksWritten,
+        balanceAdjustmentsAdded: balanceCheck?.adjustmentsAdded ?? 0,
+        accountsCreatedFromSheet: balanceCheck?.accountsCreated ?? 0,
         durationMs,
       });
 
@@ -637,6 +983,7 @@ class GoogleSheetsService {
         ...result,
         durationMs,
         syncedAt: syncedAt.toISOString(),
+        balanceCheck,
       };
     } catch (error) {
       if (isGoogleTokenRevokedError(error)) {

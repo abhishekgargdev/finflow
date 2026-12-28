@@ -30,6 +30,7 @@ import {
   useSyncGoogleSheetsMutation,
   useUpdateGooglePreferencesMutation,
 } from '../hooks';
+import type { GoogleBalanceCheckSummaryDTO } from '../schema';
 import { GoogleSheetsDataDisclosure } from './google-sheets-data-disclosure';
 import { GoogleSheetsModuleSelector } from './google-sheets-module-selector';
 import { GoogleSignInSheetsButton } from './google-sign-in-sheets-button';
@@ -85,6 +86,10 @@ export function GoogleSheetsConnectionCard() {
 
   const [syncConfirmOpen, setSyncConfirmOpen] = useState(false);
   const [disconnectConfirmOpen, setDisconnectConfirmOpen] = useState(false);
+  const [reconcileBalances, setReconcileBalances] = useState(true);
+  const [lastBalanceCheck, setLastBalanceCheck] = useState<GoogleBalanceCheckSummaryDTO | null>(
+    null,
+  );
 
   if (statusQuery.isLoading) {
     return (
@@ -142,11 +147,19 @@ export function GoogleSheetsConnectionCard() {
 
   const handleConfirmSync = () => {
     setSyncConfirmOpen(false);
-    syncMutation.mutate({
-      modules: data.selectedModules,
-      hasOfflineRefreshToken: data.hasOfflineRefreshToken,
-      workspacePopupAvailable: data.workspacePopupAvailable,
-    });
+    syncMutation.mutate(
+      {
+        modules: data.selectedModules,
+        reconcileBalances,
+        hasOfflineRefreshToken: data.hasOfflineRefreshToken,
+        workspacePopupAvailable: data.workspacePopupAvailable,
+      },
+      {
+        onSuccess: (result) => {
+          setLastBalanceCheck(result.balanceCheck ?? null);
+        },
+      },
+    );
   };
 
   const handleConfirmDisconnect = () => {
@@ -264,14 +277,133 @@ export function GoogleSheetsConnectionCard() {
         ) : null}
 
         {data.connected ? (
-          <GoogleSheetsModuleSelector
-            selectedModules={data.selectedModules}
-            autoDailySync={data.autoDailySync}
-            hasOfflineRefreshToken={data.hasOfflineRefreshToken}
-            disabled={isBusy}
-            onToggleModule={handleToggleModule}
-            onToggleAutoDailySync={(enabled) => prefsMutation.mutate({ autoDailySync: enabled })}
-          />
+          <div className="space-y-4">
+            <GoogleSheetsModuleSelector
+              selectedModules={data.selectedModules}
+              autoDailySync={data.autoDailySync}
+              hasOfflineRefreshToken={data.hasOfflineRefreshToken}
+              disabled={isBusy}
+              onToggleModule={handleToggleModule}
+              onToggleAutoDailySync={(enabled) => prefsMutation.mutate({ autoDailySync: enabled })}
+            />
+
+            <label
+              htmlFor="google-sheets-reconcile-balances"
+              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-surface-subtle/60 p-3.5 text-xs"
+            >
+              <input
+                id="google-sheets-reconcile-balances"
+                type="checkbox"
+                checked={reconcileBalances}
+                onChange={(e) => setReconcileBalances(e.target.checked)}
+                disabled={isBusy}
+                className="mt-0.5 shrink-0 rounded border-line accent-accent"
+              />
+              <span className="space-y-0.5">
+                <span className="block font-semibold text-fg">
+                  Confirm &amp; auto-reconcile account balances before syncing
+                </span>
+                <span className="block text-fg-muted">
+                  Reads existing balances from your Google Sheet <code>Accounts</code> /{' '}
+                  <code>Bank Accounts</code> tab and compares them with FinFlow. If any balance does
+                  not match, FinFlow automatically adds a reconciling Income or Expense entry (or
+                  creates the missing account) so everything matches exactly.
+                </span>
+              </span>
+            </label>
+          </div>
+        ) : null}
+
+        {lastBalanceCheck ? (
+          <div className="space-y-3 rounded-xl border border-line bg-surface-subtle/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-gain" aria-hidden="true" />
+                <p className="text-xs font-semibold text-fg">Balance Confirmation Summary</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <Badge variant="gain">{lastBalanceCheck.matchedCount} matched</Badge>
+                {lastBalanceCheck.adjustmentsAdded > 0 ? (
+                  <Badge variant="warning">{lastBalanceCheck.adjustmentsAdded} auto-adjusted</Badge>
+                ) : null}
+                {lastBalanceCheck.accountsCreated > 0 ? (
+                  <Badge variant="accent">
+                    {lastBalanceCheck.accountsCreated} account
+                    {lastBalanceCheck.accountsCreated === 1 ? '' : 's'} created
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+
+            {lastBalanceCheck.items.length > 0 ? (
+              <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="border-b border-line bg-surface-subtle">
+                    <tr>
+                      <th className="px-3 py-2 font-medium text-fg-muted">Account</th>
+                      <th className="px-3 py-2 text-right font-medium text-fg-muted">Sheet</th>
+                      <th className="px-3 py-2 text-right font-medium text-fg-muted">Ledger</th>
+                      <th className="px-3 py-2 text-right font-medium text-fg-muted">Final</th>
+                      <th className="px-3 py-2 font-medium text-fg-muted">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {lastBalanceCheck.items.map((item) => (
+                      <tr key={item.accountId}>
+                        <td className="px-3 py-2 font-medium whitespace-nowrap text-fg">
+                          {item.accountName}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap text-fg-secondary tabular-nums">
+                          {item.sheetBalance !== null
+                            ? `${item.currency} ${item.sheetBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            : '—'}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap text-fg-secondary tabular-nums">
+                          {item.currency}{' '}
+                          {item.ledgerBalance.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="px-3 py-2 text-right font-medium whitespace-nowrap text-fg tabular-nums">
+                          {item.currency}{' '}
+                          {item.finalBalance.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {item.action === 'add_income' ? (
+                            <span className="font-medium text-gain tabular-nums">
+                              + Income ({item.currency}{' '}
+                              {Math.abs(item.delta).toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                              )
+                            </span>
+                          ) : item.action === 'add_expense' ? (
+                            <span className="font-medium text-loss tabular-nums">
+                              + Expense ({item.currency}{' '}
+                              {Math.abs(item.delta).toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                              )
+                            </span>
+                          ) : item.action === 'create_account' ? (
+                            <span className="font-medium text-accent">Created from sheet</span>
+                          ) : (
+                            <span className="text-fg-muted">Matched</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </div>
         ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -340,8 +472,8 @@ export function GoogleSheetsConnectionCard() {
         }
         description={
           data.spreadsheetId
-            ? `This will clear and replace the contents of ${selectedTabNames} (plus the Summary tab & chart) in your connected Google Sheet so there are no duplicate rows. Continue?`
-            : `This will create a new "${GOOGLE_SHEETS_SPREADSHEET_TITLE}" spreadsheet in your Google Drive and write ${selectedTabNames} plus a Summary tab with formulas and a chart. Continue?`
+            ? `${reconcileBalances ? 'FinFlow will first confirm your account balances against the Google Sheet and auto-add adjustment Income/Expense entries if any balance does not match. ' : ''}Then it will clear and update ${selectedTabNames} (plus the Summary tab & chart) so there are no duplicate rows. Continue?`
+            : `This will create a new "${GOOGLE_SHEETS_SPREADSHEET_TITLE}" spreadsheet in your Google Drive${reconcileBalances ? ', verify your account balances against the ledger,' : ''} and write ${selectedTabNames} plus a Summary tab with formulas and a chart. Continue?`
         }
         confirmLabel="Sync to Google Sheets"
       />
