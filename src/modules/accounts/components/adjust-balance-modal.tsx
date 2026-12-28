@@ -32,6 +32,7 @@ export function AdjustBalanceModal({ open, account, onClose }: AdjustBalanceModa
     control,
     handleSubmit,
     reset,
+    setValue,
     formState: { isSubmitting },
   } = useForm<AdjustBalanceInput>({
     resolver: zodResolver(adjustBalanceSchema),
@@ -89,11 +90,28 @@ export function AdjustBalanceModal({ open, account, onClose }: AdjustBalanceModa
       }
     >
       <form id="adjust-balance-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        <div className="rounded-xl border border-line bg-surface-subtle/60 p-3 flex items-center justify-between text-xs">
-          <span className="text-fg-muted">Current balance</span>
-          <span className="font-semibold text-fg tabular-nums">
-            {formatMoney(account.currentBalance, { currency: account.currency })}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-subtle/60 p-3 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-fg-muted">Current balance:</span>
+            <span className="font-semibold text-fg tabular-nums">
+              {formatMoney(account.currentBalance, { currency: account.currency })}
+            </span>
+          </div>
+          {account.type === 'credit_card' && account.currentBalance !== 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setValue('newBalanceMinor', 0, { shouldDirty: true, shouldValidate: true });
+                setValue('reason', 'Credit card balance settled', {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                });
+              }}
+              className="cursor-pointer rounded-lg border border-gain/40 bg-gain-soft/20 px-2.5 py-1 text-[11px] font-semibold text-gain transition-colors hover:bg-gain-soft/30"
+            >
+              Settle to 0
+            </button>
+          ) : null}
         </div>
 
         <FormField
@@ -115,7 +133,7 @@ export function AdjustBalanceModal({ open, account, onClose }: AdjustBalanceModa
         />
 
         {deltaMinor !== 0 ? (
-          <div className="rounded-xl border border-line bg-surface-subtle/40 px-3 py-2 flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between rounded-xl border border-line bg-surface-subtle/40 px-3 py-2 text-xs">
             <span className="text-fg-muted">Adjustment delta</span>
             <span
               className={cn(

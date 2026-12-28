@@ -87,10 +87,9 @@ export interface RawRecentTransaction {
  * Every pipeline strictly enforces `{ userId, deletedAt: null }` as its first `$match` stage.
  */
 export class DashboardRepository {
-  async findUserSummary(userId: string): Promise<Pick<
-    UserDocument,
-    '_id' | 'name' | 'currency' | 'timezone' | 'preferences'
-  > | null> {
+  async findUserSummary(
+    userId: string,
+  ): Promise<Pick<UserDocument, '_id' | 'name' | 'currency' | 'timezone' | 'preferences'> | null> {
     await connectToDatabase();
     return UserModel.findOne({ _id: userId, deletedAt: null })
       .select({ name: 1, currency: 1, timezone: 1, preferences: 1 })
@@ -98,10 +97,7 @@ export class DashboardRepository {
       .exec();
   }
 
-  async updateDashboardPreferences(
-    userId: string,
-    layout: DashboardPreferencesDTO,
-  ): Promise<void> {
+  async updateDashboardPreferences(userId: string, layout: DashboardPreferencesDTO): Promise<void> {
     await connectToDatabase();
     await UserModel.updateOne(
       { _id: userId, deletedAt: null },
@@ -225,12 +221,25 @@ export class DashboardRepository {
       Math.max(params.toUtc.getTime(), params.currentMonthEndUtc.getTime(), Date.now()),
     );
 
+    // Exclude Investment & Lending transfer categories from actual spending totals
+    const excludedCats = await CategoryModel.find({
+      userId: params.userId,
+      type: 'expense',
+      deletedAt: null,
+      normalizedName: { $in: ['investment', 'investments', 'lending', 'loan'] },
+    })
+      .select('_id')
+      .lean()
+      .exec();
+    const excludedCategoryIds = excludedCats.map((c) => String(c._id));
+
     const [facet] = await ExpenseModel.aggregate<ExpenseFacetResult>([
       {
         $match: {
           userId: params.userId,
           deletedAt: null,
           date: { $gte: earliest, $lte: latest },
+          ...(excludedCategoryIds.length > 0 ? { categoryId: { $nin: excludedCategoryIds } } : {}),
         },
       },
       {
@@ -402,19 +411,42 @@ export class DashboardRepository {
     await connectToDatabase();
     const [expenses, incomes, transfers] = await Promise.all([
       ExpenseModel.find({ userId, deletedAt: null })
-        .select({ merchant: 1, notes: 1, categoryId: 1, accountId: 1, amount: 1, currency: 1, date: 1 })
+        .select({
+          merchant: 1,
+          notes: 1,
+          categoryId: 1,
+          accountId: 1,
+          amount: 1,
+          currency: 1,
+          date: 1,
+        })
         .sort({ date: -1 })
         .limit(limit)
         .lean()
         .exec(),
       IncomeModel.find({ userId, deletedAt: null, status: 'received' })
-        .select({ title: 1, notes: 1, categoryId: 1, accountId: 1, amount: 1, currency: 1, date: 1 })
+        .select({
+          title: 1,
+          notes: 1,
+          categoryId: 1,
+          accountId: 1,
+          amount: 1,
+          currency: 1,
+          date: 1,
+        })
         .sort({ date: -1 })
         .limit(limit)
         .lean()
         .exec(),
       TransferModel.find({ userId, deletedAt: null })
-        .select({ fromAccountId: 1, toAccountId: 1, amountMinor: 1, currency: 1, note: 1, occurredAt: 1 })
+        .select({
+          fromAccountId: 1,
+          toAccountId: 1,
+          amountMinor: 1,
+          currency: 1,
+          note: 1,
+          occurredAt: 1,
+        })
         .sort({ occurredAt: -1 })
         .limit(limit)
         .lean()
@@ -490,7 +522,9 @@ export class DashboardRepository {
       if (holdings.length === 0) return [];
 
       const symbols = Array.from(
-        new Set(holdings.map((h) => h.symbol?.toUpperCase()).filter((s): s is string => Boolean(s))),
+        new Set(
+          holdings.map((h) => h.symbol?.toUpperCase()).filter((s): s is string => Boolean(s)),
+        ),
       );
 
       const latestSnapshots =
@@ -506,9 +540,8 @@ export class DashboardRepository {
           : [];
 
       const priceMap = new Map(latestSnapshots.map((s) => [s._id, Math.trunc(s.price)]));
-      const { calculateFixedReturnValuation, isFixedReturnAsset } = await import(
-        '@/modules/investments/calculations'
-      );
+      const { calculateFixedReturnValuation, isFixedReturnAsset } =
+        await import('@/modules/investments/calculations');
 
       return holdings.map((h) => {
         const qty = Number(h.quantity ?? 0);
@@ -574,7 +607,11 @@ export class DashboardRepository {
           startDate?: Date | string;
           dueDate?: Date | string | null;
           status?: string;
-          emi?: { amount?: number; frequency?: 'weekly' | 'biweekly' | 'monthly' | 'quarterly'; totalInstallments?: number } | null;
+          emi?: {
+            amount?: number;
+            frequency?: 'weekly' | 'biweekly' | 'monthly' | 'quarterly';
+            totalInstallments?: number;
+          } | null;
         }>({ userId, deletedAt: null, status: { $ne: 'closed' } })
         .limit(100)
         .toArray();
@@ -593,7 +630,10 @@ export class DashboardRepository {
         .toArray();
 
       const { computeLoanMetrics } = await import('@/modules/loans/calculations');
-      const paymentsByLoan = new Map<string, Array<{ amount: number; type: 'principal' | 'interest' | 'full'; date: Date }>>();
+      const paymentsByLoan = new Map<
+        string,
+        Array<{ amount: number; type: 'principal' | 'interest' | 'full'; date: Date }>
+      >();
       for (const p of rawPayments) {
         const list = paymentsByLoan.get(p.loanId) ?? [];
         list.push({

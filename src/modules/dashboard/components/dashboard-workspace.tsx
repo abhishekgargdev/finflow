@@ -1,8 +1,8 @@
 'use client';
 
-import dynamic from 'next/dynamic';
+import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
 import { motion } from 'motion/react';
-import { ChevronDown, Plus, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
@@ -20,6 +20,7 @@ import { stagger } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { AiAdvisorDrawer } from '@/modules/dashboard/components/ai-advisor-drawer';
 import { CustomizeLayoutDrawer } from '@/modules/dashboard/components/customize-layout-drawer';
+import { DashboardRemindersBanner } from '@/modules/dashboard/components/dashboard-reminders-banner';
 import {
   DashboardCommandCenterSkeleton,
   KpiStripSkeleton,
@@ -218,10 +219,7 @@ export function DashboardWorkspace() {
     [layoutWidgets, isMobileViewport, showAllOnMobile],
   );
 
-  const hiddenCount = useMemo(
-    () => layoutWidgets.filter((w) => w.hidden).length,
-    [layoutWidgets],
-  );
+  const hiddenCount = useMemo(() => layoutWidgets.filter((w) => w.hidden).length, [layoutWidgets]);
 
   const persistLegacyLayout = useCallback(
     (nextOrder: DashboardWidgetId[], nextHidden: DashboardWidgetId[]) => {
@@ -291,7 +289,9 @@ export function DashboardWorkspace() {
   const handleResizeWidget = useCallback(
     (widgetConfigId: string, nextW: number) => {
       if (!activeDashboard) return;
-      persistDashboardWidgets(resizeDashboardWidget(activeDashboard.widgets, widgetConfigId, nextW));
+      persistDashboardWidgets(
+        resizeDashboardWidget(activeDashboard.widgets, widgetConfigId, nextW),
+      );
     },
     [activeDashboard, persistDashboardWidgets],
   );
@@ -464,7 +464,7 @@ export function DashboardWorkspace() {
       {pullDistance > 0 || refreshing ? (
         <div
           aria-live="polite"
-          className="md:hidden flex items-center justify-center gap-2 text-xs text-fg-muted overflow-hidden transition-all"
+          className="flex items-center justify-center gap-2 overflow-hidden text-xs text-fg-muted transition-all md:hidden"
           style={{ height: refreshing ? 36 : Math.min(44, pullDistance * 0.55) }}
         >
           <RefreshCw className={cn('h-3.5 w-3.5 text-accent', refreshing && 'animate-spin')} />
@@ -492,6 +492,8 @@ export function DashboardWorkspace() {
         onOpenAdvisor={() => handleOpenAdvisor()}
       />
 
+      <DashboardRemindersBanner />
+
       {dashboards.length > 0 ? (
         <DashboardTabsBar
           dashboards={dashboards}
@@ -507,13 +509,13 @@ export function DashboardWorkspace() {
       ) : null}
 
       {editMode ? (
-        <div className="rounded-xl border border-accent/35 bg-accent-soft/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-fg-secondary">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/35 bg-accent-soft/15 px-4 py-2.5 text-xs text-fg-secondary">
           <span>
-            Edit Mode active — drag widgets by their grip handle to reorder, adjust column widths, or
-            pin new charts from Insights Studio.
+            Edit Mode active — drag widgets by their grip handle to reorder, adjust column widths,
+            or pin new charts from Insights Studio.
           </span>
           <Button variant="secondary" size="sm" onClick={() => setAddWidgetOpen(true)}>
-            <Plus className="h-3.5 w-3.5 mr-1" />
+            <Plus className="mr-1 h-3.5 w-3.5" />
             Add Widget
           </Button>
         </div>
@@ -536,7 +538,7 @@ export function DashboardWorkspace() {
             variants={stagger}
             initial="hidden"
             animate="visible"
-            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-5 items-stretch"
+            className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 xl:grid-cols-12"
           >
             {visibleWidgets.map((widget) => {
               if (widget.kind === 'custom') {
@@ -569,7 +571,7 @@ export function DashboardWorkspace() {
 
               const resizeControls = editMode ? (
                 <div
-                  className="inline-flex items-center rounded-lg border border-line bg-surface-subtle/50 p-0.5 text-[11px] font-mono"
+                  className="inline-flex items-center rounded-lg border border-line bg-surface-subtle/50 p-0.5 font-mono text-[11px]"
                   role="group"
                   aria-label={`Resize ${meta.title}`}
                 >
@@ -579,9 +581,9 @@ export function DashboardWorkspace() {
                       type="button"
                       onClick={() => handleResizeWidget(widget.id, cols)}
                       className={cn(
-                        'px-1.5 py-0.5 rounded-md transition-colors cursor-pointer',
+                        'cursor-pointer rounded-md px-1.5 py-0.5 transition-colors',
                         widget.w === cols
-                          ? 'bg-accent text-bg font-semibold'
+                          ? 'text-bg bg-accent font-semibold'
                           : 'text-fg-muted hover:text-fg',
                       )}
                     >
@@ -602,9 +604,7 @@ export function DashboardWorkspace() {
                   frameless={builtinId === 'kpi_summary'}
                   loading={dashboardQuery.isPending && !data}
                   skeleton={getWidgetSkeleton(builtinId)}
-                  error={
-                    dashboardQuery.isError && !data ? 'Unable to load widget data.' : null
-                  }
+                  error={dashboardQuery.isError && !data ? 'Unable to load widget data.' : null}
                   onRetry={() => void dashboardQuery.refetch()}
                   onHide={handleHideBuiltinWidget}
                   dragging={draggingId === widget.id}
@@ -624,7 +624,7 @@ export function DashboardWorkspace() {
         {cappedCount > 0 ? (
           <div className="mt-4 flex justify-center md:hidden">
             <Button variant="secondary" onClick={() => setShowAllOnMobile(true)}>
-              <ChevronDown className="h-4 w-4 mr-1.5" />
+              <ChevronDown className="mr-1.5 h-4 w-4" />
               Show {cappedCount} more widget{cappedCount === 1 ? '' : 's'}
             </Button>
           </div>
@@ -670,4 +670,3 @@ export function DashboardWorkspace() {
     </div>
   );
 }
-
