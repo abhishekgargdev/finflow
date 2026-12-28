@@ -66,12 +66,35 @@ function isWorkspacePopupConfigured(): boolean {
   return Boolean(cfg?.apiKey && cfg?.authDomain);
 }
 
+function getCurrentMonthMeta(now: Date = new Date()): {
+  monthKey: string;
+  daysLeftInMonth: number;
+} {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const daysLeftInMonth = Math.max(0, lastDayOfMonth - now.getUTCDate());
+  return { monthKey, daysLeftInMonth };
+}
+
 function toStatusDto(doc: GoogleConnectionDocument | null): GoogleConnectionStatusDTO {
   const connected = doc?.status === 'connected' || doc?.status === 'syncing';
   const selectedModules =
     doc?.selectedModules && doc.selectedModules.length > 0
       ? doc.selectedModules
       : [...GOOGLE_SHEETS_SYNC_MODULES];
+
+  const { monthKey, daysLeftInMonth } = getCurrentMonthMeta();
+  const monthlySyncTarget =
+    typeof doc?.monthlySyncTarget === 'number' && doc.monthlySyncTarget >= 1
+      ? Math.trunc(doc.monthlySyncTarget)
+      : 1;
+  const monthlySyncCount =
+    doc?.monthlySyncMonthKey === monthKey && typeof doc.monthlySyncCount === 'number'
+      ? Math.max(0, Math.trunc(doc.monthlySyncCount))
+      : 0;
+  const monthlySyncRemaining = Math.max(0, monthlySyncTarget - monthlySyncCount);
 
   return {
     connected,
@@ -84,6 +107,10 @@ function toStatusDto(doc: GoogleConnectionDocument | null): GoogleConnectionStat
     spreadsheetTitle: GOOGLE_SHEETS_SPREADSHEET_TITLE,
     selectedModules,
     autoDailySync: Boolean(doc?.autoDailySync),
+    monthlySyncTarget,
+    monthlySyncCount,
+    monthlySyncRemaining,
+    daysLeftInMonth,
     lastSyncedAt: doc?.lastSyncedAt ? doc.lastSyncedAt.toISOString() : null,
     lastSyncSummary: doc?.lastSyncSummary
       ? {
@@ -835,6 +862,9 @@ class GoogleSheetsService {
     if (input.autoDailySync !== undefined) {
       patch.autoDailySync = input.autoDailySync;
     }
+    if (input.monthlySyncTarget !== undefined) {
+      patch.monthlySyncTarget = Math.min(31, Math.max(1, Math.trunc(input.monthlySyncTarget)));
+    }
 
     const updated = await googleConnectionRepository.upsertByUserId(userId, patch);
     return toStatusDto(updated);
@@ -954,12 +984,17 @@ class GoogleSheetsService {
       });
 
       const durationMs = Date.now() - startedAt;
+      const { monthKey } = getCurrentMonthMeta(syncedAt);
+      const nextMonthlyCount =
+        connection.monthlySyncMonthKey === monthKey ? (connection.monthlySyncCount ?? 0) + 1 : 1;
 
       await googleConnectionRepository.upsertByUserId(userId, {
         status: 'connected',
         spreadsheetId: result.spreadsheetId,
         spreadsheetUrl: result.spreadsheetUrl,
         lastSyncedAt: syncedAt,
+        monthlySyncMonthKey: monthKey,
+        monthlySyncCount: nextMonthlyCount,
         lastError: null,
         lastSyncSummary: {
           rowsWritten: result.rowsWritten,

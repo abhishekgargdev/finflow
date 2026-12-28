@@ -225,6 +225,7 @@ export const API_ROUTES = {
   MEDIA_USAGE: '/api/media/usage',
   NOTIFICATIONS: '/api/notifications',
   NOTIFICATIONS_READ_ALL: '/api/notifications/read-all',
+  NOTIFICATIONS_REMINDERS: '/api/notifications/reminders',
   NOTIFICATIONS_STREAM: '/api/notifications/stream',
   PUSH_SUBSCRIBE: '/api/push/subscribe',
   CRON_DIGEST: '/api/cron/digest',

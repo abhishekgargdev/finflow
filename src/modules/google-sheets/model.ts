@@ -26,6 +26,11 @@ export interface GoogleConnectionDocument extends Document {
   spreadsheetUrl: string | null;
   selectedModules: GoogleSheetsSyncModule[];
   autoDailySync: boolean;
+  /** Desired number of Google Sheets syncs per calendar month (for monthly reminder tracking). */
+  monthlySyncTarget: number;
+  /** Completed sync count within `monthlySyncMonthKey` (YYYY-MM). */
+  monthlySyncCount: number;
+  monthlySyncMonthKey: string | null;
   lastSyncedAt: Date | null;
   lastSyncSummary: GoogleSyncSummaryEmbedded | null;
   lastError: string | null;
@@ -63,6 +68,9 @@ const googleConnectionSchema = new Schema<GoogleConnectionDocument>(
       default: () => [...GOOGLE_SHEETS_SYNC_MODULES],
     },
     autoDailySync: { type: Boolean, default: false },
+    monthlySyncTarget: { type: Number, default: 1, min: 1, max: 31 },
+    monthlySyncCount: { type: Number, default: 0, min: 0 },
+    monthlySyncMonthKey: { type: String, default: null, maxlength: 7 },
     lastSyncedAt: { type: Date, default: null },
     lastSyncSummary: { type: syncSummarySchema, default: null },
     lastError: { type: String, default: null, maxlength: 500 },

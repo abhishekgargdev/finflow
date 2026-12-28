@@ -11,18 +11,28 @@ export interface GoogleSheetsModuleSelectorProps {
   selectedModules: readonly GoogleSheetsSyncModule[];
   autoDailySync: boolean;
   hasOfflineRefreshToken: boolean;
+  monthlySyncTarget?: number;
+  monthlySyncCount?: number;
+  monthlySyncRemaining?: number;
+  daysLeftInMonth?: number;
   disabled?: boolean;
   onToggleModule: (moduleId: GoogleSheetsSyncModule) => void;
   onToggleAutoDailySync: (enabled: boolean) => void;
+  onChangeMonthlySyncTarget?: (target: number) => void;
 }
 
 export function GoogleSheetsModuleSelector({
   selectedModules,
   autoDailySync,
   hasOfflineRefreshToken,
+  monthlySyncTarget = 1,
+  monthlySyncCount = 0,
+  monthlySyncRemaining = 1,
+  daysLeftInMonth = 0,
   disabled = false,
   onToggleModule,
   onToggleAutoDailySync,
+  onChangeMonthlySyncTarget,
 }: GoogleSheetsModuleSelectorProps) {
   const selectedSet = new Set(selectedModules);
 
@@ -53,10 +63,10 @@ export function GoogleSheetsModuleSelector({
               disabled={disabled || isLastSelected}
               onClick={() => onToggleModule(mod.id)}
               className={cn(
-                'flex min-h-[56px] items-start gap-2.5 rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                'flex min-h-[56px] items-start gap-2.5 rounded-xl border p-3 text-left transition focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
                 checked
                   ? 'border-accent/60 bg-accent-soft/40 text-fg'
-                  : 'border-border bg-surface-muted/30 text-fg-muted hover:border-border-strong',
+                  : 'border-border bg-surface-muted/30 hover:border-border-strong text-fg-muted',
                 (disabled || isLastSelected) && 'cursor-not-allowed opacity-70',
               )}
             >
@@ -79,7 +89,45 @@ export function GoogleSheetsModuleSelector({
         })}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface-muted/30 px-4 py-3">
+      <div className="border-border/80 bg-surface-muted/30 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
+        <div className="flex items-start gap-3">
+          <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+          <div>
+            <p className="text-sm font-medium text-fg">
+              Monthly sync reminder ({monthlySyncRemaining} left this month)
+            </p>
+            <p className="text-xs text-fg-muted">
+              {monthlySyncCount} of {monthlySyncTarget} sync{monthlySyncTarget === 1 ? '' : 's'}{' '}
+              completed · {daysLeftInMonth} day{daysLeftInMonth === 1 ? '' : 's'} remaining in
+              month.
+            </p>
+          </div>
+        </div>
+        {onChangeMonthlySyncTarget ? (
+          <div className="flex items-center gap-2 text-xs">
+            <label htmlFor="monthly-sync-target" className="whitespace-nowrap text-fg-muted">
+              Syncs / month
+            </label>
+            <input
+              id="monthly-sync-target"
+              type="number"
+              min={1}
+              max={31}
+              disabled={disabled}
+              value={monthlySyncTarget}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                if (Number.isInteger(val) && val >= 1 && val <= 31) {
+                  onChangeMonthlySyncTarget(val);
+                }
+              }}
+              className="h-9 w-16 rounded-lg border border-line bg-surface px-2 text-center text-xs font-medium text-fg tabular-nums focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none"
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <div className="border-border/80 bg-surface-muted/30 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
         <div className="flex items-start gap-3">
           <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
           <div>
@@ -99,8 +147,8 @@ export function GoogleSheetsModuleSelector({
           disabled={disabled || !hasOfflineRefreshToken}
           onClick={() => onToggleAutoDailySync(!autoDailySync)}
           className={cn(
-            'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-            autoDailySync ? 'bg-accent' : 'bg-surface-elevated border border-border-strong',
+            'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+            autoDailySync ? 'bg-accent' : 'border-border-strong border bg-surface-elevated',
             (disabled || !hasOfflineRefreshToken) && 'cursor-not-allowed opacity-50',
           )}
         >

@@ -27,9 +27,13 @@ export const updateGoogleSettingsSchema = z
       .max(GOOGLE_SHEETS_SYNC_MODULES.length)
       .optional(),
     autoDailySync: z.boolean().optional(),
+    monthlySyncTarget: z.number().int().min(1).max(31).optional(),
   })
   .refine(
-    (val) => val.selectedModules !== undefined || val.autoDailySync !== undefined,
+    (val) =>
+      val.selectedModules !== undefined ||
+      val.autoDailySync !== undefined ||
+      val.monthlySyncTarget !== undefined,
     'At least one preference field is required',
   );
 
@@ -76,6 +80,10 @@ export const googleConnectionStatusDtoSchema = z.object({
   spreadsheetTitle: z.string(),
   selectedModules: z.array(googleSheetModuleSchema),
   autoDailySync: z.boolean(),
+  monthlySyncTarget: z.number().int().min(1).max(31).default(1),
+  monthlySyncCount: z.number().int().min(0).default(0),
+  monthlySyncRemaining: z.number().int().min(0).default(1),
+  daysLeftInMonth: z.number().int().min(0).default(0),
   lastSyncedAt: z.string().nullable(),
   lastSyncSummary: googleSyncSummarySchema.nullable(),
   lastError: z.string().nullable(),

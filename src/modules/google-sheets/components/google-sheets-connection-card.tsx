@@ -282,9 +282,16 @@ export function GoogleSheetsConnectionCard() {
               selectedModules={data.selectedModules}
               autoDailySync={data.autoDailySync}
               hasOfflineRefreshToken={data.hasOfflineRefreshToken}
+              monthlySyncTarget={data.monthlySyncTarget}
+              monthlySyncCount={data.monthlySyncCount}
+              monthlySyncRemaining={data.monthlySyncRemaining}
+              daysLeftInMonth={data.daysLeftInMonth}
               disabled={isBusy}
               onToggleModule={handleToggleModule}
               onToggleAutoDailySync={(enabled) => prefsMutation.mutate({ autoDailySync: enabled })}
+              onChangeMonthlySyncTarget={(target) =>
+                prefsMutation.mutate({ monthlySyncTarget: target })
+              }
             />
 
             <label

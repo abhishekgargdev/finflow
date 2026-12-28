@@ -5,7 +5,6 @@ import { NotFoundError, ValidationError } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { connectToDatabase, withTransaction } from '@/lib/mongoose';
 import { cacheDelete, cacheGet, cacheSet } from '@/lib/redis';
-import { auditService } from '@/modules/activity/service';
 import {
   buildMonthlyBalanceTrend,
   computeCreditCardMetrics,
@@ -41,6 +40,7 @@ import type {
   TransferDTO,
   UpdateAccountInput,
 } from '@/modules/accounts/schema';
+import { auditService } from '@/modules/activity/service';
 
 function toIso(date: Date | string): string {
   return date instanceof Date ? date.toISOString() : String(date);
@@ -65,6 +65,7 @@ function mapAccountDto(doc: AccountDocument): AccountDTO {
     currency: doc.currency,
     openingBalance: Math.trunc(doc.openingBalance ?? 0),
     currentBalance: Math.trunc(doc.currentBalance ?? 0),
+    minimumBalance: typeof doc.minimumBalance === 'number' ? Math.trunc(doc.minimumBalance) : null,
     color: doc.color ?? 'sky',
     icon: doc.icon ?? 'landmark',
     isDefault: Boolean(doc.isDefault),
@@ -175,14 +176,11 @@ export async function seedDefaultCashAccountForUser(
     deletedAt: null,
   });
   const saved = await doc.save(session ? { session } : undefined);
-  return saved.toObject() as AccountDocument;
+  return saved.toObject();
 }
 
 export const accountsService = {
-  async listAccounts(
-    userId: string,
-    query: ListAccountsQuery,
-  ): Promise<AccountsOverviewResponse> {
+  async listAccounts(userId: string, query: ListAccountsQuery): Promise<AccountsOverviewResponse> {
     const isDefaultQuery =
       !query.type &&
       !query.includeArchived &&
@@ -191,9 +189,7 @@ export const accountsService = {
       query.sortOrder === 'asc';
 
     if (isDefaultQuery) {
-      const cached = await cacheGet<AccountsOverviewResponse>(
-        CACHE_KEYS.ACCOUNT_BALANCES(userId),
-      );
+      const cached = await cacheGet<AccountsOverviewResponse>(CACHE_KEYS.ACCOUNT_BALANCES(userId));
       if (cached) return cached;
     }
 
@@ -258,6 +254,7 @@ export const accountsService = {
           currency: input.currency,
           openingBalance: Math.trunc(input.openingBalance),
           currentBalance: Math.trunc(input.openingBalance),
+          minimumBalance: input.type === 'credit_card' ? null : (input.minimumBalance ?? null),
           color: input.color,
           icon: input.icon,
           isDefault: Boolean(input.isDefault),
@@ -322,6 +319,9 @@ export const accountsService = {
       if (input.isDefault !== undefined) updateSet.isDefault = input.isDefault;
       if (input.isArchived !== undefined) updateSet.isArchived = input.isArchived;
       if (input.sortOrder !== undefined) updateSet.sortOrder = input.sortOrder;
+      if (input.minimumBalance !== undefined && existing.type !== 'credit_card') {
+        updateSet.minimumBalance = input.minimumBalance;
+      }
 
       if (existing.type === 'credit_card') {
         if (input.creditLimit !== undefined) updateSet.creditLimit = input.creditLimit;
@@ -551,7 +551,12 @@ export const accountsService = {
       });
 
       if (options.applyFix && !breakdown.isReconciled) {
-        await accountRepository.setBalance(userId, accountId, breakdown.derivedBalanceMinor, session);
+        await accountRepository.setBalance(
+          userId,
+          accountId,
+          breakdown.derivedBalanceMinor,
+          session,
+        );
         return {
           ...breakdown,
           storedBalanceMinor: breakdown.derivedBalanceMinor,
@@ -624,7 +629,8 @@ export const accountsService = {
       activity.push({
         id: `tx-${String(tx._id)}`,
         kind: 'transaction',
-        title: tx.title ?? tx.description ?? (isIncome ? 'Income Transaction' : 'Expense Transaction'),
+        title:
+          tx.title ?? tx.description ?? (isIncome ? 'Income Transaction' : 'Expense Transaction'),
         subtitle: tx.categoryId ? `Category · ${tx.categoryId}` : 'Ledger transaction',
         direction: isIncome ? 'in' : 'out',
         amountMinor: amt,
@@ -671,12 +677,7 @@ export const accountsService = {
       const performedAt =
         adj.performedAt instanceof Date ? adj.performedAt : new Date(adj.performedAt);
       const delta = Math.trunc(adj.deltaMinor);
-      addFlow(
-        performedAt,
-        delta > 0 ? delta : 0,
-        delta < 0 ? Math.abs(delta) : 0,
-        delta,
-      );
+      addFlow(performedAt, delta > 0 ? delta : 0, delta < 0 ? Math.abs(delta) : 0, delta);
 
       activity.push({
         id: `adj-${String(adj._id)}`,

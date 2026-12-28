@@ -20,15 +20,8 @@ import {
   type AccountType,
 } from '@/constants/accounts';
 import { CATEGORY_COLOR_KEYS, CATEGORY_ICON_KEYS } from '@/constants/categories';
-import {
-  CURRENCIES,
-  SUPPORTED_CURRENCY_CODES,
-  type CurrencyCode,
-} from '@/constants/currencies';
-import {
-  useCreateAccountMutation,
-  useUpdateAccountMutation,
-} from '@/modules/accounts/hooks';
+import { CURRENCIES, SUPPORTED_CURRENCY_CODES } from '@/constants/currencies';
+import { useCreateAccountMutation, useUpdateAccountMutation } from '@/modules/accounts/hooks';
 import type { AccountDTO } from '@/modules/accounts/schema';
 import { useCurrency } from '@/providers/currency-provider';
 
@@ -49,6 +42,7 @@ const accountFormSchema = z
       }),
     currency: z.enum(SUPPORTED_CURRENCY_CODES),
     openingBalance: z.number().int(),
+    minimumBalance: z.number().int().nonnegative().nullable(),
     isDefault: z.boolean(),
     creditLimit: z.number().int().positive().nullable(),
     billingDay: z.string(),
@@ -106,6 +100,7 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
       last4: '',
       currency: activeCurrency,
       openingBalance: 0,
+      minimumBalance: null,
       isDefault: false,
       creditLimit: null,
       billingDay: '',
@@ -125,6 +120,7 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
         last4: editingAccount.last4 ?? '',
         currency: editingAccount.currency,
         openingBalance: editingAccount.openingBalance,
+        minimumBalance: editingAccount.minimumBalance,
         isDefault: editingAccount.isDefault,
         creditLimit: editingAccount.creditLimit,
         billingDay: editingAccount.billingDay ? String(editingAccount.billingDay) : '',
@@ -140,6 +136,7 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
         last4: '',
         currency: activeCurrency,
         openingBalance: 0,
+        minimumBalance: null,
         isDefault: false,
         creditLimit: null,
         billingDay: '',
@@ -152,7 +149,7 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
 
   const watchedName = useWatch({ control, name: 'name' });
   const watchedType = useWatch({ control, name: 'type' });
-  const watchedCurrency = useWatch({ control, name: 'currency' }) as CurrencyCode;
+  const watchedCurrency = useWatch({ control, name: 'currency' });
   const watchedIcon = useWatch({ control, name: 'icon' });
   const watchedColor = useWatch({ control, name: 'color' });
 
@@ -172,6 +169,9 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
           icon: values.icon,
           color: values.color,
           isDefault: values.isDefault,
+          ...(editingAccount.type !== 'credit_card'
+            ? { minimumBalance: values.minimumBalance }
+            : {}),
           ...(editingAccount.type === 'credit_card'
             ? {
                 creditLimit: values.creditLimit,
@@ -195,6 +195,7 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
         last4: values.last4 || null,
         currency: values.currency,
         openingBalance: signedOpening,
+        minimumBalance: values.type === 'credit_card' ? null : values.minimumBalance,
         icon: values.icon,
         color: values.color,
         isDefault: values.isDefault,
@@ -225,7 +226,7 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
       }
     >
       <form id="account-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField
             control={control}
             name="name"
@@ -269,7 +270,7 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField
             control={control}
             name="bankName"
@@ -346,8 +347,27 @@ export function AccountFormModal({ open, onClose, editingAccount }: AccountFormM
           />
         ) : null}
 
+        {watchedType !== 'credit_card' ? (
+          <FormField
+            control={control}
+            name="minimumBalance"
+            label="Minimum balance reminder (optional)"
+            hint="FinFlow reminds you whenever this account drops below this balance."
+            render={({ field, hasError, id }) => (
+              <MoneyInput
+                id={id}
+                value={field.value}
+                onChange={(minor) => field.onChange(minor)}
+                currency={watchedCurrency}
+                hasError={hasError}
+                disabled={busy}
+              />
+            )}
+          />
+        ) : null}
+
         {watchedType === 'credit_card' ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-line">
+          <div className="grid grid-cols-1 gap-4 border-t border-line pt-2 sm:grid-cols-3">
             <FormField
               control={control}
               name="creditLimit"

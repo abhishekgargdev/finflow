@@ -26,6 +26,8 @@ export interface AccountDocument extends SoftDeletableDocument {
   openingBalance: number;
   /** Current balance stored strictly in integer minor units (paise/cents). */
   currentBalance: number;
+  /** Optional minimum balance alert threshold in integer minor units. */
+  minimumBalance: number | null;
   color: CategoryTone;
   icon: CategoryIconKey;
   isDefault: boolean;
@@ -58,6 +60,7 @@ const accountSchema = new Schema<AccountDocument>(
     },
     openingBalance: { type: Number, required: true, default: 0 },
     currentBalance: { type: Number, required: true, default: 0 },
+    minimumBalance: { type: Number, default: null, min: 0 },
     color: { type: String, enum: CATEGORY_COLOR_KEYS, default: 'sky' },
     icon: { type: String, enum: CATEGORY_ICON_KEYS, default: 'landmark' },
     isDefault: { type: Boolean, default: false },

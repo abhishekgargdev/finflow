@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import {
-  ACCOUNT_LIMITS,
-  ACCOUNT_TYPES,
-  type AccountType,
-} from '@/constants/accounts';
+import { ACCOUNT_LIMITS, ACCOUNT_TYPES, type AccountType } from '@/constants/accounts';
 import {
   CATEGORY_COLOR_KEYS,
   CATEGORY_ICON_KEYS,
@@ -81,6 +77,15 @@ export const createAccountSchema = z
     currency: accountCurrencySchema.default(DEFAULT_CURRENCY),
     /** Opening balance stored strictly in integer minor units (e.g. paise/cents). */
     openingBalance: minorAmountSignedSchema.default(0),
+    /** Optional low-balance reminder threshold in integer minor units. */
+    minimumBalance: z
+      .number({ error: 'Minimum balance must be a non-negative integer in minor units' })
+      .int('Minimum balance must be integer minor units')
+      .nonnegative('Minimum balance cannot be negative')
+      .max(1_000_000_000_000)
+      .nullable()
+      .optional()
+      .default(null),
     color: accountColorSchema.default('sky'),
     icon: accountIconSchema.default('landmark'),
     isDefault: z.boolean().optional().default(false),
@@ -120,13 +125,8 @@ export const updateAccountSchema = z
     isDefault: z.boolean().optional(),
     isArchived: z.boolean().optional(),
     sortOrder: z.number().int().min(0).max(10_000).optional(),
-    creditLimit: z
-      .number()
-      .int()
-      .positive()
-      .max(1_000_000_000_000)
-      .nullable()
-      .optional(),
+    minimumBalance: z.number().int().nonnegative().max(1_000_000_000_000).nullable().optional(),
+    creditLimit: z.number().int().positive().max(1_000_000_000_000).nullable().optional(),
     billingDay: optionalDayOfMonthSchema.optional(),
     dueDay: optionalDayOfMonthSchema.optional(),
     restore: z.boolean().optional(),
@@ -242,6 +242,7 @@ export interface AccountDTO {
   currency: CurrencyCode;
   openingBalance: number;
   currentBalance: number;
+  minimumBalance: number | null;
   color: CategoryTone;
   icon: CategoryIconKey;
   isDefault: boolean;

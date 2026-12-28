@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  AlertTriangle,
   Archive,
   ArchiveRestore,
   ArrowLeftRight,
@@ -60,6 +61,12 @@ export function AccountCard({
   const typeMeta = ACCOUNT_TYPE_MAP[account.type];
   const maskedDigits = maskLast4(account.last4);
   const credit = account.creditMetrics;
+  const isLowBalance =
+    account.type !== 'credit_card' &&
+    typeof account.minimumBalance === 'number' &&
+    account.minimumBalance > 0 &&
+    account.currentBalance < account.minimumBalance;
+  const lowBalanceShortfall = isLowBalance ? account.minimumBalance! - account.currentBalance : 0;
 
   const utilizationBarClass =
     credit?.status === 'critical'
@@ -79,9 +86,9 @@ export function AccountCard({
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       className={cn(
-        'group relative glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 overflow-hidden transition-all',
+        'group glass-panel relative flex flex-col justify-between gap-4 overflow-hidden rounded-2xl p-5 transition-all',
         account.isArchived && 'opacity-70',
-        isDragging && 'opacity-45 scale-[0.98]',
+        isDragging && 'scale-[0.98] opacity-45',
         isDropTarget && 'ring-2 ring-accent',
       )}
     >
@@ -96,10 +103,10 @@ export function AccountCard({
 
       {/* Top Row: Icon + Identity + Drag Handle */}
       <div className="relative flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
+        <div className="flex min-w-0 items-start gap-3">
           <span
             className={cn(
-              'h-11 w-11 rounded-xl flex items-center justify-center shrink-0',
+              'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl',
               colorOption.softBgClass,
               colorOption.textClass,
             )}
@@ -110,12 +117,12 @@ export function AccountCard({
           <div className="min-w-0">
             <Link
               href={`${ROUTES.ACCOUNTS}/${account.id}`}
-              className="inline-flex items-center gap-1 text-base font-semibold text-fg hover:text-accent transition-colors max-w-full"
+              className="inline-flex max-w-full items-center gap-1 text-base font-semibold text-fg transition-colors hover:text-accent"
             >
               <span className="truncate">{account.name}</span>
               <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
             </Link>
-            <p className="text-xs text-fg-muted mt-0.5 truncate">
+            <p className="mt-0.5 truncate text-xs text-fg-muted">
               {account.bankName ? `${account.bankName} · ` : ''}
               {typeMeta.shortLabel}
               {account.isDefault ? ' · Default' : ''}
@@ -124,9 +131,9 @@ export function AccountCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex shrink-0 items-center gap-1.5">
           {maskedDigits ? (
-            <span className="text-xs font-medium text-fg-secondary tabular-nums tracking-wider">
+            <span className="text-xs font-medium tracking-wider text-fg-secondary tabular-nums">
               {maskedDigits}
             </span>
           ) : null}
@@ -134,7 +141,7 @@ export function AccountCard({
             <span
               title="Drag to reorder"
               aria-label="Drag to reorder account card"
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle cursor-grab active:cursor-grabbing"
+              className="flex h-7 w-7 cursor-grab items-center justify-center rounded-lg text-fg-muted hover:bg-surface-subtle hover:text-fg active:cursor-grabbing"
             >
               <GripVertical className="h-4 w-4" aria-hidden="true" />
             </span>
@@ -154,19 +161,37 @@ export function AccountCard({
               currency={account.currency}
               type={account.currentBalance < 0 ? 'expense' : 'neutral'}
               showSign={account.currentBalance < 0}
-              className="text-2xl font-semibold mt-0.5 block"
+              className="mt-0.5 block text-2xl font-semibold"
             />
           </div>
           <span className="text-xs font-medium text-fg-muted">{account.currency}</span>
         </div>
 
+        {/* Low Balance Reminder Alert */}
+        {isLowBalance && account.minimumBalance !== null ? (
+          <div className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning-soft/20 px-3 py-2 text-xs text-warning">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="leading-snug">
+              Low balance — below{' '}
+              <strong className="font-semibold tabular-nums">
+                {formatMoney(account.minimumBalance, { currency: account.currency })}
+              </strong>{' '}
+              minimum (short by{' '}
+              <strong className="font-semibold tabular-nums">
+                {formatMoney(lowBalanceShortfall, { currency: account.currency })}
+              </strong>
+              ).
+            </span>
+          </div>
+        ) : null}
+
         {/* Credit Card Utilization Bar & Due Date Reminder */}
         {credit ? (
-          <div className="space-y-2 pt-2 border-t border-line">
+          <div className="space-y-2 border-t border-line pt-2">
             <div className="flex items-center justify-between text-xs tabular-nums">
               <span className="text-fg-secondary">
                 Used{' '}
-                <strong className="text-fg font-medium">
+                <strong className="font-medium text-fg">
                   {formatMoney(credit.usedMinor, { currency: account.currency })}
                 </strong>{' '}
                 of {formatMoney(credit.creditLimitMinor, { currency: account.currency })}
@@ -186,7 +211,7 @@ export function AccountCard({
             </div>
 
             <div
-              className="h-2 w-full rounded-full bg-surface-subtle overflow-hidden"
+              className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle"
               role="progressbar"
               aria-valuenow={Math.min(100, Math.round(credit.utilizationPercent))}
               aria-valuemin={0}
@@ -194,7 +219,10 @@ export function AccountCard({
               aria-label="Credit utilization"
             >
               <div
-                className={cn('h-full rounded-full transition-all duration-300', utilizationBarClass)}
+                className={cn(
+                  'h-full rounded-full transition-all duration-300',
+                  utilizationBarClass,
+                )}
                 style={{ width: `${Math.min(100, Math.max(0, credit.utilizationPercent))}%` }}
               />
             </div>
@@ -203,7 +231,7 @@ export function AccountCard({
               <div
                 className={cn(
                   'flex items-center gap-1.5 text-xs',
-                  credit.dueSoon ? 'text-warning font-medium' : 'text-fg-muted',
+                  credit.dueSoon ? 'font-medium text-warning' : 'text-fg-muted',
                 )}
               >
                 <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -218,14 +246,14 @@ export function AccountCard({
       </div>
 
       {/* Footer Quick Actions */}
-      <div className="relative border-t border-line pt-3 flex items-center justify-between gap-2">
+      <div className="relative flex items-center justify-between gap-2 border-t border-line pt-3">
         <div className="flex items-center gap-1">
           {!account.isArchived ? (
             <>
               <button
                 type="button"
                 onClick={() => onTransfer(account)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-8 text-xs font-medium text-accent hover:bg-accent-soft transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-accent transition-colors hover:bg-accent-soft"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
                 Transfer
@@ -233,7 +261,7 @@ export function AccountCard({
               <button
                 type="button"
                 onClick={() => onAdjust(account)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-8 text-xs font-medium text-fg-secondary hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                 Adjust
@@ -244,13 +272,13 @@ export function AccountCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex shrink-0 items-center gap-1">
           <Tooltip content="Edit account">
             <button
               type="button"
               onClick={() => onEdit(account)}
               aria-label={`Edit ${account.name}`}
-              className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg"
             >
               <Pencil className="h-3.5 w-3.5" />
             </button>
@@ -259,8 +287,10 @@ export function AccountCard({
             <button
               type="button"
               onClick={() => onToggleArchive(account)}
-              aria-label={account.isArchived ? `Unarchive ${account.name}` : `Archive ${account.name}`}
-              className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle transition-colors cursor-pointer"
+              aria-label={
+                account.isArchived ? `Unarchive ${account.name}` : `Archive ${account.name}`
+              }
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg"
             >
               {account.isArchived ? (
                 <ArchiveRestore className="h-3.5 w-3.5" />
@@ -274,7 +304,7 @@ export function AccountCard({
               type="button"
               onClick={() => onDelete(account)}
               aria-label={`Delete ${account.name}`}
-              className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-loss hover:bg-loss-soft transition-colors cursor-pointer"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-loss-soft hover:text-loss"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
