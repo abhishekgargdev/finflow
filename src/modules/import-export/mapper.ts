@@ -1,11 +1,13 @@
-import { DEFAULT_CURRENCY, SUPPORTED_CURRENCY_CODES, type CurrencyCode } from '@/constants/currencies';
 import {
-  IMPORT_COLUMN_DEFINITIONS,
-  type ImportEntityType,
-} from '@/constants/import-export';
+  DEFAULT_CURRENCY,
+  SUPPORTED_CURRENCY_CODES,
+  type CurrencyCode,
+} from '@/constants/currencies';
+import { IMPORT_COLUMN_DEFINITIONS, type ImportEntityType } from '@/constants/import-export';
 import { toMinor } from '@/lib/money';
 import {
   normalizedAccountRowSchema,
+  normalizedBudgetRowSchema,
   normalizedCategoryRowSchema,
   normalizedExpenseRowSchema,
   normalizedIncomeRowSchema,
@@ -17,6 +19,341 @@ import {
   type UnknownEntityItem,
   type ValidatedImportRow,
 } from './schema';
+
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
+const CURRENCY_ALIAS_MAP: Record<string, CurrencyCode> = {
+  '₹': 'INR',
+  RS: 'INR',
+  'RS.': 'INR',
+  RUPEE: 'INR',
+  RUPEES: 'INR',
+  $: 'USD',
+  US$: 'USD',
+  DOLLAR: 'USD',
+  DOLLARS: 'USD',
+  '€': 'EUR',
+  EURO: 'EUR',
+  '£': 'GBP',
+  POUND: 'GBP',
+  '¥': 'JPY',
+  YEN: 'JPY',
+};
+
+const PAYMENT_METHOD_ALIASES: Record<string, string> = {
+  upi: 'upi',
+  gpay: 'upi',
+  'google pay': 'upi',
+  googlepay: 'upi',
+  phonepe: 'upi',
+  'phone pe': 'upi',
+  paytm: 'upi',
+  bhim: 'upi',
+  cred: 'upi',
+  card: 'card',
+  cc: 'card',
+  dc: 'card',
+  'credit card': 'card',
+  credit_card: 'card',
+  creditcard: 'card',
+  'debit card': 'card',
+  debit_card: 'card',
+  debitcard: 'card',
+  visa: 'card',
+  mastercard: 'card',
+  rupay: 'card',
+  amex: 'card',
+  cash: 'cash',
+  cod: 'cash',
+  'cash on delivery': 'cash',
+  netbanking: 'netbanking',
+  'net banking': 'netbanking',
+  net_banking: 'netbanking',
+  neft: 'netbanking',
+  imps: 'netbanking',
+  rtgs: 'netbanking',
+  'bank transfer': 'netbanking',
+  bank_transfer: 'netbanking',
+  transfer: 'netbanking',
+  wire: 'netbanking',
+  online: 'netbanking',
+  ecs: 'netbanking',
+  nach: 'netbanking',
+  autopay: 'netbanking',
+  'auto debit': 'netbanking',
+  cheque: 'other',
+  check: 'other',
+  wallet: 'other',
+  other: 'other',
+};
+
+const ACCOUNT_TYPE_ALIASES: Record<string, string> = {
+  bank: 'bank',
+  checking: 'bank',
+  current: 'bank',
+  'current account': 'bank',
+  'bank account': 'bank',
+  salary: 'bank',
+  'salary account': 'bank',
+  savings: 'savings',
+  saving: 'savings',
+  'savings account': 'savings',
+  cash: 'cash',
+  'petty cash': 'cash',
+  wallet: 'wallet',
+  'digital wallet': 'wallet',
+  paytm: 'wallet',
+  credit_card: 'credit_card',
+  'credit card': 'credit_card',
+  creditcard: 'credit_card',
+  cc: 'credit_card',
+  card: 'credit_card',
+  other: 'other',
+  brokerage: 'other',
+  demat: 'other',
+  investment: 'other',
+};
+
+const ASSET_TYPE_ALIASES: Record<string, string> = {
+  stock: 'stock',
+  stocks: 'stock',
+  equity: 'stock',
+  equities: 'stock',
+  share: 'stock',
+  shares: 'stock',
+  mutual_fund: 'mutual_fund',
+  'mutual fund': 'mutual_fund',
+  'mutual funds': 'mutual_fund',
+  mf: 'mutual_fund',
+  sip: 'mutual_fund',
+  etf: 'etf',
+  etfs: 'etf',
+  index: 'etf',
+  crypto: 'crypto',
+  cryptocurrency: 'crypto',
+  bitcoin: 'crypto',
+  gold: 'gold',
+  sgb: 'gold',
+  silver: 'silver',
+  fd: 'fd',
+  'fixed deposit': 'fd',
+  rd: 'rd',
+  'recurring deposit': 'rd',
+  ppf: 'ppf',
+  'public provident fund': 'ppf',
+  epf: 'ppf',
+  nps: 'nps',
+  bond: 'bond',
+  bonds: 'bond',
+  debenture: 'bond',
+  real_estate: 'real_estate',
+  'real estate': 'real_estate',
+  property: 'real_estate',
+  other: 'other',
+};
+
+const LOAN_DIRECTION_ALIASES: Record<string, string> = {
+  lent: 'lent',
+  given: 'lent',
+  give: 'lent',
+  lending: 'lent',
+  owed_to_me: 'lent',
+  'owed to me': 'lent',
+  borrowed: 'borrowed',
+  taken: 'borrowed',
+  received: 'borrowed',
+  borrowing: 'borrowed',
+  debt: 'borrowed',
+  i_owe: 'borrowed',
+  'i owe': 'borrowed',
+};
+
+const LOAN_STATUS_ALIASES: Record<string, string> = {
+  active: 'active',
+  pending: 'active',
+  open: 'active',
+  unpaid: 'active',
+  ongoing: 'active',
+  partial: 'partial',
+  'partially paid': 'partial',
+  partially_paid: 'partial',
+  closed: 'closed',
+  settled: 'closed',
+  paid: 'closed',
+  repaid: 'closed',
+  completed: 'closed',
+  overdue: 'overdue',
+  late: 'overdue',
+  defaulted: 'overdue',
+};
+
+const LOAN_INTEREST_TYPE_ALIASES: Record<string, string> = {
+  none: 'none',
+  zero: 'none',
+  '0': 'none',
+  'no interest': 'none',
+  simple: 'simple',
+  si: 'simple',
+  compound: 'compound',
+  ci: 'compound',
+};
+
+const INCOME_STATUS_ALIASES: Record<string, string> = {
+  received: 'received',
+  completed: 'received',
+  paid: 'received',
+  credited: 'received',
+  settled: 'received',
+  scheduled: 'scheduled',
+  pending: 'scheduled',
+  upcoming: 'scheduled',
+  expected: 'scheduled',
+  cancelled: 'cancelled',
+  canceled: 'cancelled',
+  failed: 'cancelled',
+  void: 'cancelled',
+};
+
+const CATEGORY_TYPE_ALIASES: Record<string, string> = {
+  income: 'income',
+  inflow: 'income',
+  credit: 'income',
+  earning: 'income',
+  earnings: 'income',
+  expense: 'expense',
+  expenses: 'expense',
+  outflow: 'expense',
+  debit: 'expense',
+  spending: 'expense',
+  spend: 'expense',
+};
+
+function normalizeEnumToken(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, ' ');
+}
+
+export function normalizePaymentMethod(raw: string): string {
+  const token = normalizeEnumToken(raw);
+  if (!token) return 'upi';
+  return (
+    PAYMENT_METHOD_ALIASES[token] ??
+    PAYMENT_METHOD_ALIASES[token.replace(/\s+/g, '_')] ??
+    (token.includes('upi') ||
+    token.includes('gpay') ||
+    token.includes('phonepe') ||
+    token.includes('paytm')
+      ? 'upi'
+      : token.includes('card')
+        ? 'card'
+        : token.includes('net') ||
+            token.includes('neft') ||
+            token.includes('imps') ||
+            token.includes('transfer')
+          ? 'netbanking'
+          : token.includes('cash')
+            ? 'cash'
+            : token)
+  );
+}
+
+export function normalizeAccountType(raw: string): string {
+  const token = normalizeEnumToken(raw);
+  if (!token) return 'bank';
+  return (
+    ACCOUNT_TYPE_ALIASES[token] ??
+    ACCOUNT_TYPE_ALIASES[token.replace(/\s+/g, '_')] ??
+    (token.includes('credit')
+      ? 'credit_card'
+      : token.includes('saving')
+        ? 'savings'
+        : token.includes('wallet')
+          ? 'wallet'
+          : token.includes('cash')
+            ? 'cash'
+            : token.includes('bank')
+              ? 'bank'
+              : token)
+  );
+}
+
+export function normalizeAssetType(raw: string): string {
+  const token = normalizeEnumToken(raw);
+  if (!token) return 'stock';
+  return (
+    ASSET_TYPE_ALIASES[token] ??
+    ASSET_TYPE_ALIASES[token.replace(/\s+/g, '_')] ??
+    (token.includes('mutual')
+      ? 'mutual_fund'
+      : token.includes('stock') || token.includes('equity')
+        ? 'stock'
+        : token.includes('fixed')
+          ? 'fd'
+          : token.includes('recurring')
+            ? 'rd'
+            : token.includes('estate')
+              ? 'real_estate'
+              : token)
+  );
+}
+
+export function normalizeLoanDirection(raw: string): string {
+  const token = normalizeEnumToken(raw);
+  return (
+    LOAN_DIRECTION_ALIASES[token] ?? LOAN_DIRECTION_ALIASES[token.replace(/\s+/g, '_')] ?? token
+  );
+}
+
+export function normalizeLoanStatus(raw: string): string {
+  const token = normalizeEnumToken(raw);
+  if (!token) return 'active';
+  return LOAN_STATUS_ALIASES[token] ?? LOAN_STATUS_ALIASES[token.replace(/\s+/g, '_')] ?? token;
+}
+
+export function normalizeLoanInterestType(raw: string): string {
+  const token = normalizeEnumToken(raw);
+  if (!token) return 'none';
+  return LOAN_INTEREST_TYPE_ALIASES[token] ?? token;
+}
+
+export function normalizeIncomeStatus(raw: string): string {
+  const token = normalizeEnumToken(raw);
+  if (!token) return 'received';
+  return INCOME_STATUS_ALIASES[token] ?? token;
+}
+
+export function normalizeCategoryType(raw: string): string {
+  const token = normalizeEnumToken(raw);
+  if (!token) return 'expense';
+  return CATEGORY_TYPE_ALIASES[token] ?? token;
+}
 
 export function normalizeLookupKey(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -117,6 +454,38 @@ export function parseFlexibleDate(raw: string): string | null {
     return formatValidDateParts(year, second, first);
   }
 
+  // DD MMM YYYY or DD-MMM-YYYY (e.g. "15 Apr 2026" or "15-April-2026")
+  const dMonYMatch = /^(\d{1,2})[\s\-/]+([a-zA-Z]{3,9})[\s\-/,]+(\d{4})$/.exec(value);
+  if (dMonYMatch) {
+    const day = Number(dMonYMatch[1]);
+    const month = MONTH_NAME_MAP[dMonYMatch[2].toLowerCase()];
+    const year = Number(dMonYMatch[3]);
+    if (month) return formatValidDateParts(year, month, day);
+  }
+
+  // MMM DD, YYYY (e.g. "Apr 15, 2026")
+  const monDYMatch = /^([a-zA-Z]{3,9})[\s\-/]+(\d{1,2}),?[\s\-/]+(\d{4})$/.exec(value);
+  if (monDYMatch) {
+    const month = MONTH_NAME_MAP[monDYMatch[1].toLowerCase()];
+    const day = Number(monDYMatch[2]);
+    const year = Number(monDYMatch[3]);
+    if (month) return formatValidDateParts(year, month, day);
+  }
+
+  // Unix timestamp in seconds (10 digits) or milliseconds (13 digits)
+  if (/^\d{10}$/.test(value)) {
+    const d = new Date(Number(value) * 1000);
+    if (!Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 1970 && d.getUTCFullYear() <= 2100) {
+      return d.toISOString().slice(0, 10);
+    }
+  }
+  if (/^\d{13}$/.test(value)) {
+    const d = new Date(Number(value));
+    if (!Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 1970 && d.getUTCFullYear() <= 2100) {
+      return d.toISOString().slice(0, 10);
+    }
+  }
+
   // Excel serial number (days since 1899-12-30)
   if (/^\d{5}(?:\.\d+)?$/.test(value)) {
     const serial = Math.floor(Number(value));
@@ -128,7 +497,11 @@ export function parseFlexibleDate(raw: string): string | null {
   }
 
   const parsed = new Date(value);
-  if (!Number.isNaN(parsed.getTime()) && parsed.getUTCFullYear() >= 1970 && parsed.getUTCFullYear() <= 2100) {
+  if (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.getUTCFullYear() >= 1970 &&
+    parsed.getUTCFullYear() <= 2100
+  ) {
     return parsed.toISOString().slice(0, 10);
   }
 
@@ -155,12 +528,43 @@ export function parseMoneyToMinor(
   raw: string,
   currency: CurrencyCode = DEFAULT_CURRENCY,
 ): number | null {
-  const trimmed = raw.trim();
+  const trimmed = raw
+    .trim()
+    .replace(/\u00A0/g, ' ')
+    .replace(/−/g, '-');
   if (!trimmed) return null;
 
   const isAccountingNegative = trimmed.startsWith('(') && trimmed.endsWith(')');
-  const unwrapped = isAccountingNegative ? `-${trimmed.slice(1, -1)}` : trimmed;
-  const cleaned = unwrapped.replace(/[₹$€£¥,\s]/g, '').replace(/^[A-Z]{3}\s*/i, '');
+  let unwrapped = isAccountingNegative ? `-${trimmed.slice(1, -1).trim()}` : trimmed;
+
+  // Handle bank statement DR / CR suffixes
+  if (/\b(?:DR|DEBIT)\b\.?$/i.test(unwrapped)) {
+    unwrapped = unwrapped.replace(/\s*\b(?:DR|DEBIT)\b\.?$/i, '').trim();
+    if (!unwrapped.startsWith('-')) unwrapped = `-${unwrapped}`;
+  } else if (/\b(?:CR|CREDIT)\b\.?$/i.test(unwrapped)) {
+    unwrapped = unwrapped.replace(/\s*\b(?:CR|CREDIT)\b\.?$/i, '').trim();
+  }
+
+  let cleaned = unwrapped
+    .replace(/[₹$€£¥\s]/g, '')
+    .replace(/^(?:INR|USD|EUR|GBP|JPY|AUD|CAD|SGD|AED|RS\.?)/i, '')
+    .replace(/(?:INR|USD|EUR|GBP|JPY|AUD|CAD|SGD|AED)$/i, '');
+
+  // Convert European decimal style "1.250,50" -> "1250.50" or "45,50" -> "45.50"
+  if (/^-?\d{1,3}(?:\.\d{3})+,\d{1,4}$/.test(cleaned)) {
+    cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if (/^-?\d+,\d{1,2}$/.test(cleaned)) {
+    cleaned = cleaned.replace(',', '.');
+  } else {
+    cleaned = cleaned.replace(/,/g, '');
+  }
+
+  // Handle scientific notation (e.g. 1.5e3)
+  if (/^-?\d+(?:\.\d+)?[eE][+-]?\d+$/.test(cleaned)) {
+    const num = Number(cleaned);
+    if (!Number.isFinite(num)) return null;
+    cleaned = num.toFixed(4).replace(/\.?0+$/, '');
+  }
 
   if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) {
     return null;
@@ -181,6 +585,10 @@ export function parseCurrencyOrDefault(
   if (!trimmed) {
     return { currency: fallback, valid: true };
   }
+  const aliased = CURRENCY_ALIAS_MAP[trimmed];
+  if (aliased) {
+    return { currency: aliased, valid: true };
+  }
   if ((SUPPORTED_CURRENCY_CODES as readonly string[]).includes(trimmed)) {
     return { currency: trimmed as CurrencyCode, valid: true };
   }
@@ -200,6 +608,12 @@ export function parseTagsCell(raw: string): string[] {
   );
 }
 
+function safeKeyPart(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return '';
+}
+
 /**
  * Generates a deterministic duplicate fingerprint for an entity row.
  * For income/expenses: matches date + integer minor amount + merchant/source + account.
@@ -210,46 +624,53 @@ export function buildDuplicateKey(
 ): string | null {
   switch (targetType) {
     case 'expenses': {
-      const date = String(normalized.date ?? '');
-      const amountMinor = String(normalized.amountMinor ?? '');
-      const merchant = normalizeLookupKey(String(normalized.merchant ?? ''));
-      const account = normalizeLookupKey(String(normalized.accountName ?? ''));
+      const date = safeKeyPart(normalized.date);
+      const amountMinor = safeKeyPart(normalized.amountMinor);
+      const merchant = normalizeLookupKey(safeKeyPart(normalized.merchant));
+      const account = normalizeLookupKey(safeKeyPart(normalized.accountName));
       return date && amountMinor && merchant && account
         ? `exp:${date}|${amountMinor}|${merchant}|${account}`
         : null;
     }
     case 'income': {
-      const date = String(normalized.date ?? '');
-      const amountMinor = String(normalized.amountMinor ?? '');
-      const title = normalizeLookupKey(String(normalized.title ?? ''));
-      const account = normalizeLookupKey(String(normalized.accountName ?? ''));
+      const date = safeKeyPart(normalized.date);
+      const amountMinor = safeKeyPart(normalized.amountMinor);
+      const title = normalizeLookupKey(safeKeyPart(normalized.title));
+      const account = normalizeLookupKey(safeKeyPart(normalized.accountName));
       return date && amountMinor && title && account
         ? `inc:${date}|${amountMinor}|${title}|${account}`
         : null;
     }
     case 'accounts': {
-      const name = normalizeLookupKey(String(normalized.name ?? ''));
-      const type = String(normalized.type ?? '').toLowerCase();
+      const name = normalizeLookupKey(safeKeyPart(normalized.name));
+      const type = safeKeyPart(normalized.type).toLowerCase();
       return name && type ? `acc:${name}|${type}` : null;
     }
     case 'categories': {
-      const name = normalizeLookupKey(String(normalized.name ?? ''));
-      const type = String(normalized.type ?? '').toLowerCase();
+      const name = normalizeLookupKey(safeKeyPart(normalized.name));
+      const type = safeKeyPart(normalized.type).toLowerCase();
       return name && type ? `cat:${name}|${type}` : null;
     }
+    case 'budgets': {
+      const cat = normalized.categoryName
+        ? normalizeLookupKey(safeKeyPart(normalized.categoryName))
+        : '__overall__';
+      const period = safeKeyPart(normalized.period || 'monthly').toLowerCase();
+      return `bud:${cat}|${period}`;
+    }
     case 'loans': {
-      const direction = String(normalized.direction ?? '').toLowerCase();
-      const counterparty = normalizeLookupKey(String(normalized.counterpartyName ?? ''));
-      const principal = String(normalized.principalMinor ?? '');
-      const startDate = String(normalized.startDate ?? '');
+      const direction = safeKeyPart(normalized.direction).toLowerCase();
+      const counterparty = normalizeLookupKey(safeKeyPart(normalized.counterpartyName));
+      const principal = safeKeyPart(normalized.principalMinor);
+      const startDate = safeKeyPart(normalized.startDate);
       return direction && counterparty && principal && startDate
         ? `loan:${direction}|${counterparty}|${principal}|${startDate}`
         : null;
     }
     case 'investments': {
-      const assetType = String(normalized.assetType ?? '').toLowerCase();
-      const symbol = String(normalized.symbol ?? '').trim().toUpperCase();
-      const exchange = String(normalized.exchange ?? '').trim().toUpperCase();
+      const assetType = safeKeyPart(normalized.assetType).toLowerCase();
+      const symbol = safeKeyPart(normalized.symbol).trim().toUpperCase();
+      const exchange = safeKeyPart(normalized.exchange).trim().toUpperCase();
       return assetType && symbol ? `inv:${assetType}|${symbol}|${exchange}` : null;
     }
     default:
@@ -259,7 +680,10 @@ export function buildDuplicateKey(
 
 export interface ValidationContext {
   defaultCurrency: CurrencyCode;
-  knownAccountsByKey: ReadonlyMap<string, { id: string; name: string; type: string; currency: string }>;
+  knownAccountsByKey: ReadonlyMap<
+    string,
+    { id: string; name: string; type: string; currency: string }
+  >;
   knownCategoriesByKey: ReadonlyMap<string, { id: string; name: string; type: string }>;
   existingDuplicateIds: ReadonlyMap<string, string>;
 }
@@ -278,13 +702,21 @@ export interface ValidationEngineResult {
   };
 }
 
-function readMappedValue(cells: Record<string, string>, mapping: ColumnMapping, fieldKey: string): string {
+function readMappedValue(
+  cells: Record<string, string>,
+  mapping: ColumnMapping,
+  fieldKey: string,
+): string {
   const header = mapping[fieldKey];
   if (!header) return '';
   return (cells[header] ?? '').trim();
 }
 
-function getColumnLabel(targetType: ImportEntityType, mapping: ColumnMapping, fieldKey: string): string {
+function getColumnLabel(
+  targetType: ImportEntityType,
+  mapping: ColumnMapping,
+  fieldKey: string,
+): string {
   const mappedHeader = mapping[fieldKey];
   if (mappedHeader) return mappedHeader;
   const def = IMPORT_COLUMN_DEFINITIONS[targetType].find((d) => d.key === fieldKey);
@@ -385,6 +817,24 @@ export function validateImportRows(
           unknownCategoryTracker.set(key, entry);
         }
       }
+    } else if (targetType === 'budgets') {
+      const categoryName = (mappedValues.category ?? '').trim();
+      if (categoryName && normalizeLookupKey(categoryName) !== 'overall') {
+        const key = `expense:${normalizeLookupKey(categoryName)}`;
+        if (!ctx.knownCategoriesByKey.has(key)) {
+          addIssue(
+            'category',
+            `Category "${categoryName}" does not exist yet — resolve in Step 5`,
+            'warning',
+          );
+          const entry = unknownCategoryTracker.get(normalizeLookupKey(categoryName)) ?? {
+            name: categoryName,
+            rows: [],
+          };
+          entry.rows.push(rawRow.rowNumber);
+          unknownCategoryTracker.set(normalizeLookupKey(categoryName), entry);
+        }
+      }
     } else if (targetType === 'investments') {
       const accountName = mappedValues.account ?? '';
       if (accountName) {
@@ -476,7 +926,9 @@ export function validateImportRows(
   const unknownCategories: UnknownEntityItem[] = Array.from(unknownCategoryTracker.entries()).map(
     ([compositeKey, item]) => ({
       name: item.name,
-      normalizedName: compositeKey.includes(':') ? compositeKey.slice(compositeKey.indexOf(':') + 1) : compositeKey,
+      normalizedName: compositeKey.includes(':')
+        ? compositeKey.slice(compositeKey.indexOf(':') + 1)
+        : compositeKey,
       occurrences: item.rows.length,
       rowNumbers: item.rows,
     }),
@@ -513,8 +965,12 @@ function parseAndValidateSingleRow(
       if (!dateIso) {
         addIssue('date', 'Invalid or missing date (use YYYY-MM-DD)');
       }
-      const amountMinor = parseMoneyToMinor(values.amount ?? '', currencyRes.currency);
-      if (amountMinor === null || amountMinor <= 0) {
+      const rawAmountMinor = parseMoneyToMinor(values.amount ?? '', currencyRes.currency);
+      let amountMinor = rawAmountMinor;
+      if (rawAmountMinor !== null && rawAmountMinor < 0) {
+        amountMinor = Math.abs(rawAmountMinor);
+        addIssue('amount', 'Negative amount converted to positive value', 'warning');
+      } else if (rawAmountMinor === null || rawAmountMinor === 0) {
         addIssue('amount', 'Amount must be a positive number');
       }
 
@@ -525,7 +981,7 @@ function parseAndValidateSingleRow(
         currency: currencyRes.currency,
         accountName: values.account ?? '',
         categoryName: values.category ?? '',
-        status: (values.status || 'received').toLowerCase(),
+        status: normalizeIncomeStatus(values.status ?? ''),
         tags: parseTagsCell(values.tags ?? ''),
         notes: values.notes ?? '',
       };
@@ -540,7 +996,7 @@ function parseAndValidateSingleRow(
         }
         return null;
       }
-      return parsed.data as unknown as Record<string, unknown>;
+      return parsed.data;
     }
 
     case 'expenses': {
@@ -552,8 +1008,12 @@ function parseAndValidateSingleRow(
       if (!dateIso) {
         addIssue('date', 'Invalid or missing date (use YYYY-MM-DD)');
       }
-      const amountMinor = parseMoneyToMinor(values.amount ?? '', currencyRes.currency);
-      if (amountMinor === null || amountMinor <= 0) {
+      const rawAmountMinor = parseMoneyToMinor(values.amount ?? '', currencyRes.currency);
+      let amountMinor = rawAmountMinor;
+      if (rawAmountMinor !== null && rawAmountMinor < 0) {
+        amountMinor = Math.abs(rawAmountMinor);
+        addIssue('amount', 'Negative debit amount converted to positive value', 'warning');
+      } else if (rawAmountMinor === null || rawAmountMinor === 0) {
         addIssue('amount', 'Amount must be a positive number');
       }
 
@@ -564,7 +1024,7 @@ function parseAndValidateSingleRow(
         currency: currencyRes.currency,
         accountName: values.account ?? '',
         categoryName: values.category ?? '',
-        paymentMethod: (values.paymentMethod || 'upi').toLowerCase(),
+        paymentMethod: normalizePaymentMethod(values.paymentMethod ?? ''),
         tags: parseTagsCell(values.tags ?? ''),
         notes: values.notes ?? '',
       };
@@ -579,7 +1039,7 @@ function parseAndValidateSingleRow(
         }
         return null;
       }
-      return parsed.data as unknown as Record<string, unknown>;
+      return parsed.data;
     }
 
     case 'accounts': {
@@ -587,10 +1047,7 @@ function parseAndValidateSingleRow(
       if (!currencyRes.valid) {
         addIssue('currency', `Unsupported currency "${values.currency}"`);
       }
-      const balanceMinor = parseMoneyToMinor(
-        values.openingBalance || '0',
-        currencyRes.currency,
-      );
+      const balanceMinor = parseMoneyToMinor(values.openingBalance || '0', currencyRes.currency);
       if (balanceMinor === null) {
         addIssue('openingBalance', 'Opening balance must be a valid number');
       }
@@ -600,15 +1057,16 @@ function parseAndValidateSingleRow(
       if (values.creditLimit && creditLimitMinor === null) {
         addIssue('creditLimit', 'Credit limit must be a valid non-negative number');
       }
+      const last4Digits = values.last4 ? values.last4.replace(/\D/g, '').slice(-4) : null;
 
       const candidate = {
         name: values.name ?? '',
-        type: (values.type ?? '').toLowerCase(),
+        type: normalizeAccountType(values.type ?? ''),
         currency: currencyRes.currency,
         openingBalanceMinor: balanceMinor ?? 0,
         bankName: values.bankName ? values.bankName : null,
-        last4: values.last4 ? values.last4 : null,
-        creditLimitMinor,
+        last4: last4Digits && last4Digits.length === 4 ? last4Digits : null,
+        creditLimitMinor: creditLimitMinor !== null ? Math.abs(creditLimitMinor) : null,
       };
 
       const parsed = normalizedAccountRowSchema.safeParse(candidate);
@@ -618,21 +1076,19 @@ function parseAndValidateSingleRow(
         }
         return null;
       }
-      return parsed.data as unknown as Record<string, unknown>;
+      return parsed.data;
     }
 
     case 'categories': {
-      const budgetMinor = values.budget
-        ? parseMoneyToMinor(values.budget, defaultCurrency)
-        : null;
+      const budgetMinor = values.budget ? parseMoneyToMinor(values.budget, defaultCurrency) : null;
       if (values.budget && budgetMinor === null) {
         addIssue('budget', 'Monthly budget must be a valid non-negative number');
       }
 
       const candidate = {
         name: values.name ?? '',
-        type: (values.type ?? '').toLowerCase(),
-        budgetMinor,
+        type: normalizeCategoryType(values.type ?? ''),
+        budgetMinor: budgetMinor !== null ? Math.abs(budgetMinor) : null,
         icon: (values.icon || 'folder').toLowerCase(),
         color: (values.color || 'sky').toLowerCase(),
       };
@@ -644,7 +1100,42 @@ function parseAndValidateSingleRow(
         }
         return null;
       }
-      return parsed.data as unknown as Record<string, unknown>;
+      return parsed.data;
+    }
+
+    case 'budgets': {
+      const rawCat = (values.category ?? '').trim();
+      const categoryName =
+        !rawCat || normalizeLookupKey(rawCat) === 'overall' ? null : rawCat.slice(0, 48);
+      const rawAmountMinor = parseMoneyToMinor(values.amount ?? '', defaultCurrency);
+      const amountMinor = rawAmountMinor !== null ? Math.abs(rawAmountMinor) : null;
+      if (amountMinor === null || amountMinor <= 0) {
+        addIssue('amount', 'Monthly limit must be a positive number');
+      }
+      const rawThreshold = values.alertThreshold
+        ? Math.trunc(Number(values.alertThreshold.replace(/%/g, '').trim()))
+        : 80;
+      const clampedThreshold = Number.isFinite(rawThreshold)
+        ? Math.min(99, Math.max(50, rawThreshold))
+        : 80;
+
+      const candidate = {
+        categoryName,
+        period: 'monthly' as const,
+        amountMinor: amountMinor ?? 0,
+        alertThreshold: clampedThreshold,
+      };
+
+      const parsed = normalizedBudgetRowSchema.safeParse(candidate);
+      if (!parsed.success) {
+        for (const err of parsed.error.issues) {
+          const field = mapZodPathToField(err.path[0]);
+          if (field === 'amount' && (amountMinor === null || amountMinor <= 0)) continue;
+          addIssue(field, err.message);
+        }
+        return null;
+      }
+      return parsed.data;
     }
 
     case 'loans': {
@@ -652,7 +1143,8 @@ function parseAndValidateSingleRow(
       if (!currencyRes.valid) {
         addIssue('currency', `Unsupported currency "${values.currency}"`);
       }
-      const principalMinor = parseMoneyToMinor(values.principal ?? '', currencyRes.currency);
+      const rawPrincipalMinor = parseMoneyToMinor(values.principal ?? '', currencyRes.currency);
+      const principalMinor = rawPrincipalMinor !== null ? Math.abs(rawPrincipalMinor) : null;
       if (principalMinor === null || principalMinor <= 0) {
         addIssue('principal', 'Principal must be a positive number');
       }
@@ -664,21 +1156,23 @@ function parseAndValidateSingleRow(
       if (values.dueDate && !dueDateIso) {
         addIssue('dueDate', 'Invalid due date (use YYYY-MM-DD)');
       }
-      const parsedRate = values.interestRate ? Number(values.interestRate.replace(/%/g, '').trim()) : 0;
+      const parsedRate = values.interestRate
+        ? Number(values.interestRate.replace(/%/g, '').trim())
+        : 0;
       if (Number.isNaN(parsedRate)) {
         addIssue('interestRate', 'Interest rate must be numeric');
       }
 
       const candidate = {
-        direction: (values.direction ?? '').toLowerCase(),
+        direction: normalizeLoanDirection(values.direction ?? ''),
         counterpartyName: values.counterpartyName ?? '',
         principalMinor: principalMinor ?? 0,
         currency: currencyRes.currency,
-        interestType: (values.interestType || 'none').toLowerCase(),
-        interestRate: Number.isNaN(parsedRate) ? 0 : parsedRate,
+        interestType: normalizeLoanInterestType(values.interestType ?? ''),
+        interestRate: Number.isNaN(parsedRate) ? 0 : Math.min(200, Math.max(0, parsedRate)),
         startDate: startDateIso ?? '',
         dueDate: dueDateIso,
-        status: (values.status || 'active').toLowerCase(),
+        status: normalizeLoanStatus(values.status ?? ''),
         counterpartyEmail: values.counterpartyEmail ? values.counterpartyEmail : null,
         counterpartyPhone: values.counterpartyPhone ? values.counterpartyPhone : null,
         notes: values.notes ?? '',
@@ -694,7 +1188,7 @@ function parseAndValidateSingleRow(
         }
         return null;
       }
-      return parsed.data as unknown as Record<string, unknown>;
+      return parsed.data;
     }
 
     case 'investments': {
@@ -706,13 +1200,14 @@ function parseAndValidateSingleRow(
       if (!Number.isFinite(qty) || qty <= 0) {
         addIssue('quantity', 'Quantity must be a positive number');
       }
-      const avgBuyPriceMinor = parseMoneyToMinor(values.avgBuyPrice ?? '', currencyRes.currency);
+      const rawPriceMinor = parseMoneyToMinor(values.avgBuyPrice ?? '', currencyRes.currency);
+      const avgBuyPriceMinor = rawPriceMinor !== null ? Math.abs(rawPriceMinor) : null;
       if (avgBuyPriceMinor === null || avgBuyPriceMinor <= 0) {
         addIssue('avgBuyPrice', 'Average buy price must be a positive number');
       }
 
       const candidate = {
-        assetType: (values.assetType ?? '').toLowerCase(),
+        assetType: normalizeAssetType(values.assetType ?? ''),
         symbol: values.symbol ?? '',
         name: values.name ?? '',
         exchange: values.exchange ?? '',
@@ -728,12 +1223,13 @@ function parseAndValidateSingleRow(
         for (const err of parsed.error.issues) {
           const field = mapZodPathToField(err.path[0]);
           if (field === 'quantity' && (!Number.isFinite(qty) || qty <= 0)) continue;
-          if (field === 'avgBuyPrice' && (avgBuyPriceMinor === null || avgBuyPriceMinor <= 0)) continue;
+          if (field === 'avgBuyPrice' && (avgBuyPriceMinor === null || avgBuyPriceMinor <= 0))
+            continue;
           addIssue(field, err.message);
         }
         return null;
       }
-      return parsed.data as unknown as Record<string, unknown>;
+      return parsed.data;
     }
   }
 }

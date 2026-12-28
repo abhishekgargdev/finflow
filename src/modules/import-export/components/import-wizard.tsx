@@ -24,6 +24,7 @@ import {
 } from '@/constants/import-export';
 import { cn } from '@/lib/utils';
 import {
+  useAiReviewImportMutation,
   useCommitImportMutation,
   useDownloadErrorReportMutation,
   useDownloadTemplateMutation,
@@ -31,6 +32,8 @@ import {
   useValidateImportMutation,
 } from '../hooks';
 import type {
+  AiReviewResponseDTO,
+  AiReviewSuggestion,
   ColumnMapping,
   CommitImportResponseDTO,
   ParseImportResponseDTO,
@@ -50,7 +53,13 @@ const STEPS = [
   { id: 6, label: 'Commit' },
 ] as const;
 
-export function ImportWizard({ onImportComplete }: { onImportComplete?: () => void }) {
+export function ImportWizard({
+  onImportComplete,
+  onOpenBackupTab,
+}: {
+  onImportComplete?: () => void;
+  onOpenBackupTab?: () => void;
+}) {
   const [step, setStep] = useState<number>(1);
   const [targetType, setTargetType] = useState<ImportEntityType>('expenses');
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -59,6 +68,7 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [skippedRows, setSkippedRows] = useState<Set<number>>(new Set());
   const [validation, setValidation] = useState<ValidateImportResponseDTO | null>(null);
+  const [aiReviewResult, setAiReviewResult] = useState<AiReviewResponseDTO | null>(null);
   const [duplicateStrategy, setDuplicateStrategy] = useState<DuplicateStrategy>('skip');
   const [accountResolutions, setAccountResolutions] = useState<Record<string, UnknownResolution>>(
     {},
@@ -70,6 +80,7 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
 
   const downloadTemplate = useDownloadTemplateMutation();
   const parseMutation = useParseImportMutation();
+  const aiReviewMutation = useAiReviewImportMutation();
   const validateMutation = useValidateImportMutation();
   const commitMutation = useCommitImportMutation();
   const errorReportMutation = useDownloadErrorReportMutation();
@@ -80,10 +91,12 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
     setUploadedFile(file);
     const data = await parseMutation.mutateAsync({ file, targetType });
     setParsed(data);
+    setTargetType(data.targetType);
     setRows(data.rows);
     setMapping(data.suggestedMapping);
     setSkippedRows(new Set());
     setValidation(null);
+    setAiReviewResult(null);
     setCommitResult(null);
     setStep(2);
   };
@@ -92,17 +105,19 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
     if (!uploadedFile) return;
     const data = await parseMutation.mutateAsync({ file: uploadedFile, targetType, sheetName });
     setParsed(data);
+    setTargetType(data.targetType);
     setRows(data.rows);
     setMapping(data.suggestedMapping);
     setSkippedRows(new Set());
+    setAiReviewResult(null);
   };
 
-  const runValidation = async (nextSkipped?: Set<number>) => {
+  const runValidation = async (nextSkipped?: Set<number>, overrideRows?: RawImportRow[]) => {
     const skippedList = Array.from(nextSkipped ?? skippedRows);
     const res = await validateMutation.mutateAsync({
       targetType,
       mapping,
-      rows,
+      rows: overrideRows ?? rows,
       skippedRowNumbers: skippedList,
     });
     setValidation(res);
@@ -131,6 +146,40 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
     }
     setCategoryResolutions(nextCatRes);
     return res;
+  };
+
+  const handleRunAiReview = async () => {
+    const result = await aiReviewMutation.mutateAsync({
+      targetType,
+      mapping,
+      rows,
+      useAi: true,
+    });
+    setAiReviewResult(result);
+  };
+
+  const handleApplyAiSuggestions = async (selected: AiReviewSuggestion[]) => {
+    if (selected.length === 0) return;
+    const editsByRow = new Map<number, Array<{ header: string; value: string }>>();
+    for (const sug of selected) {
+      const list = editsByRow.get(sug.rowNumber) ?? [];
+      list.push({ header: sug.header, value: sug.suggestedValue });
+      editsByRow.set(sug.rowNumber, list);
+    }
+
+    const updatedRows = rows.map((r) => {
+      const edits = editsByRow.get(r.rowNumber);
+      if (!edits) return r;
+      const nextCells = { ...r.cells };
+      for (const edit of edits) {
+        nextCells[edit.header] = edit.value;
+      }
+      return { ...r, cells: nextCells };
+    });
+
+    setRows(updatedRows);
+    setAiReviewResult(null);
+    await runValidation(skippedRows, updatedRows);
   };
 
   const handleNextFromMapping = async () => {
@@ -207,6 +256,7 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
     setMapping({});
     setSkippedRows(new Set());
     setValidation(null);
+    setAiReviewResult(null);
     setCommitResult(null);
   };
 
@@ -215,15 +265,15 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
   return (
     <Card>
       <CardHeader className="border-b border-line pb-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div>
             <CardTitle>Guided Spreadsheet Import</CardTitle>
             <CardDescription>
-              Upload Excel (.xlsx) or CSV files with live column mapping, Zod row validation,
-              duplicate detection, and atomic balance updates.
+              Upload Excel (.xlsx), CSV, or JSON files with live column mapping, AI data review &
+              auto-fix, Zod validation, duplicate detection, and atomic balance updates.
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -243,7 +293,7 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
         </div>
 
         {/* Stepper */}
-        <ol className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-4" aria-label="Import steps">
+        <ol className="grid grid-cols-3 gap-2 pt-4 sm:grid-cols-6" aria-label="Import steps">
           {STEPS.map((s) => {
             const completed = step > s.id;
             const active = step === s.id;
@@ -253,13 +303,13 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
                 className={cn(
                   'rounded-lg border px-2.5 py-2 text-xs transition-colors',
                   active
-                    ? 'border-accent bg-accent-soft/20 text-fg font-semibold'
+                    ? 'border-accent bg-accent-soft/20 font-semibold text-fg'
                     : completed
-                      ? 'border-gain/40 bg-gain-soft/20 text-gain font-medium'
+                      ? 'border-gain/40 bg-gain-soft/20 font-medium text-gain'
                       : 'border-line bg-surface-subtle/50 text-fg-muted',
                 )}
               >
-                <span className="tabular-nums mr-1.5">{s.id}.</span>
+                <span className="mr-1.5 tabular-nums">{s.id}.</span>
                 {s.label}
               </li>
             );
@@ -278,9 +328,12 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
           >
             {step === 1 ? (
               <div className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label htmlFor="import-target-type" className="text-xs font-medium text-fg-secondary">
+                    <label
+                      htmlFor="import-target-type"
+                      className="text-xs font-medium text-fg-secondary"
+                    >
                       1. Choose data type to import
                     </label>
                     <Select
@@ -296,10 +349,10 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
                       {IMPORT_ENTITY_META[targetType].description}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-subtle/60 p-3.5">
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-fg">Need a pre-formatted template?</p>
-                      <p className="text-xs text-fg-muted mt-0.5">
+                      <p className="mt-0.5 text-xs text-fg-muted">
                         Includes dropdowns for your accounts & categories + Instructions sheet.
                       </p>
                     </div>
@@ -316,14 +369,14 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
                 </div>
 
                 <FileDropzone
-                  accept=".xlsx,.csv"
-                  maxSizeMb={5}
+                  accept=".xlsx,.csv,.json,application/json"
+                  maxSizeMb={10}
                   disabled={parseMutation.isPending}
                   onFilesSelected={handleFileSelect}
                   helperText={
                     parseMutation.isPending
-                      ? 'Parsing spreadsheet on server...'
-                      : 'Drag and drop a .xlsx or .csv file (max 5 MB, up to 5,000 rows)'
+                      ? 'Parsing file on server...'
+                      : 'Drag and drop a .xlsx, .csv (max 5 MB), or .json file (max 10 MB, single or multi-module)'
                   }
                 />
               </div>
@@ -340,34 +393,44 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
                     <span>{parsed.headers.length} columns detected</span>
                   </div>
                   {parsed.sheets.length > 1 ? (
-                    <div className="w-56">
+                    <div className="w-full sm:w-56">
                       <Select
-                        aria-label="Select worksheet"
+                        aria-label="Select worksheet or module"
                         value={parsed.selectedSheet}
-                        options={parsed.sheets.map((s) => ({ value: s, label: `Sheet: ${s}` }))}
+                        options={parsed.sheets.map((s) => ({ value: s, label: `Module: ${s}` }))}
                         onChange={(e) => handleSheetChange(e.target.value)}
                       />
                     </div>
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {parsed.isMultiModule ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/35 bg-accent-soft/10 px-4 py-3">
+                    <p className="text-xs text-fg-secondary">
+                      Multi-module JSON detected ({parsed.sheets.join(', ')}). Previewing{' '}
+                      <span className="font-semibold text-fg">{parsed.selectedSheet}</span> — switch
+                      modules above, or restore every module together in one click.
+                    </p>
+                    {onOpenBackupTab ? (
+                      <Button variant="secondary" size="sm" onClick={onOpenBackupTab}>
+                        Import All Modules Together
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
                   {columnDefs.map((col) => (
                     <div
                       key={col.key}
-                      className="rounded-xl border border-line bg-surface p-3.5 space-y-2"
+                      className="space-y-2 rounded-xl border border-line bg-surface p-3.5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor={`map-${col.key}`}
-                          className="text-xs font-semibold text-fg"
-                        >
+                        <label htmlFor={`map-${col.key}`} className="text-xs font-semibold text-fg">
                           {col.label}
-                          {col.required ? <span className="text-loss ml-1">*</span> : null}
+                          {col.required ? <span className="ml-1 text-loss">*</span> : null}
                         </label>
-                        <span className="text-[11px] text-fg-muted">
-                          e.g. {col.example}
-                        </span>
+                        <span className="text-[11px] text-fg-muted">e.g. {col.example}</span>
                       </div>
                       <Select
                         id={`map-${col.key}`}
@@ -392,10 +455,7 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Back
                   </Button>
-                  <Button
-                    onClick={handleNextFromMapping}
-                    loading={validateMutation.isPending}
-                  >
+                  <Button onClick={handleNextFromMapping} loading={validateMutation.isPending}>
                     Validate rows
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Button>
@@ -412,10 +472,15 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
                   summary={validation.summary}
                   skippedRowNumbers={skippedRows}
                   isValidating={validateMutation.isPending}
+                  isAiReviewing={aiReviewMutation.isPending}
+                  aiReviewResult={aiReviewResult}
                   onCellEdit={handleCellEdit}
                   onToggleSkipRow={handleToggleSkipRow}
                   onSkipAllErrorRows={handleSkipAllErrorRows}
                   onRevalidate={() => void runValidation()}
+                  onRunAiReview={() => void handleRunAiReview()}
+                  onApplyAiSuggestions={(selected) => void handleApplyAiSuggestions(selected)}
+                  onDismissAiReview={() => setAiReviewResult(null)}
                 />
                 <div className="flex items-center justify-between pt-2">
                   <Button variant="ghost" onClick={() => setStep(2)}>
@@ -468,18 +533,22 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
                 />
 
                 {commitMutation.isPending ? (
-                  <div className="rounded-xl border border-line bg-surface-subtle/60 p-4 space-y-2">
+                  <div className="space-y-2 rounded-xl border border-line bg-surface-subtle/60 p-4">
                     <p className="text-xs font-medium text-fg">
                       Committing batches inside an atomic MongoDB transaction...
                     </p>
-                    <div className="h-2 w-full rounded-full bg-surface overflow-hidden">
-                      <div className="h-full w-2/3 bg-accent animate-pulse rounded-full" />
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-surface">
+                      <div className="h-full w-2/3 animate-pulse rounded-full bg-accent" />
                     </div>
                   </div>
                 ) : null}
 
                 <div className="flex items-center justify-between pt-2">
-                  <Button variant="ghost" onClick={() => setStep(4)} disabled={commitMutation.isPending}>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setStep(4)}
+                    disabled={commitMutation.isPending}
+                  >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Back
                   </Button>
@@ -493,11 +562,11 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
 
             {step === 6 && commitResult ? (
               <div className="space-y-5">
-                <div className="rounded-xl border border-gain/40 bg-gain-soft/15 p-5 flex items-start gap-3.5">
-                  <CheckCircle2 className="h-6 w-6 text-gain shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="flex items-start gap-3.5 rounded-xl border border-gain/40 bg-gain-soft/15 p-5">
+                  <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-gain" aria-hidden="true" />
                   <div>
                     <h3 className="text-base font-semibold text-fg">Import finished</h3>
-                    <p className="text-xs text-fg-muted mt-1">
+                    <p className="mt-1 text-xs text-fg-muted">
                       Processed across {commitResult.batchCount}{' '}
                       {commitResult.batchCount === 1 ? 'batch' : 'batches'} in a single atomic
                       transaction. You can undo this import anytime from the Import History tab.
@@ -505,28 +574,28 @@ export function ImportWizard({ onImportComplete }: { onImportComplete?: () => vo
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
                     <p className="text-xs text-fg-muted">Imported</p>
-                    <p className="text-xl font-semibold text-gain tabular-nums mt-0.5">
+                    <p className="mt-0.5 text-xl font-semibold text-gain tabular-nums">
                       {commitResult.counts.imported}
                     </p>
                   </div>
                   <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
                     <p className="text-xs text-fg-muted">Overwritten</p>
-                    <p className="text-xl font-semibold text-accent tabular-nums mt-0.5">
+                    <p className="mt-0.5 text-xl font-semibold text-accent tabular-nums">
                       {commitResult.counts.overwritten}
                     </p>
                   </div>
                   <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
                     <p className="text-xs text-fg-muted">Skipped</p>
-                    <p className="text-xl font-semibold text-fg-secondary tabular-nums mt-0.5">
+                    <p className="mt-0.5 text-xl font-semibold text-fg-secondary tabular-nums">
                       {commitResult.counts.skipped}
                     </p>
                   </div>
                   <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
                     <p className="text-xs text-fg-muted">Failed</p>
-                    <p className="text-xl font-semibold text-loss tabular-nums mt-0.5">
+                    <p className="mt-0.5 text-xl font-semibold text-loss tabular-nums">
                       {commitResult.counts.failed}
                     </p>
                   </div>

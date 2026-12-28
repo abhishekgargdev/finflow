@@ -11,6 +11,7 @@ export const IMPORT_ENTITY_TYPES = [
   'expenses',
   'accounts',
   'categories',
+  'budgets',
   'loans',
   'investments',
 ] as const;
@@ -20,13 +21,7 @@ export type ImportEntityType = (typeof IMPORT_ENTITY_TYPES)[number];
 export const TEMPLATE_TYPES = [...IMPORT_ENTITY_TYPES, 'all'] as const;
 export type TemplateType = (typeof TEMPLATE_TYPES)[number];
 
-export const EXPORT_ENTITY_TYPES = [
-  ...IMPORT_ENTITY_TYPES,
-  'budgets',
-  'groups',
-  'all',
-  'backup',
-] as const;
+export const EXPORT_ENTITY_TYPES = [...IMPORT_ENTITY_TYPES, 'groups', 'all', 'backup'] as const;
 
 export type ExportEntityType = (typeof EXPORT_ENTITY_TYPES)[number];
 
@@ -52,7 +47,7 @@ export const IMPORT_LIMITS = {
   COMMIT_BATCH_SIZE: 100,
   CSV_STREAM_CHUNK_ROWS: 250,
   BACKUP_SCHEMA_VERSION: '1.0.0',
-  ALLOWED_SPREADSHEET_EXTENSIONS: ['.xlsx', '.csv'] as const,
+  ALLOWED_SPREADSHEET_EXTENSIONS: ['.xlsx', '.csv', '.json'] as const,
 } as const;
 
 export interface ImportColumnDefinition {
@@ -105,6 +100,13 @@ export const IMPORT_ENTITY_META: Record<
     supportsBalanceUpdate: false,
     supportsDateFilter: false,
   },
+  budgets: {
+    label: 'Budgets',
+    sheetName: 'Budgets',
+    description: 'Monthly spending limits overall or per expense category with alert thresholds.',
+    supportsBalanceUpdate: false,
+    supportsDateFilter: false,
+  },
   loans: {
     label: 'Loans & Lending',
     sheetName: 'Loans',
@@ -142,14 +144,24 @@ export const IMPORT_COLUMN_DEFINITIONS: Record<
       dataType: 'string',
       description: 'Income source or description (e.g. Monthly Salary, Freelance Retainer).',
       example: 'Monthly Salary',
-      synonyms: ['title', 'source', 'description', 'merchant', 'payer', 'from', 'narration', 'name'],
+      synonyms: [
+        'title',
+        'source',
+        'description',
+        'merchant',
+        'payer',
+        'from',
+        'narration',
+        'name',
+      ],
     },
     {
       key: 'amount',
       label: 'Amount',
       required: true,
       dataType: 'money',
-      description: 'Positive amount in major currency units (e.g. 85000.00). Stored as integer minor units.',
+      description:
+        'Positive amount in major currency units (e.g. 85000.00). Stored as integer minor units.',
       example: '85000.00',
       synonyms: ['amount', 'value', 'credit', 'income', 'net amount', 'sum', 'total'],
     },
@@ -229,7 +241,16 @@ export const IMPORT_COLUMN_DEFINITIONS: Record<
       dataType: 'string',
       description: 'Store, vendor, or payee name (e.g. Swiggy, Uber, Amazon).',
       example: 'Swiggy',
-      synonyms: ['merchant', 'vendor', 'payee', 'store', 'title', 'description', 'narration', 'name'],
+      synonyms: [
+        'merchant',
+        'vendor',
+        'payee',
+        'store',
+        'title',
+        'description',
+        'narration',
+        'name',
+      ],
     },
     {
       key: 'amount',
@@ -414,6 +435,47 @@ export const IMPORT_COLUMN_DEFINITIONS: Record<
       synonyms: ['color', 'colour', 'tone'],
     },
   ],
+  budgets: [
+    {
+      key: 'category',
+      label: 'Category',
+      required: false,
+      dataType: 'string',
+      description:
+        'Expense category name, or leave blank / enter "Overall" for a total monthly cap.',
+      example: 'Food & Dining',
+      lookupSource: 'expense_categories',
+      synonyms: ['category', 'category name', 'expense category', 'name', 'group'],
+    },
+    {
+      key: 'period',
+      label: 'Period',
+      required: false,
+      dataType: 'enum',
+      description: 'Budget period (defaults to monthly).',
+      example: 'monthly',
+      allowedValues: ['monthly'] as const,
+      synonyms: ['period', 'cycle', 'frequency', 'interval'],
+    },
+    {
+      key: 'amount',
+      label: 'Monthly Limit',
+      required: true,
+      dataType: 'money',
+      description: 'Monthly spending cap in major currency units.',
+      example: '15000.00',
+      synonyms: ['amount', 'limit', 'monthly limit', 'budget', 'cap', 'value'],
+    },
+    {
+      key: 'alertThreshold',
+      label: 'Alert Threshold (%)',
+      required: false,
+      dataType: 'number',
+      description: 'Percentage at which to trigger a warning alert (50 to 99, default 80).',
+      example: '80',
+      synonyms: ['alert threshold', 'alert_threshold', 'threshold', 'alert', 'alert %'],
+    },
+  ],
   loans: [
     {
       key: 'direction',
@@ -534,7 +596,8 @@ export const IMPORT_COLUMN_DEFINITIONS: Record<
       label: 'Asset Type',
       required: true,
       dataType: 'enum',
-      description: 'Asset class (stock, mutual_fund, etf, crypto, gold, silver, fd, rd, ppf, nps, bond, real_estate, other).',
+      description:
+        'Asset class (stock, mutual_fund, etf, crypto, gold, silver, fd, rd, ppf, nps, bond, real_estate, other).',
       example: 'stock',
       allowedValues: ASSET_TYPES,
       synonyms: ['asset type', 'asset_type', 'type', 'class', 'instrument'],
@@ -544,7 +607,8 @@ export const IMPORT_COLUMN_DEFINITIONS: Record<
       label: 'Symbol / Ticker',
       required: true,
       dataType: 'string',
-      description: 'Ticker symbol, AMFI scheme code, or unique identifier (e.g. RELIANCE, NIFTYBEES, BTC).',
+      description:
+        'Ticker symbol, AMFI scheme code, or unique identifier (e.g. RELIANCE, NIFTYBEES, BTC).',
       example: 'RELIANCE',
       synonyms: ['symbol', 'ticker', 'code', 'isin', 'scheme code'],
     },
@@ -582,7 +646,15 @@ export const IMPORT_COLUMN_DEFINITIONS: Record<
       dataType: 'money',
       description: 'Average purchase price per unit in major currency units.',
       example: '2450.50',
-      synonyms: ['avg buy price', 'avg_buy_price', 'average price', 'buy price', 'cost', 'price', 'nav'],
+      synonyms: [
+        'avg buy price',
+        'avg_buy_price',
+        'average price',
+        'buy price',
+        'cost',
+        'price',
+        'nav',
+      ],
     },
     {
       key: 'currency',

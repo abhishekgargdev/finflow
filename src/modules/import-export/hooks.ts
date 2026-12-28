@@ -12,6 +12,8 @@ import type {
 import { API_ROUTES } from '@/constants/routes';
 import { http, HttpClientError } from '@/lib/http';
 import type {
+  AiReviewRequestInput,
+  AiReviewResponseDTO,
   CommitImportInput,
   CommitImportResponseDTO,
   ErrorReportRequestInput,
@@ -25,8 +27,12 @@ import type {
 
 export const importExportQueryKeys = {
   all: ['import-export'] as const,
-  jobs: (params: { page?: number; limit?: number; targetType?: string; status?: ImportJobStatus }) =>
-    ['import-export', 'jobs', params] as const,
+  jobs: (params: {
+    page?: number;
+    limit?: number;
+    targetType?: string;
+    status?: ImportJobStatus;
+  }) => ['import-export', 'jobs', params] as const,
 };
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -135,7 +141,26 @@ export function useParseImportMutation() {
     onError: (error) => {
       toast({
         title: 'Could not parse file',
-        description: getErrorMessage(error, 'Check that the file is a valid .xlsx or .csv'),
+        description: getErrorMessage(error, 'Check that the file is a valid .xlsx, .csv, or .json'),
+        variant: 'error',
+      });
+    },
+  });
+}
+
+export function useAiReviewImportMutation() {
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: async (payload: AiReviewRequestInput) => {
+      const res = await http.post<AiReviewResponseDTO>(API_ROUTES.IMPORT_AI_REVIEW, payload, {
+        timeoutMs: 45_000,
+      });
+      return res.data;
+    },
+    onError: (error) => {
+      toast({
+        title: 'AI review failed',
+        description: getErrorMessage(error, 'Could not analyze import rows'),
         variant: 'error',
       });
     },
@@ -146,11 +171,9 @@ export function useValidateImportMutation() {
   const { toast } = useToast();
   return useMutation({
     mutationFn: async (payload: ValidateImportInput) => {
-      const res = await http.post<ValidateImportResponseDTO>(
-        API_ROUTES.IMPORT_VALIDATE,
-        payload,
-        { timeoutMs: 30_000 },
-      );
+      const res = await http.post<ValidateImportResponseDTO>(API_ROUTES.IMPORT_VALIDATE, payload, {
+        timeoutMs: 30_000,
+      });
       return res.data;
     },
     onError: (error) => {
@@ -306,8 +329,8 @@ export function useRestoreBackupMutation() {
         data.counts.goals;
       toast({
         title: 'Backup restored',
-        description: `${total} records restored (${data.mode} mode).`,
-        variant: 'success',
+        description: `${total} records restored (${data.mode} mode)${data.counts.skipped > 0 ? ` · ${data.counts.skipped} skipped` : ''}.`,
+        variant: data.warningsCount && data.warningsCount > 0 ? 'warning' : 'success',
       });
     },
     onError: (error) => {

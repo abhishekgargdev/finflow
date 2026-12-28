@@ -16,11 +16,31 @@ import { JsonBackupPanel } from './json-backup-panel';
 type WorkspaceTab = 'import' | 'export' | 'sheets' | 'backup' | 'history';
 
 const TABS: readonly TabItem[] = [
-  { id: 'import', label: 'Import Wizard', icon: <Upload className="h-3.5 w-3.5" aria-hidden="true" /> },
-  { id: 'export', label: 'Export & Templates', icon: <Download className="h-3.5 w-3.5" aria-hidden="true" /> },
-  { id: 'sheets', label: 'Google Sheets', icon: <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" /> },
-  { id: 'backup', label: 'JSON Backup & Restore', icon: <DatabaseBackup className="h-3.5 w-3.5" aria-hidden="true" /> },
-  { id: 'history', label: 'Import History', icon: <History className="h-3.5 w-3.5" aria-hidden="true" /> },
+  {
+    id: 'import',
+    label: 'Import Wizard',
+    icon: <Upload className="h-3.5 w-3.5" aria-hidden="true" />,
+  },
+  {
+    id: 'export',
+    label: 'Export & Templates',
+    icon: <Download className="h-3.5 w-3.5" aria-hidden="true" />,
+  },
+  {
+    id: 'sheets',
+    label: 'Google Sheets',
+    icon: <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />,
+  },
+  {
+    id: 'backup',
+    label: 'JSON Backup & Restore',
+    icon: <DatabaseBackup className="h-3.5 w-3.5" aria-hidden="true" />,
+  },
+  {
+    id: 'history',
+    label: 'Import History',
+    icon: <History className="h-3.5 w-3.5" aria-hidden="true" />,
+  },
 ];
 
 export function ImportExportWorkspace() {
@@ -31,7 +51,7 @@ export function ImportExportWorkspace() {
     <div className="space-y-6">
       <PageHeader
         title="Import & Export"
-        description="Bulk-import Excel or CSV spreadsheets with column mapping and atomic undo, sync directly to Google Sheets, export styled workbooks, or back up your workspace as JSON."
+        description="Bulk-import Excel, CSV, or JSON (single or all modules) with AI data review & auto-fix, column mapping, and atomic undo. Sync directly to Google Sheets or export styled workbooks and JSON."
         actions={
           <Button
             variant="secondary"
@@ -45,15 +65,14 @@ export function ImportExportWorkspace() {
         }
       />
 
-      <Tabs
-        items={TABS}
-        activeId={activeTab}
-        onChange={(id) => setActiveTab(id as WorkspaceTab)}
-      />
+      <Tabs items={TABS} activeId={activeTab} onChange={(id) => setActiveTab(id as WorkspaceTab)} />
 
       <ErrorBoundary>
         {activeTab === 'import' ? (
-          <ImportWizard onImportComplete={() => undefined} />
+          <ImportWizard
+            onImportComplete={() => undefined}
+            onOpenBackupTab={() => setActiveTab('backup')}
+          />
         ) : null}
         {activeTab === 'export' ? <ExportStudio /> : null}
         {activeTab === 'sheets' ? <GoogleSheetsConnectionCard /> : null}

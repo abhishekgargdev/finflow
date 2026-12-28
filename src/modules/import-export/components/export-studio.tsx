@@ -62,7 +62,7 @@ export function ExportStudio() {
     moduleType === 'groups' ||
     moduleType === 'all';
   const supportsAccountAndCategory = moduleType === 'income' || moduleType === 'expenses';
-  const effectiveFormat: ExportFormat = moduleType === 'all' ? 'xlsx' : format;
+  const effectiveFormat: ExportFormat = moduleType === 'all' && format === 'csv' ? 'xlsx' : format;
 
   const handleExport = () => {
     exportMutation.mutate({
@@ -77,17 +77,18 @@ export function ExportStudio() {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>Custom Filtered Export</CardTitle>
             <CardDescription>
               Export styled Excel workbooks (frozen headers, currency formats, live SUM totals, and
-              Summary sheet) or streamed RFC-4180 CSV files with formula-injection protection.
+              Summary sheet), streamed RFC-4180 CSV files, or portable JSON for single or all
+              modules.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor="export-module" className="text-xs font-medium text-fg-secondary">
                   Module
@@ -107,10 +108,10 @@ export function ExportStudio() {
                 <Select
                   id="export-format"
                   value={effectiveFormat}
-                  disabled={moduleType === 'all'}
                   options={[
                     { value: 'xlsx', label: 'Excel Workbook (.xlsx)' },
-                    { value: 'csv', label: 'CSV Stream (.csv)' },
+                    { value: 'json', label: 'JSON Data (.json)' },
+                    ...(moduleType === 'all' ? [] : [{ value: 'csv', label: 'CSV Stream (.csv)' }]),
                   ]}
                   onChange={(e) => setFormat(e.target.value as ExportFormat)}
                 />
@@ -118,7 +119,7 @@ export function ExportStudio() {
             </div>
 
             {supportsDate ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label htmlFor="export-from" className="text-xs font-medium text-fg-secondary">
                     From Date (optional)
@@ -145,7 +146,7 @@ export function ExportStudio() {
             ) : null}
 
             {supportsAccountAndCategory ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label htmlFor="export-account" className="text-xs font-medium text-fg-secondary">
                     Account Filter
@@ -161,7 +162,10 @@ export function ExportStudio() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="export-category" className="text-xs font-medium text-fg-secondary">
+                  <label
+                    htmlFor="export-category"
+                    className="text-xs font-medium text-fg-secondary"
+                  >
                     Category Filter
                   </label>
                   <Select
@@ -201,19 +205,30 @@ export function ExportStudio() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-xs text-fg-muted leading-relaxed">
+            <p className="text-xs leading-relaxed text-fg-muted">
               Every sheet includes frozen navy headers, auto-sized column widths, currency number
               formats, and live Excel SUM formulas.
             </p>
-            <Button
-              variant="secondary"
-              className="w-full"
-              loading={exportMutation.isPending}
-              onClick={() => exportMutation.mutate({ type: 'all', format: 'xlsx' })}
-            >
-              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-              Export Full Excel Workbook
-            </Button>
+            <div className="flex flex-col gap-2">
+              <Button
+                variant="secondary"
+                className="w-full"
+                loading={exportMutation.isPending}
+                onClick={() => exportMutation.mutate({ type: 'all', format: 'xlsx' })}
+              >
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                Export Full Excel Workbook
+              </Button>
+              <Button
+                variant="outline"
+                className="w-full"
+                loading={exportMutation.isPending}
+                onClick={() => exportMutation.mutate({ type: 'all', format: 'json' })}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Export Full JSON (All Modules)
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -228,10 +243,9 @@ export function ExportStudio() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {TEMPLATE_TYPES.map((type: TemplateType) => {
-              const title =
-                type === 'all' ? 'All Modules Bundle' : IMPORT_ENTITY_META[type].label;
+              const title = type === 'all' ? 'All Modules Bundle' : IMPORT_ENTITY_META[type].label;
               const desc =
                 type === 'all'
                   ? 'Every importable worksheet + Instructions in one workbook.'
@@ -240,11 +254,11 @@ export function ExportStudio() {
               return (
                 <div
                   key={type}
-                  className="rounded-xl border border-line bg-surface p-4 flex flex-col justify-between gap-3"
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-surface p-4"
                 >
                   <div>
                     <p className="text-sm font-semibold text-fg">{title}</p>
-                    <p className="text-xs text-fg-muted mt-1 leading-relaxed">{desc}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-fg-muted">{desc}</p>
                   </div>
                   <Button
                     variant="outline"

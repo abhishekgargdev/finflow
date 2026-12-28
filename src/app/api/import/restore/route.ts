@@ -1,3 +1,4 @@
+import type { CurrencyCode } from '@/constants/currencies';
 import { IMPORT_LIMITS } from '@/constants/import-export';
 import { apiSuccess } from '@/lib/api-response';
 import { ValidationError } from '@/lib/errors';
@@ -13,7 +14,11 @@ export const POST = withApi(
       throw new ValidationError('Backup file exceeds the 10 MB size limit');
     }
 
-    const result = await importExportService.restoreJsonBackup(ctx.user!.id, ctx.body);
+    const result = await importExportService.restoreJsonBackup(
+      ctx.user!.id,
+      ctx.body,
+      ctx.user!.currency as CurrencyCode,
+    );
 
     return apiSuccess(result, {
       status: 201,

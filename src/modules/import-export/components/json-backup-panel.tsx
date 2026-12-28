@@ -10,7 +10,8 @@ import { useToast } from '@/components/ui/toast';
 import { IMPORT_LIMITS, type RestoreMode } from '@/constants/import-export';
 import { cn } from '@/lib/utils';
 import { useExportDataMutation, useRestoreBackupMutation } from '../hooks';
-import { jsonBackupEnvelopeSchema, type JsonBackupEnvelope } from '../schema';
+import { normalizeFlexibleJsonToBackupEnvelope } from '../json';
+import type { JsonBackupEnvelope } from '../schema';
 
 export function JsonBackupPanel() {
   const { toast } = useToast();
@@ -20,7 +21,9 @@ export function JsonBackupPanel() {
   const [parsedBackup, setParsedBackup] = useState<{
     fileName: string;
     envelope: JsonBackupEnvelope;
+    unitMode: 'minor' | 'major';
   } | null>(null);
+  const [lastWarnings, setLastWarnings] = useState<string[]>([]);
   const [mode, setMode] = useState<RestoreMode>('merge');
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -29,35 +32,35 @@ export function JsonBackupPanel() {
     if (!file) return;
     if (file.size > IMPORT_LIMITS.MAX_JSON_BACKUP_BYTES) {
       toast({
-        title: 'Backup file too large',
-        description: 'JSON backup files must be 10 MB or smaller.',
+        title: 'JSON file too large',
+        description: 'JSON files must be 10 MB or smaller.',
         variant: 'error',
       });
       return;
     }
 
     try {
-      const rawText = await file.text();
+      const rawText = (await file.text()).replace(/^\uFEFF/, '');
       const rawJson: unknown = JSON.parse(rawText);
-      const parsed = jsonBackupEnvelopeSchema.safeParse(rawJson);
-      if (!parsed.success) {
-        toast({
-          title: 'Invalid FinFlow backup file',
-          description: parsed.error.issues[0]?.message ?? 'Schema mismatch',
-          variant: 'error',
-        });
-        return;
-      }
-      setParsedBackup({ fileName: file.name, envelope: parsed.data });
+      const normalized = normalizeFlexibleJsonToBackupEnvelope(rawJson, 'expenses');
+      setParsedBackup({
+        fileName: file.name,
+        envelope: normalized.envelope,
+        unitMode: normalized.unitMode,
+      });
+      setLastWarnings([]);
       toast({
-        title: 'Backup verified',
-        description: `${file.name} is ready to restore.`,
+        title: 'JSON file verified',
+        description: `${file.name} is ready to import (${normalized.unitMode}-unit values detected).`,
         variant: 'success',
       });
-    } catch {
+    } catch (error) {
       toast({
         title: 'Invalid JSON file',
-        description: 'Ensure you selected an unmodified FinFlow .json backup.',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'Ensure you selected a valid FinFlow or module .json file.',
         variant: 'error',
       });
     }
@@ -65,11 +68,13 @@ export function JsonBackupPanel() {
 
   const handleConfirmRestore = async () => {
     if (!parsedBackup) return;
-    await restoreMutation.mutateAsync({
+    const res = await restoreMutation.mutateAsync({
       fileName: parsedBackup.fileName,
       mode,
+      unitMode: parsedBackup.unitMode,
       backup: parsedBackup.envelope,
     });
+    setLastWarnings(res.warnings ?? []);
     setConfirmOpen(false);
     setParsedBackup(null);
   };
@@ -88,7 +93,7 @@ export function JsonBackupPanel() {
     : [];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -101,7 +106,7 @@ export function JsonBackupPanel() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <ul className="text-xs text-fg-muted space-y-1.5 list-disc pl-4">
+          <ul className="list-disc space-y-1.5 pl-4 text-xs text-fg-muted">
             <li>Preserves exact integer minor-unit amounts and UTC timestamps.</li>
             <li>Scoped exclusively to your account; excludes passwords and auth tokens.</li>
             <li>Can be restored later in Merge or Replace mode.</li>
@@ -123,8 +128,8 @@ export function JsonBackupPanel() {
             Restore from JSON Backup
           </CardTitle>
           <CardDescription>
-            Upload a previously exported FinFlow JSON backup to restore records inside a single
-            atomic transaction. Every restore is recorded in Import History and can be undone.
+            Upload a FinFlow full backup, multi-module JSON bundle, or single-module JSON export.
+            Missing accounts/categories are auto-created and malformed rows are safely skipped.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -133,20 +138,34 @@ export function JsonBackupPanel() {
             maxSizeMb={10}
             disabled={restoreMutation.isPending}
             onFilesSelected={handleJsonFile}
-            helperText="Drop a FinFlow .json backup file (max 10 MB)"
+            helperText="Drop any FinFlow backup, multi-module bundle, or single-module .json file (max 10 MB)"
           />
+
+          {lastWarnings.length > 0 ? (
+            <div className="space-y-1.5 rounded-xl border border-warning/40 bg-warning-soft/15 p-3.5">
+              <p className="text-xs font-semibold text-warning">
+                Completed with {lastWarnings.length} skipped row notice
+                {lastWarnings.length === 1 ? '' : 's'}
+              </p>
+              <ul className="max-h-28 list-disc space-y-0.5 overflow-y-auto pl-4 text-[11px] text-fg-muted">
+                {lastWarnings.map((w, idx) => (
+                  <li key={`${idx}-${w.slice(0, 20)}`}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {parsedBackup ? (
             <div className="space-y-4 rounded-xl border border-line bg-surface-subtle/60 p-4">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-fg truncate">{parsedBackup.fileName}</span>
-                <span className="text-fg-muted tabular-nums shrink-0">
-                  v{parsedBackup.envelope.schemaVersion} ·{' '}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="truncate font-semibold text-fg">{parsedBackup.fileName}</span>
+                <span className="shrink-0 text-fg-muted tabular-nums">
+                  {parsedBackup.unitMode} units · v{parsedBackup.envelope.schemaVersion} ·{' '}
                   {parsedBackup.envelope.exportedAt.slice(0, 10)}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {counts.map(([label, count]) => (
                   <div
                     key={String(label)}
@@ -158,7 +177,7 @@ export function JsonBackupPanel() {
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {(
                   [
                     [
@@ -178,21 +197,21 @@ export function JsonBackupPanel() {
                     type="button"
                     onClick={() => setMode(value)}
                     className={cn(
-                      'text-left rounded-xl border p-3 transition-colors cursor-pointer',
+                      'cursor-pointer rounded-xl border p-3 text-left transition-colors',
                       mode === value
                         ? 'border-accent bg-accent-soft/20'
                         : 'border-line bg-surface hover:border-fg-muted/40',
                     )}
                   >
                     <p className="text-xs font-semibold text-fg">{title}</p>
-                    <p className="text-[11px] text-fg-muted mt-1">{desc}</p>
+                    <p className="mt-1 text-[11px] text-fg-muted">{desc}</p>
                   </button>
                 ))}
               </div>
 
               {mode === 'replace' ? (
                 <div className="flex items-start gap-2 text-xs text-warning">
-                  <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
                     Replace mode soft-deletes your current records before restoring. You can still
                     undo the restored batch later from Import History.

@@ -107,6 +107,13 @@ export const normalizedCategoryRowSchema = z.object({
   color: z.enum(CATEGORY_COLOR_KEYS).default('sky'),
 });
 
+export const normalizedBudgetRowSchema = z.object({
+  categoryName: z.string().trim().max(48, 'Max 48 characters').nullable().default(null),
+  period: z.enum(['monthly']).default('monthly'),
+  amountMinor: positiveMinorSchema,
+  alertThreshold: z.number().int().min(50).max(99).default(80),
+});
+
 export const normalizedLoanRowSchema = z.object({
   direction: z.enum(LOAN_DIRECTIONS),
   counterpartyName: z.string().trim().min(1, 'Counterparty name is required').max(100),
@@ -117,12 +124,7 @@ export const normalizedLoanRowSchema = z.object({
   startDate: isoDateStringSchema,
   dueDate: isoDateStringSchema.nullable().default(null),
   status: z.enum(LOAN_STATUSES).default('active'),
-  counterpartyEmail: z
-    .string()
-    .trim()
-    .email('Invalid email format')
-    .nullable()
-    .default(null),
+  counterpartyEmail: z.string().trim().email('Invalid email format').nullable().default(null),
   counterpartyPhone: z.string().trim().max(24).nullable().default(null),
   notes: z.string().trim().max(1000).default(''),
 });
@@ -182,13 +184,16 @@ export const unknownResolutionSchema = z.object({
 export const validateImportSchema = z.object({
   targetType: importEntityTypeSchema,
   mapping: columnMappingSchema,
-  rows: z.array(rawImportRowSchema).min(1, 'At least one row is required').max(IMPORT_LIMITS.MAX_ROWS),
+  rows: z
+    .array(rawImportRowSchema)
+    .min(1, 'At least one row is required')
+    .max(IMPORT_LIMITS.MAX_ROWS),
   skippedRowNumbers: z.array(z.number().int().min(1)).default([]),
 });
 
 export const commitImportSchema = z.object({
   fileName: z.string().trim().min(1).max(180),
-  fileType: z.enum(['xlsx', 'csv']),
+  fileType: z.enum(['xlsx', 'csv', 'json']),
   targetType: importEntityTypeSchema,
   mapping: columnMappingSchema,
   rows: z.array(rawImportRowSchema).min(1).max(IMPORT_LIMITS.MAX_ROWS),
@@ -196,6 +201,25 @@ export const commitImportSchema = z.object({
   duplicateStrategy: duplicateStrategySchema.default('skip'),
   accountResolutions: z.array(unknownResolutionSchema).default([]),
   categoryResolutions: z.array(unknownResolutionSchema).default([]),
+});
+
+export const aiReviewRequestSchema = z.object({
+  targetType: importEntityTypeSchema,
+  mapping: columnMappingSchema,
+  rows: z.array(rawImportRowSchema).min(1).max(IMPORT_LIMITS.MAX_ROWS),
+  useAi: z.boolean().default(true),
+});
+
+export const aiReviewSuggestionSchema = z.object({
+  id: z.string().min(1),
+  rowNumber: z.number().int().min(1),
+  field: z.string().min(1),
+  header: z.string().min(1),
+  currentValue: z.string(),
+  suggestedValue: z.string(),
+  reason: z.string().min(1),
+  confidence: z.enum(['high', 'medium', 'low']),
+  source: z.enum(['ai', 'deterministic']),
 });
 
 export const errorReportRowSchema = z.object({
@@ -241,9 +265,15 @@ export const jsonBackupDataSchema = z.object({
 });
 
 export const jsonBackupEnvelopeSchema = z.object({
-  schemaVersion: z.string().trim().min(1).max(20),
-  app: z.literal('FinFlow').default('FinFlow'),
-  exportedAt: z.string().trim().min(1),
+  schemaVersion: z.string().trim().min(1).max(20).default(IMPORT_LIMITS.BACKUP_SCHEMA_VERSION),
+  app: z.string().trim().min(1).max(40).default('FinFlow'),
+  module: z.string().trim().min(1).max(40).optional(),
+  unitMode: z.enum(['minor', 'major']).optional(),
+  exportedAt: z
+    .string()
+    .trim()
+    .min(1)
+    .default(() => new Date().toISOString()),
   currency: currencyCodeSchema.optional(),
   counts: z.record(z.string(), z.number().int().min(0)).optional(),
   data: jsonBackupDataSchema,
@@ -252,6 +282,7 @@ export const jsonBackupEnvelopeSchema = z.object({
 export const restoreBackupRequestSchema = z.object({
   fileName: z.string().trim().min(1).max(180).default('finflow-backup.json'),
   mode: restoreModeSchema.default('merge'),
+  unitMode: z.enum(['minor', 'major']).optional(),
   backup: jsonBackupEnvelopeSchema,
 });
 
@@ -269,6 +300,17 @@ export type ErrorReportRequestInput = z.infer<typeof errorReportRequestSchema>;
 export type ListImportJobsQuery = z.infer<typeof listImportJobsQuerySchema>;
 export type JsonBackupEnvelope = z.infer<typeof jsonBackupEnvelopeSchema>;
 export type RestoreBackupRequestInput = z.infer<typeof restoreBackupRequestSchema>;
+export type AiReviewRequestInput = z.infer<typeof aiReviewRequestSchema>;
+export type AiReviewSuggestion = z.infer<typeof aiReviewSuggestionSchema>;
+
+export interface AiReviewResponseDTO {
+  source: 'ai' | 'deterministic';
+  provider?: string;
+  model?: string;
+  summary: string;
+  checkedRows: number;
+  suggestions: AiReviewSuggestion[];
+}
 
 export interface CellIssue {
   column: string;
@@ -299,7 +341,7 @@ export interface UnknownEntityItem {
 
 export interface ParseImportResponseDTO {
   fileName: string;
-  fileType: 'xlsx' | 'csv';
+  fileType: 'xlsx' | 'csv' | 'json';
   targetType: z.infer<typeof importEntityTypeSchema>;
   sheets: string[];
   selectedSheet: string;
@@ -308,6 +350,10 @@ export interface ParseImportResponseDTO {
   suggestedMapping: ColumnMapping;
   rows: RawImportRow[];
   truncated: boolean;
+  isMultiModule?: boolean;
+  detectedModule?: z.infer<typeof importEntityTypeSchema> | null;
+  moduleCounts?: Record<string, number>;
+  unitMode?: 'minor' | 'major';
 }
 
 export interface ValidateImportResponseDTO {
@@ -371,6 +417,7 @@ export interface ImportJobDTO {
 export interface RestoreBackupResponseDTO {
   jobId: string;
   mode: z.infer<typeof restoreModeSchema>;
+  unitMode?: 'minor' | 'major';
   counts: {
     accounts: number;
     categories: number;
@@ -384,4 +431,6 @@ export interface RestoreBackupResponseDTO {
     goals: number;
     skipped: number;
   };
+  warnings?: string[];
+  warningsCount?: number;
 }

@@ -3,9 +3,6 @@ import type { z } from 'zod';
 import { ACCOUNT_TYPES, type AccountType } from '@/constants/accounts';
 import { GOAL_STATUSES, type GoalStatus } from '@/constants/advisor';
 import { CACHE_KEYS } from '@/constants/cache';
-import { ROUTES } from '@/constants/routes';
-import { auditService } from '@/modules/activity/service';
-import { NotificationService } from '@/modules/notifications/service';
 import {
   CATEGORY_COLOR_KEYS,
   CATEGORY_ICON_KEYS,
@@ -18,12 +15,8 @@ import {
   type CurrencyCode,
 } from '@/constants/currencies';
 import { PAYMENT_METHODS, type PaymentMethod } from '@/constants/expenses';
+import { IMPORT_LIMITS, type ImportEntityType, type TemplateType } from '@/constants/import-export';
 import { INCOME_STATUSES, type IncomeStatus } from '@/constants/income';
-import {
-  IMPORT_LIMITS,
-  type ImportEntityType,
-  type TemplateType,
-} from '@/constants/import-export';
 import {
   ASSET_TYPES,
   INVESTMENT_TRANSACTION_TYPES,
@@ -38,12 +31,14 @@ import {
   type LoanPaymentType,
   type LoanStatus,
 } from '@/constants/loans';
+import { ROUTES } from '@/constants/routes';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { fromMinor } from '@/lib/money';
 import { connectToDatabase, sanitizeMongoInput, withTransaction } from '@/lib/mongoose';
 import { cacheDelete } from '@/lib/redis';
 import { AccountModel } from '@/modules/accounts/model';
+import { auditService } from '@/modules/activity/service';
 import { GoalModel } from '@/modules/advisor/model';
 import { CategoryModel } from '@/modules/categories/model';
 import { normalizeMerchantKey } from '@/modules/expenses/calculations';
@@ -52,6 +47,7 @@ import { GroupExpenseModel, GroupModel, GroupSettlementModel } from '@/modules/g
 import { IncomeModel } from '@/modules/income/model';
 import { HoldingModel, InvestmentTransactionModel } from '@/modules/investments/model';
 import { LoanModel, LoanPaymentModel } from '@/modules/loans/model';
+import { NotificationService } from '@/modules/notifications/service';
 import { createCsvReadableStream } from './csv';
 import {
   generateErrorReportBuffer,
@@ -60,12 +56,23 @@ import {
   parseUploadedSpreadsheet,
   type ExportSheetData,
 } from './excel';
-import { buildDuplicateKey, normalizeLookupKey, validateImportRows } from './mapper';
-import type {
-  ImportJobDocument,
-  ImportRecordCollection,
-  ImportedRecordRef,
-} from './model';
+import { jsonValueToString, parseUploadedJson } from './json';
+import {
+  buildDuplicateKey,
+  normalizeAccountType,
+  normalizeAssetType,
+  normalizeCategoryType,
+  normalizeIncomeStatus,
+  normalizeLoanDirection,
+  normalizeLoanInterestType,
+  normalizeLoanStatus,
+  normalizeLookupKey,
+  normalizePaymentMethod,
+  parseFlexibleDate,
+  parseMoneyToMinor,
+  validateImportRows,
+} from './mapper';
+import type { ImportJobDocument, ImportRecordCollection, ImportedRecordRef } from './model';
 import { importJobRepository } from './repository';
 import type {
   CommitImportInput,
@@ -82,6 +89,7 @@ import type {
   ValidateImportInput,
   ValidateImportResponseDTO,
   normalizedAccountRowSchema,
+  normalizedBudgetRowSchema,
   normalizedCategoryRowSchema,
   normalizedExpenseRowSchema,
   normalizedIncomeRowSchema,
@@ -93,14 +101,42 @@ type NormalizedIncomeRow = z.infer<typeof normalizedIncomeRowSchema>;
 type NormalizedExpenseRow = z.infer<typeof normalizedExpenseRowSchema>;
 type NormalizedAccountRow = z.infer<typeof normalizedAccountRowSchema>;
 type NormalizedCategoryRow = z.infer<typeof normalizedCategoryRowSchema>;
+type NormalizedBudgetRow = z.infer<typeof normalizedBudgetRowSchema>;
 type NormalizedLoanRow = z.infer<typeof normalizedLoanRowSchema>;
 type NormalizedInvestmentRow = z.infer<typeof normalizedInvestmentRowSchema>;
 
-function pickEnum<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-  fallback: T,
-): T {
+function safeInt(raw: unknown, fallback = 0): number {
+  const num = Number(raw);
+  return Number.isFinite(num) ? Math.trunc(num) : fallback;
+}
+
+function safeNumber(raw: unknown, fallback = 0): number {
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function safeDate(raw: unknown, fallback: Date = new Date()): Date {
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) return raw;
+  const text = jsonValueToString(raw);
+  if (text) {
+    const parsedIso = parseFlexibleDate(text);
+    if (parsedIso) {
+      const d = new Date(`${parsedIso}T00:00:00.000Z`);
+      if (!Number.isNaN(d.getTime())) return d;
+    }
+    const direct = new Date(text);
+    if (!Number.isNaN(direct.getTime())) return direct;
+  }
+  return fallback;
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const rec = error as { code?: unknown; message?: unknown };
+  return rec.code === 11000 || (typeof rec.message === 'string' && rec.message.includes('E11000'));
+}
+
+function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value)
     ? (value as T)
     : fallback;
@@ -255,7 +291,7 @@ class ImportExportService {
   }
 
   /**
-   * Parses an uploaded .xlsx or .csv file buffer on the server and returns
+   * Parses an uploaded .xlsx, .csv, or .json file buffer on the server and returns
    * auto-detected column mappings and raw rows.
    */
   async parseFile(
@@ -263,7 +299,11 @@ class ImportExportService {
     fileName: string,
     targetType: ImportEntityType,
     sheetName?: string,
+    defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
   ): Promise<ParseImportResponseDTO> {
+    if (fileName.trim().toLowerCase().endsWith('.json')) {
+      return parseUploadedJson(buffer, fileName, targetType, sheetName, defaultCurrency);
+    }
     return parseUploadedSpreadsheet(buffer, fileName, targetType, sheetName);
   }
 
@@ -277,13 +317,8 @@ class ImportExportService {
     defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
   ): Promise<ValidateImportResponseDTO> {
     await connectToDatabase();
-    const {
-      accounts,
-      categories,
-      knownAccountsByKey,
-      knownCategoriesByKey,
-      existingDuplicateIds,
-    } = await this.loadWorkspaceLookupsAndDuplicates(userId, input.targetType);
+    const { accounts, categories, knownAccountsByKey, knownCategoriesByKey, existingDuplicateIds } =
+      await this.loadWorkspaceLookupsAndDuplicates(userId, input.targetType);
 
     const result = validateImportRows(
       input.targetType,
@@ -331,11 +366,8 @@ class ImportExportService {
     await connectToDatabase();
     const input = sanitizeMongoInput(rawInput);
 
-    const {
-      knownAccountsByKey,
-      knownCategoriesByKey,
-      existingDuplicateIds,
-    } = await this.loadWorkspaceLookupsAndDuplicates(userId, input.targetType);
+    const { knownAccountsByKey, knownCategoriesByKey, existingDuplicateIds } =
+      await this.loadWorkspaceLookupsAndDuplicates(userId, input.targetType);
 
     const validation = validateImportRows(
       input.targetType,
@@ -418,26 +450,42 @@ class ImportExportService {
             accountIdByKey.set(key, String(exists._id));
           }
         } else if (res.action === 'create' && !accountIdByKey.has(key)) {
-          const [created] = await AccountModel.create(
-            [
-              {
+          try {
+            const [created] = await AccountModel.create(
+              [
+                {
+                  userId,
+                  name: res.name.trim().slice(0, 60),
+                  type: 'bank',
+                  currency: defaultCurrency,
+                  openingBalance: 0,
+                  currentBalance: 0,
+                  color: 'sky',
+                  icon: 'landmark',
+                  isDefault: false,
+                  isArchived: false,
+                },
+              ],
+              { session },
+            );
+            const createdId = String(created._id);
+            accountIdByKey.set(key, createdId);
+            createdAccountIds.push(createdId);
+          } catch (error) {
+            if (isDuplicateKeyError(error)) {
+              const existing = await AccountModel.findOne({
                 userId,
-                name: res.name.trim().slice(0, 60),
-                type: 'bank',
-                currency: defaultCurrency,
-                openingBalance: 0,
-                currentBalance: 0,
-                color: 'sky',
-                icon: 'landmark',
-                isDefault: false,
-                isArchived: false,
-              },
-            ],
-            { session },
-          );
-          const createdId = String(created._id);
-          accountIdByKey.set(key, createdId);
-          createdAccountIds.push(createdId);
+                name: res.name.trim(),
+                deletedAt: null,
+              })
+                .session(session ?? null)
+                .lean()
+                .exec();
+              if (existing) accountIdByKey.set(key, String(existing._id));
+            } else {
+              throw error;
+            }
+          }
         }
       }
 
@@ -460,26 +508,142 @@ class ImportExportService {
             categoryIdByKey.set(compKey, String(exists._id));
           }
         } else if (res.action === 'create' && !categoryIdByKey.has(compKey)) {
-          const [created] = await CategoryModel.create(
+          try {
+            const [created] = await CategoryModel.create(
+              [
+                {
+                  userId,
+                  name: res.name.trim().slice(0, 48),
+                  normalizedName: normName,
+                  type: catTypeForImport,
+                  icon: 'folder',
+                  color: catTypeForImport === 'income' ? 'emerald' : 'sky',
+                  isDefault: false,
+                  isArchived: false,
+                },
+              ],
+              { session },
+            );
+            const createdId = String(created._id);
+            categoryIdByKey.set(compKey, createdId);
+            createdCategoryIds.push(createdId);
+          } catch (error) {
+            if (isDuplicateKeyError(error)) {
+              const existing = await CategoryModel.findOne({
+                userId,
+                type: catTypeForImport,
+                normalizedName: normName,
+                deletedAt: null,
+              })
+                .session(session ?? null)
+                .lean()
+                .exec();
+              if (existing) categoryIdByKey.set(compKey, String(existing._id));
+            } else {
+              throw error;
+            }
+          }
+        }
+      }
+
+      const ensureAccountId = async (rawName: string): Promise<string | null> => {
+        const clean = rawName.trim();
+        if (!clean) return null;
+        const key = normalizeLookupKey(clean);
+        const existing = accountIdByKey.get(key);
+        if (existing) return existing;
+        const res = accountResMap.get(key);
+        if (res?.action === 'skip') return null;
+        try {
+          const [created] = await AccountModel.create(
             [
               {
                 userId,
-                name: res.name.trim().slice(0, 48),
-                normalizedName: normName,
-                type: catTypeForImport,
-                icon: 'folder',
-                color: catTypeForImport === 'income' ? 'emerald' : 'sky',
+                name: clean.slice(0, 60),
+                type: 'bank',
+                currency: defaultCurrency,
+                openingBalance: 0,
+                currentBalance: 0,
+                color: 'sky',
+                icon: 'landmark',
                 isDefault: false,
                 isArchived: false,
               },
             ],
             { session },
           );
-          const createdId = String(created._id);
-          categoryIdByKey.set(compKey, createdId);
-          createdCategoryIds.push(createdId);
+          const id = String(created._id);
+          accountIdByKey.set(key, id);
+          createdAccountIds.push(id);
+          return id;
+        } catch (error) {
+          if (isDuplicateKeyError(error)) {
+            const doc = await AccountModel.findOne({ userId, name: clean, deletedAt: null })
+              .session(session ?? null)
+              .lean()
+              .exec();
+            if (doc) {
+              const id = String(doc._id);
+              accountIdByKey.set(key, id);
+              return id;
+            }
+          }
+          return null;
         }
-      }
+      };
+
+      const ensureCategoryId = async (
+        rawName: string,
+        type: 'income' | 'expense',
+      ): Promise<string | null> => {
+        const clean = rawName.trim();
+        if (!clean) return null;
+        const normName = normalizeLookupKey(clean);
+        const compKey = `${type}:${normName}`;
+        const existing = categoryIdByKey.get(compKey);
+        if (existing) return existing;
+        const res = categoryResMap.get(normName);
+        if (res?.action === 'skip') return null;
+        try {
+          const [created] = await CategoryModel.create(
+            [
+              {
+                userId,
+                name: clean.slice(0, 48),
+                normalizedName: normName,
+                type,
+                icon: 'folder',
+                color: type === 'income' ? 'emerald' : 'sky',
+                isDefault: false,
+                isArchived: false,
+              },
+            ],
+            { session },
+          );
+          const id = String(created._id);
+          categoryIdByKey.set(compKey, id);
+          createdCategoryIds.push(id);
+          return id;
+        } catch (error) {
+          if (isDuplicateKeyError(error)) {
+            const doc = await CategoryModel.findOne({
+              userId,
+              type,
+              normalizedName: normName,
+              deletedAt: null,
+            })
+              .session(session ?? null)
+              .lean()
+              .exec();
+            if (doc) {
+              const id = String(doc._id);
+              categoryIdByKey.set(compKey, id);
+              return id;
+            }
+          }
+          return null;
+        }
+      };
 
       const balanceDeltas = new Map<string, number>();
 
@@ -488,167 +652,390 @@ class ImportExportService {
           const norm = row.normalized!;
 
           // Duplicate strategy handling
-          if (row.isDuplicate) {
-            if (input.duplicateStrategy === 'skip') {
-              skippedCount += 1;
-              continue;
-            }
+          if (row.isDuplicate && input.duplicateStrategy === 'skip') {
+            skippedCount += 1;
+            continue;
           }
 
-          if (input.targetType === 'income') {
-            const accKey = normalizeLookupKey(String(norm.accountName));
-            const catKey = `income:${normalizeLookupKey(String(norm.categoryName))}`;
-            const accRes = accountResMap.get(accKey);
-            const catRes = categoryResMap.get(normalizeLookupKey(String(norm.categoryName)));
+          try {
+            if (input.targetType === 'income') {
+              const accKey = normalizeLookupKey(String(norm.accountName));
+              const accRes = accountResMap.get(accKey);
+              const catRes = categoryResMap.get(normalizeLookupKey(String(norm.categoryName)));
 
-            if (accRes?.action === 'skip' || catRes?.action === 'skip') {
-              skippedCount += 1;
-              continue;
-            }
+              if (accRes?.action === 'skip' || catRes?.action === 'skip') {
+                skippedCount += 1;
+                continue;
+              }
 
-            const accountId = accountIdByKey.get(accKey);
-            const categoryId = categoryIdByKey.get(catKey);
-            if (!accountId || !categoryId) {
-              failedCount += 1;
-              failedRows.push({
-                rowNumber: row.rowNumber,
-                cells: row.cells,
-                errors: [
-                  ...(!accountId
-                    ? [{ column: 'Account', message: `Unresolved account "${norm.accountName}"` }]
-                    : []),
-                  ...(!categoryId
-                    ? [{ column: 'Category', message: `Unresolved category "${norm.categoryName}"` }]
-                    : []),
+              const accountId = await ensureAccountId(String(norm.accountName));
+              const categoryId = await ensureCategoryId(String(norm.categoryName), 'income');
+              if (!accountId || !categoryId) {
+                failedCount += 1;
+                failedRows.push({
+                  rowNumber: row.rowNumber,
+                  cells: row.cells,
+                  errors: [
+                    ...(!accountId
+                      ? [
+                          {
+                            column: 'Account',
+                            message: `Unresolved account "${String(norm.accountName)}"`,
+                          },
+                        ]
+                      : []),
+                    ...(!categoryId
+                      ? [
+                          {
+                            column: 'Category',
+                            message: `Unresolved category "${String(norm.categoryName)}"`,
+                          },
+                        ]
+                      : []),
+                  ],
+                });
+                continue;
+              }
+
+              const inc = norm as unknown as NormalizedIncomeRow;
+              const dateObj = safeDate(`${String(inc.date)}T00:00:00.000Z`);
+              affectedDates.push(dateObj);
+              const amountMinor = Math.abs(safeInt(inc.amountMinor));
+              const status: IncomeStatus = pickEnum<IncomeStatus>(
+                inc.status,
+                INCOME_STATUSES,
+                'received',
+              );
+              const appliedDelta = status === 'received' ? amountMinor : 0;
+
+              if (
+                row.isDuplicate &&
+                input.duplicateStrategy === 'overwrite' &&
+                row.duplicateMatchId
+              ) {
+                const existing = await IncomeModel.findOne({
+                  _id: row.duplicateMatchId,
+                  userId,
+                  deletedAt: null,
+                })
+                  .session(session ?? null)
+                  .lean()
+                  .exec();
+
+                if (existing) {
+                  const prevDelta = existing.status === 'received' ? existing.amount : 0;
+                  if (prevDelta > 0) {
+                    balanceDeltas.set(
+                      existing.accountId,
+                      (balanceDeltas.get(existing.accountId) ?? 0) - prevDelta,
+                    );
+                  }
+                  await IncomeModel.updateOne(
+                    { _id: existing._id, userId },
+                    {
+                      $set: {
+                        accountId,
+                        categoryId,
+                        amount: amountMinor,
+                        currency: inc.currency,
+                        date: dateObj,
+                        title: inc.title,
+                        status,
+                        tags: inc.tags,
+                        notes: inc.notes,
+                      },
+                    },
+                    { session },
+                  ).exec();
+                  if (appliedDelta > 0) {
+                    balanceDeltas.set(
+                      accountId,
+                      (balanceDeltas.get(accountId) ?? 0) + appliedDelta,
+                    );
+                  }
+                  overwrittenCount += 1;
+                  continue;
+                }
+              }
+
+              const [created] = await IncomeModel.create(
+                [
+                  {
+                    userId,
+                    accountId,
+                    categoryId,
+                    amount: amountMinor,
+                    currency: inc.currency,
+                    date: dateObj,
+                    title: inc.title,
+                    status,
+                    tags: inc.tags,
+                    notes: inc.notes,
+                    attachments: [],
+                    isRecurring: false,
+                  },
                 ],
+                { session },
+              );
+
+              if (appliedDelta !== 0) {
+                balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
+              }
+              importedRecords.push({
+                collection: 'incomes',
+                recordId: String(created._id),
+                accountId,
+                balanceDeltaMinor: appliedDelta,
               });
-              continue;
-            }
+              importedCount += 1;
+            } else if (input.targetType === 'expenses') {
+              const accKey = normalizeLookupKey(String(norm.accountName));
+              const accRes = accountResMap.get(accKey);
+              const catRes = categoryResMap.get(normalizeLookupKey(String(norm.categoryName)));
 
-            const inc = norm as unknown as NormalizedIncomeRow;
-            const dateObj = new Date(`${String(inc.date)}T00:00:00.000Z`);
-            affectedDates.push(dateObj);
-            const amountMinor = Math.trunc(Number(inc.amountMinor));
-            const status: IncomeStatus = pickEnum<IncomeStatus>(
-              inc.status,
-              INCOME_STATUSES,
-              'received',
-            );
-            const appliedDelta = status === 'received' ? amountMinor : 0;
+              if (accRes?.action === 'skip' || catRes?.action === 'skip') {
+                skippedCount += 1;
+                continue;
+              }
 
-            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
-              const existing = await IncomeModel.findOne({
-                _id: row.duplicateMatchId,
-                userId,
-                deletedAt: null,
-              })
-                .session(session ?? null)
-                .lean()
-                .exec();
+              const accountId = await ensureAccountId(String(norm.accountName));
+              const categoryId = await ensureCategoryId(String(norm.categoryName), 'expense');
+              if (!accountId || !categoryId) {
+                failedCount += 1;
+                failedRows.push({
+                  rowNumber: row.rowNumber,
+                  cells: row.cells,
+                  errors: [
+                    ...(!accountId
+                      ? [
+                          {
+                            column: 'Account',
+                            message: `Unresolved account "${String(norm.accountName)}"`,
+                          },
+                        ]
+                      : []),
+                    ...(!categoryId
+                      ? [
+                          {
+                            column: 'Category',
+                            message: `Unresolved category "${String(norm.categoryName)}"`,
+                          },
+                        ]
+                      : []),
+                  ],
+                });
+                continue;
+              }
 
-              if (existing) {
-                const prevDelta = existing.status === 'received' ? existing.amount : 0;
-                if (prevDelta > 0) {
+              const dateObj = safeDate(`${String(norm.date)}T00:00:00.000Z`);
+              affectedDates.push(dateObj);
+              const amountMinor = Math.abs(safeInt(norm.amountMinor));
+              const appliedDelta = -amountMinor;
+              const merchant = String(norm.merchant);
+
+              if (
+                row.isDuplicate &&
+                input.duplicateStrategy === 'overwrite' &&
+                row.duplicateMatchId
+              ) {
+                const existing = await ExpenseModel.findOne({
+                  _id: row.duplicateMatchId,
+                  userId,
+                  deletedAt: null,
+                })
+                  .session(session ?? null)
+                  .lean()
+                  .exec();
+
+                if (existing) {
                   balanceDeltas.set(
                     existing.accountId,
-                    (balanceDeltas.get(existing.accountId) ?? 0) - prevDelta,
+                    (balanceDeltas.get(existing.accountId) ?? 0) + existing.amount,
                   );
+                  await ExpenseModel.updateOne(
+                    { _id: existing._id, userId },
+                    {
+                      $set: {
+                        accountId,
+                        categoryId,
+                        amount: amountMinor,
+                        currency: norm.currency,
+                        date: dateObj,
+                        merchant,
+                        normalizedMerchant: normalizeMerchantKey(merchant),
+                        paymentMethod: norm.paymentMethod,
+                        tags: norm.tags,
+                        notes: norm.notes,
+                      },
+                    },
+                    { session },
+                  ).exec();
+                  balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
+                  overwrittenCount += 1;
+                  continue;
                 }
-                await IncomeModel.updateOne(
-                  { _id: existing._id, userId },
+              }
+
+              const exp = norm as unknown as NormalizedExpenseRow;
+              const [created] = await ExpenseModel.create(
+                [
+                  {
+                    userId,
+                    accountId,
+                    categoryId,
+                    subCategoryId: null,
+                    amount: amountMinor,
+                    currency: exp.currency,
+                    date: dateObj,
+                    merchant,
+                    normalizedMerchant: normalizeMerchantKey(merchant),
+                    paymentMethod: exp.paymentMethod,
+                    tags: exp.tags,
+                    notes: exp.notes,
+                    attachments: [],
+                    isRecurring: false,
+                    isSplit: false,
+                    groupExpenseId: null,
+                  },
+                ],
+                { session },
+              );
+
+              balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
+              importedRecords.push({
+                collection: 'expenses',
+                recordId: String(created._id),
+                accountId,
+                balanceDeltaMinor: appliedDelta,
+              });
+              importedCount += 1;
+            } else if (input.targetType === 'accounts') {
+              if (
+                row.isDuplicate &&
+                input.duplicateStrategy === 'overwrite' &&
+                row.duplicateMatchId
+              ) {
+                await AccountModel.updateOne(
+                  { _id: row.duplicateMatchId, userId, deletedAt: null },
                   {
                     $set: {
-                      accountId,
-                      categoryId,
-                      amount: amountMinor,
-                      currency: inc.currency,
-                      date: dateObj,
-                      title: inc.title,
-                      status,
-                      tags: inc.tags,
-                      notes: inc.notes,
+                      name: norm.name,
+                      type: norm.type,
+                      currency: norm.currency,
+                      openingBalance: safeInt(norm.openingBalanceMinor),
+                      currentBalance: safeInt(norm.openingBalanceMinor),
+                      bankName: norm.bankName,
+                      last4: norm.last4,
+                      creditLimit:
+                        norm.creditLimitMinor !== null ? safeInt(norm.creditLimitMinor) : null,
                     },
                   },
                   { session },
                 ).exec();
-                if (appliedDelta > 0) {
-                  balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
-                }
                 overwrittenCount += 1;
                 continue;
               }
-            }
 
-            const [created] = await IncomeModel.create(
-              [
-                {
-                  userId,
-                  accountId,
-                  categoryId,
-                  amount: amountMinor,
-                  currency: inc.currency,
-                  date: dateObj,
-                  title: inc.title,
-                  status,
-                  tags: inc.tags,
-                  notes: inc.notes,
-                  attachments: [],
-                  isRecurring: false,
-                },
-              ],
-              { session },
-            );
-
-            if (appliedDelta !== 0) {
-              balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
-            }
-            importedRecords.push({
-              collection: 'incomes',
-              recordId: String(created._id),
-              accountId,
-              balanceDeltaMinor: appliedDelta,
-            });
-            importedCount += 1;
-          } else if (input.targetType === 'expenses') {
-            const accKey = normalizeLookupKey(String(norm.accountName));
-            const catKey = `expense:${normalizeLookupKey(String(norm.categoryName))}`;
-            const accRes = accountResMap.get(accKey);
-            const catRes = categoryResMap.get(normalizeLookupKey(String(norm.categoryName)));
-
-            if (accRes?.action === 'skip' || catRes?.action === 'skip') {
-              skippedCount += 1;
-              continue;
-            }
-
-            const accountId = accountIdByKey.get(accKey);
-            const categoryId = categoryIdByKey.get(catKey);
-            if (!accountId || !categoryId) {
-              failedCount += 1;
-              failedRows.push({
-                rowNumber: row.rowNumber,
-                cells: row.cells,
-                errors: [
-                  ...(!accountId
-                    ? [{ column: 'Account', message: `Unresolved account "${norm.accountName}"` }]
-                    : []),
-                  ...(!categoryId
-                    ? [{ column: 'Category', message: `Unresolved category "${norm.categoryName}"` }]
-                    : []),
+              const acc = norm as unknown as NormalizedAccountRow;
+              const [created] = await AccountModel.create(
+                [
+                  {
+                    userId,
+                    name: acc.name,
+                    type: acc.type,
+                    currency: acc.currency,
+                    openingBalance: safeInt(acc.openingBalanceMinor),
+                    currentBalance: safeInt(acc.openingBalanceMinor),
+                    bankName: acc.bankName,
+                    last4: acc.last4,
+                    creditLimit:
+                      acc.creditLimitMinor !== null ? safeInt(acc.creditLimitMinor) : null,
+                  },
                 ],
+                { session },
+              );
+              importedRecords.push({
+                collection: 'accounts',
+                recordId: String(created._id),
+                accountId: null,
+                balanceDeltaMinor: 0,
               });
-              continue;
-            }
+              importedCount += 1;
+            } else if (input.targetType === 'categories') {
+              const normName = normalizeLookupKey(String(norm.name));
+              if (
+                row.isDuplicate &&
+                input.duplicateStrategy === 'overwrite' &&
+                row.duplicateMatchId
+              ) {
+                await CategoryModel.updateOne(
+                  { _id: row.duplicateMatchId, userId, deletedAt: null },
+                  {
+                    $set: {
+                      name: norm.name,
+                      normalizedName: normName,
+                      budget: norm.budgetMinor !== null ? safeInt(norm.budgetMinor) : null,
+                      icon: norm.icon,
+                      color: norm.color,
+                    },
+                  },
+                  { session },
+                ).exec();
+                overwrittenCount += 1;
+                continue;
+              }
 
-            const dateObj = new Date(`${String(norm.date)}T00:00:00.000Z`);
-            affectedDates.push(dateObj);
-            const amountMinor = Math.trunc(Number(norm.amountMinor));
-            const appliedDelta = -amountMinor;
-            const merchant = String(norm.merchant);
+              if (row.isDuplicate && input.duplicateStrategy === 'import_anyway') {
+                skippedCount += 1;
+                continue;
+              }
 
-            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
-              const existing = await ExpenseModel.findOne({
-                _id: row.duplicateMatchId,
+              const cat = norm as unknown as NormalizedCategoryRow;
+              try {
+                const [created] = await CategoryModel.create(
+                  [
+                    {
+                      userId,
+                      name: cat.name,
+                      normalizedName: normName,
+                      type: cat.type,
+                      budget: cat.budgetMinor !== null ? safeInt(cat.budgetMinor) : null,
+                      icon: cat.icon,
+                      color: cat.color,
+                    },
+                  ],
+                  { session },
+                );
+                importedRecords.push({
+                  collection: 'categories',
+                  recordId: String(created._id),
+                  accountId: null,
+                  balanceDeltaMinor: 0,
+                });
+                importedCount += 1;
+              } catch (catErr) {
+                if (isDuplicateKeyError(catErr)) {
+                  skippedCount += 1;
+                } else {
+                  throw catErr;
+                }
+              }
+            } else if (input.targetType === 'budgets') {
+              const bud = norm as unknown as NormalizedBudgetRow;
+              let resolvedCatId: string | null = null;
+              if (bud.categoryName) {
+                const catRes = categoryResMap.get(normalizeLookupKey(bud.categoryName));
+                if (catRes?.action === 'skip') {
+                  skippedCount += 1;
+                  continue;
+                }
+                resolvedCatId = await ensureCategoryId(bud.categoryName, 'expense');
+              }
+
+              const existing = await BudgetModel.findOne({
                 userId,
+                categoryId: resolvedCatId,
+                period: 'monthly',
                 deletedAt: null,
               })
                 .session(session ?? null)
@@ -656,285 +1043,196 @@ class ImportExportService {
                 .exec();
 
               if (existing) {
-                balanceDeltas.set(
-                  existing.accountId,
-                  (balanceDeltas.get(existing.accountId) ?? 0) + existing.amount,
-                );
-                await ExpenseModel.updateOne(
+                if (input.duplicateStrategy === 'skip') {
+                  skippedCount += 1;
+                  continue;
+                }
+                await BudgetModel.updateOne(
                   { _id: existing._id, userId },
                   {
                     $set: {
-                      accountId,
-                      categoryId,
-                      amount: amountMinor,
+                      amount: Math.abs(safeInt(bud.amountMinor)),
+                      alertThreshold: Math.min(99, Math.max(50, safeInt(bud.alertThreshold, 80))),
+                    },
+                  },
+                  { session },
+                ).exec();
+                overwrittenCount += 1;
+                continue;
+              }
+
+              const [created] = await BudgetModel.create(
+                [
+                  {
+                    userId,
+                    categoryId: resolvedCatId,
+                    period: 'monthly',
+                    amount: Math.abs(safeInt(bud.amountMinor)),
+                    alertThreshold: Math.min(99, Math.max(50, safeInt(bud.alertThreshold, 80))),
+                  },
+                ],
+                { session },
+              );
+              importedRecords.push({
+                collection: 'budgets',
+                recordId: String(created._id),
+                accountId: null,
+                balanceDeltaMinor: 0,
+              });
+              importedCount += 1;
+            } else if (input.targetType === 'loans') {
+              const counterpartyName = String(norm.counterpartyName);
+              const startDate = safeDate(`${jsonValueToString(norm.startDate)}T00:00:00.000Z`);
+              const dueDate = norm.dueDate
+                ? safeDate(`${jsonValueToString(norm.dueDate)}T00:00:00.000Z`)
+                : null;
+              affectedDates.push(startDate);
+
+              if (
+                row.isDuplicate &&
+                input.duplicateStrategy === 'overwrite' &&
+                row.duplicateMatchId
+              ) {
+                await LoanModel.updateOne(
+                  { _id: row.duplicateMatchId, userId, deletedAt: null },
+                  {
+                    $set: {
+                      direction: norm.direction,
+                      counterparty: {
+                        name: counterpartyName,
+                        normalizedName: normalizeLookupKey(counterpartyName),
+                        email: norm.counterpartyEmail,
+                        phone: norm.counterpartyPhone,
+                      },
+                      principal: Math.abs(safeInt(norm.principalMinor)),
                       currency: norm.currency,
-                      date: dateObj,
-                      merchant,
-                      normalizedMerchant: normalizeMerchantKey(merchant),
-                      paymentMethod: norm.paymentMethod,
-                      tags: norm.tags,
+                      interestType: norm.interestType,
+                      interestRate: safeNumber(norm.interestRate),
+                      startDate,
+                      dueDate,
+                      status: norm.status,
                       notes: norm.notes,
                     },
                   },
                   { session },
                 ).exec();
-                balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
                 overwrittenCount += 1;
                 continue;
               }
-            }
 
-            const exp = norm as unknown as NormalizedExpenseRow;
-            const [created] = await ExpenseModel.create(
-              [
-                {
-                  userId,
-                  accountId,
-                  categoryId,
-                  subCategoryId: null,
-                  amount: amountMinor,
-                  currency: exp.currency,
-                  date: dateObj,
-                  merchant,
-                  normalizedMerchant: normalizeMerchantKey(merchant),
-                  paymentMethod: exp.paymentMethod,
-                  tags: exp.tags,
-                  notes: exp.notes,
-                  attachments: [],
-                  isRecurring: false,
-                  isSplit: false,
-                  groupExpenseId: null,
-                },
-              ],
-              { session },
-            );
-
-            balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
-            importedRecords.push({
-              collection: 'expenses',
-              recordId: String(created._id),
-              accountId,
-              balanceDeltaMinor: appliedDelta,
-            });
-            importedCount += 1;
-          } else if (input.targetType === 'accounts') {
-            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
-              await AccountModel.updateOne(
-                { _id: row.duplicateMatchId, userId, deletedAt: null },
-                {
-                  $set: {
-                    name: norm.name,
-                    type: norm.type,
-                    currency: norm.currency,
-                    openingBalance: norm.openingBalanceMinor,
-                    currentBalance: norm.openingBalanceMinor,
-                    bankName: norm.bankName,
-                    last4: norm.last4,
-                    creditLimit: norm.creditLimitMinor,
-                  },
-                },
-                { session },
-              ).exec();
-              overwrittenCount += 1;
-              continue;
-            }
-
-            const acc = norm as unknown as NormalizedAccountRow;
-            const [created] = await AccountModel.create(
-              [
-                {
-                  userId,
-                  name: acc.name,
-                  type: acc.type,
-                  currency: acc.currency,
-                  openingBalance: acc.openingBalanceMinor,
-                  currentBalance: acc.openingBalanceMinor,
-                  bankName: acc.bankName,
-                  last4: acc.last4,
-                  creditLimit: acc.creditLimitMinor,
-                },
-              ],
-              { session },
-            );
-            importedRecords.push({
-              collection: 'accounts',
-              recordId: String(created._id),
-              accountId: null,
-              balanceDeltaMinor: 0,
-            });
-            importedCount += 1;
-          } else if (input.targetType === 'categories') {
-            const normName = normalizeLookupKey(String(norm.name));
-            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
-              await CategoryModel.updateOne(
-                { _id: row.duplicateMatchId, userId, deletedAt: null },
-                {
-                  $set: {
-                    name: norm.name,
-                    normalizedName: normName,
-                    budget: norm.budgetMinor,
-                    icon: norm.icon,
-                    color: norm.color,
-                  },
-                },
-                { session },
-              ).exec();
-              overwrittenCount += 1;
-              continue;
-            }
-
-            if (row.isDuplicate && input.duplicateStrategy === 'import_anyway') {
-              // Category has unique index on (userId, type, normalizedName); skip duplicate safely
-              skippedCount += 1;
-              continue;
-            }
-
-            const cat = norm as unknown as NormalizedCategoryRow;
-            const [created] = await CategoryModel.create(
-              [
-                {
-                  userId,
-                  name: cat.name,
-                  normalizedName: normName,
-                  type: cat.type,
-                  budget: cat.budgetMinor,
-                  icon: cat.icon,
-                  color: cat.color,
-                },
-              ],
-              { session },
-            );
-            importedRecords.push({
-              collection: 'categories',
-              recordId: String(created._id),
-              accountId: null,
-              balanceDeltaMinor: 0,
-            });
-            importedCount += 1;
-          } else if (input.targetType === 'loans') {
-            const counterpartyName = String(norm.counterpartyName);
-            const startDate = new Date(`${String(norm.startDate)}T00:00:00.000Z`);
-            const dueDate = norm.dueDate ? new Date(`${String(norm.dueDate)}T00:00:00.000Z`) : null;
-            affectedDates.push(startDate);
-
-            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
-              await LoanModel.updateOne(
-                { _id: row.duplicateMatchId, userId, deletedAt: null },
-                {
-                  $set: {
-                    direction: norm.direction,
+              const loanRow = norm as unknown as NormalizedLoanRow;
+              const [created] = await LoanModel.create(
+                [
+                  {
+                    userId,
+                    direction: loanRow.direction,
                     counterparty: {
                       name: counterpartyName,
                       normalizedName: normalizeLookupKey(counterpartyName),
-                      email: norm.counterpartyEmail,
-                      phone: norm.counterpartyPhone,
+                      email: loanRow.counterpartyEmail,
+                      phone: loanRow.counterpartyPhone,
                     },
-                    principal: norm.principalMinor,
-                    currency: norm.currency,
-                    interestType: norm.interestType,
-                    interestRate: norm.interestRate,
+                    principal: Math.abs(safeInt(loanRow.principalMinor)),
+                    currency: loanRow.currency,
+                    interestType: loanRow.interestType,
+                    interestRate: safeNumber(loanRow.interestRate),
                     startDate,
                     dueDate,
-                    status: norm.status,
-                    notes: norm.notes,
+                    status: loanRow.status,
+                    notes: loanRow.notes,
                   },
-                },
+                ],
                 { session },
-              ).exec();
-              overwrittenCount += 1;
-              continue;
-            }
+              );
+              importedRecords.push({
+                collection: 'loans',
+                recordId: String(created._id),
+                accountId: null,
+                balanceDeltaMinor: 0,
+              });
+              importedCount += 1;
+            } else if (input.targetType === 'investments') {
+              let linkedAccountId: string | null = null;
+              if (norm.accountName) {
+                const accountNameStr = jsonValueToString(norm.accountName);
+                const accKey = normalizeLookupKey(accountNameStr);
+                const accRes = accountResMap.get(accKey);
+                if (accRes?.action === 'skip') {
+                  skippedCount += 1;
+                  continue;
+                }
+                linkedAccountId = await ensureAccountId(accountNameStr);
+              }
 
-            const loanRow = norm as unknown as NormalizedLoanRow;
-            const [created] = await LoanModel.create(
-              [
-                {
-                  userId,
-                  direction: loanRow.direction,
-                  counterparty: {
-                    name: counterpartyName,
-                    normalizedName: normalizeLookupKey(counterpartyName),
-                    email: loanRow.counterpartyEmail,
-                    phone: loanRow.counterpartyPhone,
+              if (
+                row.isDuplicate &&
+                input.duplicateStrategy === 'overwrite' &&
+                row.duplicateMatchId
+              ) {
+                await HoldingModel.updateOne(
+                  { _id: row.duplicateMatchId, userId, deletedAt: null },
+                  {
+                    $set: {
+                      assetType: norm.assetType,
+                      symbol: norm.symbol,
+                      name: norm.name,
+                      exchange: norm.exchange,
+                      quantity: safeNumber(norm.quantity),
+                      avgBuyPrice: Math.abs(safeInt(norm.avgBuyPriceMinor)),
+                      currency: norm.currency,
+                      accountId: linkedAccountId,
+                      notes: norm.notes,
+                    },
                   },
-                  principal: loanRow.principalMinor,
-                  currency: loanRow.currency,
-                  interestType: loanRow.interestType,
-                  interestRate: loanRow.interestRate,
-                  startDate,
-                  dueDate,
-                  status: loanRow.status,
-                  notes: loanRow.notes,
-                },
-              ],
-              { session },
-            );
-            importedRecords.push({
-              collection: 'loans',
-              recordId: String(created._id),
-              accountId: null,
-              balanceDeltaMinor: 0,
-            });
-            importedCount += 1;
-          } else if (input.targetType === 'investments') {
-            let linkedAccountId: string | null = null;
-            if (norm.accountName) {
-              const accKey = normalizeLookupKey(String(norm.accountName));
-              const accRes = accountResMap.get(accKey);
-              if (accRes?.action === 'skip') {
-                skippedCount += 1;
+                  { session },
+                ).exec();
+                overwrittenCount += 1;
                 continue;
               }
-              linkedAccountId = accountIdByKey.get(accKey) ?? null;
-            }
 
-            if (row.isDuplicate && input.duplicateStrategy === 'overwrite' && row.duplicateMatchId) {
-              await HoldingModel.updateOne(
-                { _id: row.duplicateMatchId, userId, deletedAt: null },
-                {
-                  $set: {
-                    assetType: norm.assetType,
-                    symbol: norm.symbol,
-                    name: norm.name,
-                    exchange: norm.exchange,
-                    quantity: norm.quantity,
-                    avgBuyPrice: norm.avgBuyPriceMinor,
-                    currency: norm.currency,
+              const inv = norm as unknown as NormalizedInvestmentRow;
+              const [created] = await HoldingModel.create(
+                [
+                  {
+                    userId,
+                    assetType: inv.assetType,
+                    symbol: inv.symbol,
+                    name: inv.name,
+                    exchange: inv.exchange,
+                    quantity: safeNumber(inv.quantity),
+                    avgBuyPrice: Math.abs(safeInt(inv.avgBuyPriceMinor)),
+                    currency: inv.currency,
                     accountId: linkedAccountId,
-                    notes: norm.notes,
+                    notes: inv.notes,
                   },
-                },
+                ],
                 { session },
-              ).exec();
-              overwrittenCount += 1;
-              continue;
+              );
+              importedRecords.push({
+                collection: 'investment_holdings',
+                recordId: String(created._id),
+                accountId: null,
+                balanceDeltaMinor: 0,
+              });
+              importedCount += 1;
             }
-
-            const inv = norm as unknown as NormalizedInvestmentRow;
-            const [created] = await HoldingModel.create(
-              [
-                {
-                  userId,
-                  assetType: inv.assetType,
-                  symbol: inv.symbol,
-                  name: inv.name,
-                  exchange: inv.exchange,
-                  quantity: inv.quantity,
-                  avgBuyPrice: inv.avgBuyPriceMinor,
-                  currency: inv.currency,
-                  accountId: linkedAccountId,
-                  notes: inv.notes,
-                },
-              ],
-              { session },
-            );
-            importedRecords.push({
-              collection: 'investment_holdings',
-              recordId: String(created._id),
-              accountId: null,
-              balanceDeltaMinor: 0,
-            });
-            importedCount += 1;
+          } catch (rowError) {
+            if (isDuplicateKeyError(rowError)) {
+              skippedCount += 1;
+            } else {
+              failedCount += 1;
+              failedRows.push({
+                rowNumber: row.rowNumber,
+                cells: row.cells,
+                errors: [
+                  {
+                    column: 'Row',
+                    message:
+                      rowError instanceof Error ? rowError.message : 'Unexpected database error',
+                  },
+                ],
+              });
+            }
           }
         }
       }
@@ -1075,16 +1373,16 @@ class ImportExportService {
       }
 
       const modelMap: Record<ImportRecordCollection, Model<unknown>> = {
-        accounts: AccountModel as unknown as Model<unknown>,
-        categories: CategoryModel as unknown as Model<unknown>,
-        incomes: IncomeModel as unknown as Model<unknown>,
-        expenses: ExpenseModel as unknown as Model<unknown>,
-        budgets: BudgetModel as unknown as Model<unknown>,
+        accounts: AccountModel as Model<unknown>,
+        categories: CategoryModel as Model<unknown>,
+        incomes: IncomeModel as Model<unknown>,
+        expenses: ExpenseModel as Model<unknown>,
+        budgets: BudgetModel as Model<unknown>,
         loans: LoanModel as unknown as Model<unknown>,
         loan_payments: LoanPaymentModel as unknown as Model<unknown>,
         investment_holdings: HoldingModel as unknown as Model<unknown>,
         investment_transactions: InvestmentTransactionModel as unknown as Model<unknown>,
-        financial_goals: GoalModel as unknown as Model<unknown>,
+        financial_goals: GoalModel as Model<unknown>,
       };
 
       for (const [collection, ids] of idsByCollection.entries()) {
@@ -1142,7 +1440,7 @@ class ImportExportService {
     input: ErrorReportRequestInput,
   ): Promise<{ buffer: Buffer; filename: string }> {
     const buffer = await generateErrorReportBuffer(input.targetType, input.headers, input.rows);
-    const base = sanitizeFileSegment(input.fileName.replace(/\.(xlsx|csv)$/i, ''));
+    const base = sanitizeFileSegment(input.fileName.replace(/\.(xlsx|csv|json)$/i, ''));
     return {
       buffer,
       filename: `${base}-error-report.xlsx`,
@@ -1176,8 +1474,8 @@ class ImportExportService {
       },
     });
 
-    // Full-data JSON backup
-    if (query.format === 'json' || query.type === 'backup') {
+    // Full-data JSON backup (all modules or explicit backup)
+    if (query.type === 'backup' || (query.format === 'json' && query.type === 'all')) {
       const backup = await this.buildFullJsonBackup(userId, defaultCurrency);
       const jsonBuffer = Buffer.from(JSON.stringify(backup, null, 2), 'utf-8');
       return {
@@ -1309,8 +1607,18 @@ class ImportExportService {
               { key: 'name', header: 'Account Name', type: 'text' },
               { key: 'type', header: 'Account Type', type: 'text' },
               { key: 'currency', header: 'Currency', type: 'text' },
-              { key: 'openingBalance', header: 'Opening Balance', type: 'money', sumInTotals: true },
-              { key: 'currentBalance', header: 'Current Balance', type: 'money', sumInTotals: true },
+              {
+                key: 'openingBalance',
+                header: 'Opening Balance',
+                type: 'money',
+                sumInTotals: true,
+              },
+              {
+                key: 'currentBalance',
+                header: 'Current Balance',
+                type: 'money',
+                sumInTotals: true,
+              },
               { key: 'bankName', header: 'Bank / Institution', type: 'text' },
               { key: 'last4', header: 'Last 4 Digits', type: 'text' },
               { key: 'creditLimit', header: 'Credit Limit', type: 'money' },
@@ -1350,7 +1658,9 @@ class ImportExportService {
             const major = fromMinor(b.amount, defaultCurrency);
             totalMajor += major;
             return {
-              category: b.categoryId ? (categoryNameById.get(b.categoryId) ?? b.categoryId) : 'Overall',
+              category: b.categoryId
+                ? (categoryNameById.get(b.categoryId) ?? b.categoryId)
+                : 'Overall',
               period: b.period,
               amount: major,
               alertThreshold: b.alertThreshold,
@@ -1514,8 +1824,44 @@ class ImportExportService {
 
     const entitiesToExport =
       query.type === 'all'
-        ? ['income', 'expenses', 'accounts', 'categories', 'budgets', 'loans', 'investments', 'groups']
+        ? [
+            'income',
+            'expenses',
+            'accounts',
+            'categories',
+            'budgets',
+            'loans',
+            'investments',
+            'groups',
+          ]
         : [query.type];
+
+    // Single-module portable JSON export (major units, honors all query filters)
+    if (query.format === 'json') {
+      const targetModule = entitiesToExport[0];
+      const sheet = await buildSheetForEntity(targetModule);
+      const payload = {
+        schemaVersion: IMPORT_LIMITS.BACKUP_SCHEMA_VERSION,
+        app: 'FinFlow',
+        module: targetModule,
+        unitMode: 'major',
+        exportedAt: new Date().toISOString(),
+        currency: defaultCurrency,
+        count: sheet.rows.length,
+        filters: {
+          from: query.from ?? null,
+          to: query.to ?? null,
+          accountId: query.accountId ?? null,
+          categoryId: query.categoryId ?? null,
+        },
+        data: sheet.rows,
+      };
+      return {
+        filename: `finflow-${sanitizeFileSegment(targetModule)}-${stamp}.json`,
+        contentType: 'application/json; charset=utf-8',
+        body: Buffer.from(JSON.stringify(payload, null, 2), 'utf-8'),
+      };
+    }
 
     // CSV streaming for single-module export
     if (query.format === 'csv') {
@@ -1531,9 +1877,7 @@ class ImportExportService {
       });
 
       const headers = sheet.columns.map((c) => c.header);
-      const matrix = sheet.rows.map((row) =>
-        sheet.columns.map((c) => row[c.key] ?? ''),
-      );
+      const matrix = sheet.rows.map((row) => sheet.columns.map((c) => row[c.key] ?? ''));
       const stream = createCsvReadableStream(headers, matrix, numericIndices);
 
       return {
@@ -1548,8 +1892,10 @@ class ImportExportService {
     const filtersParts: string[] = [];
     if (query.from) filtersParts.push(`From ${query.from}`);
     if (query.to) filtersParts.push(`To ${query.to}`);
-    if (query.accountId) filtersParts.push(`Account ${accountNameById.get(query.accountId) ?? query.accountId}`);
-    if (query.categoryId) filtersParts.push(`Category ${categoryNameById.get(query.categoryId) ?? query.categoryId}`);
+    if (query.accountId)
+      filtersParts.push(`Account ${accountNameById.get(query.accountId) ?? query.accountId}`);
+    if (query.categoryId)
+      filtersParts.push(`Category ${categoryNameById.get(query.categoryId) ?? query.categoryId}`);
 
     const buffer = await generateExportWorkbookBuffer(sheets, {
       exportedBy: userEmail,
@@ -1557,7 +1903,8 @@ class ImportExportService {
       filtersLabel: filtersParts.join(' · ') || 'All records',
     });
 
-    const namePrefix = query.type === 'all' ? 'finflow-full-backup' : `finflow-${sanitizeFileSegment(query.type)}`;
+    const namePrefix =
+      query.type === 'all' ? 'finflow-full-backup' : `finflow-${sanitizeFileSegment(query.type)}`;
     return {
       filename: `${namePrefix}-${stamp}.xlsx`,
       contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1621,6 +1968,7 @@ class ImportExportService {
     return {
       schemaVersion: IMPORT_LIMITS.BACKUP_SCHEMA_VERSION,
       app: 'FinFlow',
+      unitMode: 'minor',
       exportedAt: new Date().toISOString(),
       currency: defaultCurrency,
       counts: {
@@ -1660,10 +2008,24 @@ class ImportExportService {
   async restoreJsonBackup(
     userId: string,
     rawInput: RestoreBackupRequestInput,
+    defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
   ): Promise<RestoreBackupResponseDTO> {
     await connectToDatabase();
     const input = sanitizeMongoInput(rawInput);
     const { backup, mode, fileName } = input;
+    const unitMode: 'minor' | 'major' =
+      input.unitMode ?? backup.unitMode ?? (backup.module ? 'major' : 'minor');
+
+    const toMinorSafe = (raw: unknown, currency: CurrencyCode, allowNegative = false): number => {
+      if (raw === null || raw === undefined || raw === '') return 0;
+      if (unitMode === 'minor' && typeof raw === 'number' && Number.isFinite(raw)) {
+        const val = Math.trunc(raw);
+        return allowNegative ? val : Math.abs(val);
+      }
+      const parsed = parseMoneyToMinor(jsonValueToString(raw), currency);
+      if (parsed === null) return 0;
+      return allowNegative ? parsed : Math.abs(parsed);
+    };
 
     const counts: RestoreBackupResponseDTO['counts'] = {
       accounts: 0,
@@ -1678,6 +2040,10 @@ class ImportExportService {
       goals: 0,
       skipped: 0,
     };
+    const warnings: string[] = [];
+    const addWarning = (msg: string) => {
+      if (warnings.length < 25) warnings.push(msg);
+    };
 
     const importedRecords: ImportedRecordRef[] = [];
 
@@ -1686,30 +2052,79 @@ class ImportExportService {
 
       if (mode === 'replace') {
         await Promise.all([
-          AccountModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          CategoryModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          IncomeModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          ExpenseModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          BudgetModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          LoanModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          LoanPaymentModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          HoldingModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          InvestmentTransactionModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
-          GoalModel.updateMany({ userId, deletedAt: null }, { $set: { deletedAt: now } }, { session }),
+          AccountModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          CategoryModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          IncomeModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          ExpenseModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          BudgetModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          LoanModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          LoanPaymentModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          HoldingModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          InvestmentTransactionModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          GoalModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
         ]);
       }
 
       const existingAccounts =
         mode === 'merge'
-          ? await AccountModel.find({ userId, deletedAt: null }).session(session ?? null).lean().exec()
+          ? await AccountModel.find({ userId, deletedAt: null })
+              .session(session ?? null)
+              .lean()
+              .exec()
           : [];
       const existingCategories =
         mode === 'merge'
-          ? await CategoryModel.find({ userId, deletedAt: null }).session(session ?? null).lean().exec()
+          ? await CategoryModel.find({ userId, deletedAt: null })
+              .session(session ?? null)
+              .lean()
+              .exec()
           : [];
 
       const existingAccByKey = new Map(
         existingAccounts.map((a) => [`${normalizeLookupKey(a.name)}|${a.type}`, String(a._id)]),
+      );
+      const existingAccByName = new Map(
+        existingAccounts.map((a) => [normalizeLookupKey(a.name), String(a._id)]),
       );
       const existingCatByKey = new Map(
         existingCategories.map((c) => [`${c.type}:${c.normalizedName}`, String(c._id)]),
@@ -1720,395 +2135,716 @@ class ImportExportService {
       const loanIdMap = new Map<string, string>();
       const holdingIdMap = new Map<string, string>();
 
+      const resolveOrCreateAccount = async (rawIdOrName: unknown): Promise<string | null> => {
+        const ref = jsonValueToString(rawIdOrName);
+        if (ref) {
+          if (accountIdMap.has(ref)) return accountIdMap.get(ref)!;
+          const byName = existingAccByName.get(normalizeLookupKey(ref));
+          if (byName) return byName;
+          // Auto-create named account (e.g. from portable single-module JSON export)
+          if (!/^[a-f0-9]{24}$/i.test(ref)) {
+            const nameClean = ref.slice(0, 60);
+            try {
+              const [created] = await AccountModel.create(
+                [
+                  {
+                    userId,
+                    name: nameClean,
+                    type: 'bank',
+                    currency: defaultCurrency,
+                    openingBalance: 0,
+                    currentBalance: 0,
+                    color: 'sky',
+                    icon: 'landmark',
+                    isDefault: false,
+                    isArchived: false,
+                  },
+                ],
+                { session },
+              );
+              const id = String(created._id);
+              existingAccByName.set(normalizeLookupKey(nameClean), id);
+              existingAccByKey.set(`${normalizeLookupKey(nameClean)}|bank`, id);
+              importedRecords.push({
+                collection: 'accounts',
+                recordId: id,
+                accountId: null,
+                balanceDeltaMinor: 0,
+              });
+              counts.accounts += 1;
+              return id;
+            } catch {
+              return null;
+            }
+          }
+        }
+        return null;
+      };
+
+      const resolveOrCreateCategory = async (
+        rawIdOrName: unknown,
+        type: 'income' | 'expense',
+      ): Promise<string | null> => {
+        const ref = jsonValueToString(rawIdOrName);
+        if (ref) {
+          if (categoryIdMap.has(ref)) return categoryIdMap.get(ref)!;
+          const normName = normalizeLookupKey(ref);
+          const compKey = `${type}:${normName}`;
+          if (existingCatByKey.has(compKey)) return existingCatByKey.get(compKey)!;
+          if (!/^[a-f0-9]{24}$/i.test(ref)) {
+            const nameClean = ref.slice(0, 48);
+            try {
+              const [created] = await CategoryModel.create(
+                [
+                  {
+                    userId,
+                    name: nameClean,
+                    normalizedName: normName,
+                    type,
+                    icon: 'folder',
+                    color: type === 'income' ? 'emerald' : 'sky',
+                    isDefault: false,
+                    isArchived: false,
+                  },
+                ],
+                { session },
+              );
+              const id = String(created._id);
+              existingCatByKey.set(compKey, id);
+              importedRecords.push({
+                collection: 'categories',
+                recordId: id,
+                accountId: null,
+                balanceDeltaMinor: 0,
+              });
+              counts.categories += 1;
+              return id;
+            } catch (err) {
+              if (isDuplicateKeyError(err)) {
+                const doc = await CategoryModel.findOne({
+                  userId,
+                  type,
+                  normalizedName: normName,
+                  deletedAt: null,
+                })
+                  .session(session ?? null)
+                  .lean()
+                  .exec();
+                if (doc) {
+                  const id = String(doc._id);
+                  existingCatByKey.set(compKey, id);
+                  return id;
+                }
+              }
+              return null;
+            }
+          }
+        }
+        return null;
+      };
+
       // 1. Accounts
       for (const raw of backup.data.accounts) {
-        const oldId = String(raw.id ?? '');
-        const name = String(raw.name ?? '').trim();
-        const type = String(raw.type ?? 'bank');
-        if (!name) {
+        try {
+          const oldId = jsonValueToString(raw.id);
+          const name = jsonValueToString(raw.name);
+          const accountType = pickEnum<AccountType>(
+            normalizeAccountType(jsonValueToString(raw.type || 'bank')),
+            ACCOUNT_TYPES,
+            'bank',
+          );
+          if (!name) {
+            counts.skipped += 1;
+            continue;
+          }
+          const mergeKey = `${normalizeLookupKey(name)}|${accountType}`;
+          if (mode === 'merge' && existingAccByKey.has(mergeKey)) {
+            if (oldId) accountIdMap.set(oldId, existingAccByKey.get(mergeKey)!);
+            counts.skipped += 1;
+            continue;
+          }
+          const accountCurrency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const openingBal = toMinorSafe(raw.openingBalance, accountCurrency, true);
+          const currentBal =
+            raw.currentBalance !== undefined && raw.currentBalance !== null
+              ? toMinorSafe(raw.currentBalance, accountCurrency, true)
+              : openingBal;
+          const creditLim =
+            raw.creditLimit !== null && raw.creditLimit !== undefined && raw.creditLimit !== ''
+              ? toMinorSafe(raw.creditLimit, accountCurrency, false)
+              : null;
+          const last4Clean = jsonValueToString(raw.last4).replace(/\D/g, '').slice(-4);
+          const [created] = await AccountModel.create(
+            [
+              {
+                userId,
+                name: name.slice(0, 60),
+                type: accountType,
+                bankName: jsonValueToString(raw.bankName) || null,
+                last4: last4Clean.length === 4 ? last4Clean : null,
+                currency: accountCurrency,
+                openingBalance: openingBal,
+                currentBalance: currentBal,
+                color: pickEnum<CategoryTone>(raw.color, CATEGORY_COLOR_KEYS, 'sky'),
+                icon: pickEnum<CategoryIconKey>(raw.icon, CATEGORY_ICON_KEYS, 'landmark'),
+                isDefault: Boolean(raw.isDefault),
+                isArchived: Boolean(raw.isArchived),
+                creditLimit: creditLim,
+                billingDay: raw.billingDay
+                  ? Math.min(31, Math.max(1, safeInt(raw.billingDay, 1)))
+                  : null,
+                dueDay: raw.dueDay ? Math.min(31, Math.max(1, safeInt(raw.dueDay, 1))) : null,
+              },
+            ],
+            { session },
+          );
+          const newId = String(created._id);
+          if (oldId) accountIdMap.set(oldId, newId);
+          existingAccByKey.set(mergeKey, newId);
+          existingAccByName.set(normalizeLookupKey(name), newId);
+          importedRecords.push({
+            collection: 'accounts',
+            recordId: newId,
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.accounts += 1;
+        } catch (err) {
           counts.skipped += 1;
-          continue;
+          addWarning(`Skipped account: ${err instanceof Error ? err.message : 'invalid record'}`);
         }
-        const mergeKey = `${normalizeLookupKey(name)}|${type}`;
-        if (mode === 'merge' && existingAccByKey.has(mergeKey)) {
-          if (oldId) accountIdMap.set(oldId, existingAccByKey.get(mergeKey)!);
-          counts.skipped += 1;
-          continue;
-        }
-        const accountType = pickEnum<AccountType>(raw.type, ACCOUNT_TYPES, 'bank');
-        const accountCurrency = pickEnum<CurrencyCode>(
-          raw.currency,
-          SUPPORTED_CURRENCY_CODES,
-          DEFAULT_CURRENCY,
-        );
-        const [created] = await AccountModel.create(
-          [
-            {
-              userId,
-              name: name.slice(0, 60),
-              type: accountType,
-              bankName: raw.bankName ? String(raw.bankName) : null,
-              last4: raw.last4 ? String(raw.last4).slice(0, 4) : null,
-              currency: accountCurrency,
-              openingBalance: Math.trunc(Number(raw.openingBalance ?? 0)),
-              currentBalance: Math.trunc(Number(raw.currentBalance ?? raw.openingBalance ?? 0)),
-              color: pickEnum<CategoryTone>(raw.color, CATEGORY_COLOR_KEYS, 'sky'),
-              icon: pickEnum<CategoryIconKey>(raw.icon, CATEGORY_ICON_KEYS, 'landmark'),
-              isDefault: Boolean(raw.isDefault),
-              isArchived: Boolean(raw.isArchived),
-              creditLimit: raw.creditLimit !== null && raw.creditLimit !== undefined ? Math.trunc(Number(raw.creditLimit)) : null,
-              billingDay: raw.billingDay ? Number(raw.billingDay) : null,
-              dueDay: raw.dueDay ? Number(raw.dueDay) : null,
-            },
-          ],
-          { session },
-        );
-        const newId = String(created._id);
-        if (oldId) accountIdMap.set(oldId, newId);
-        existingAccByKey.set(mergeKey, newId);
-        importedRecords.push({ collection: 'accounts', recordId: newId, accountId: null, balanceDeltaMinor: 0 });
-        counts.accounts += 1;
       }
 
       // 2. Categories
       for (const raw of backup.data.categories) {
-        const oldId = String(raw.id ?? '');
-        const name = String(raw.name ?? '').trim();
-        const type = raw.type === 'income' ? 'income' : 'expense';
-        if (!name) {
+        try {
+          const oldId = jsonValueToString(raw.id);
+          const name = jsonValueToString(raw.name);
+          const type =
+            normalizeCategoryType(jsonValueToString(raw.type)) === 'income' ? 'income' : 'expense';
+          if (!name) {
+            counts.skipped += 1;
+            continue;
+          }
+          const normName = normalizeLookupKey(name);
+          const mergeKey = `${type}:${normName}`;
+          if (existingCatByKey.has(mergeKey)) {
+            if (oldId) categoryIdMap.set(oldId, existingCatByKey.get(mergeKey)!);
+            counts.skipped += 1;
+            continue;
+          }
+          const budgetMinor =
+            raw.budget !== null && raw.budget !== undefined && raw.budget !== ''
+              ? toMinorSafe(raw.budget, defaultCurrency, false)
+              : null;
+          const [created] = await CategoryModel.create(
+            [
+              {
+                userId,
+                name: name.slice(0, 48),
+                normalizedName: normName,
+                type,
+                icon: pickEnum<CategoryIconKey>(raw.icon, CATEGORY_ICON_KEYS, 'folder'),
+                color: pickEnum<CategoryTone>(raw.color, CATEGORY_COLOR_KEYS, 'sky'),
+                budget: budgetMinor,
+                isDefault: Boolean(raw.isDefault),
+                isArchived: Boolean(raw.isArchived),
+              },
+            ],
+            { session },
+          );
+          const newId = String(created._id);
+          if (oldId) categoryIdMap.set(oldId, newId);
+          existingCatByKey.set(mergeKey, newId);
+          importedRecords.push({
+            collection: 'categories',
+            recordId: newId,
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.categories += 1;
+        } catch (err) {
+          if (!isDuplicateKeyError(err)) {
+            addWarning(
+              `Skipped category: ${err instanceof Error ? err.message : 'invalid record'}`,
+            );
+          }
           counts.skipped += 1;
-          continue;
         }
-        const normName = normalizeLookupKey(name);
-        const mergeKey = `${type}:${normName}`;
-        if (existingCatByKey.has(mergeKey)) {
-          if (oldId) categoryIdMap.set(oldId, existingCatByKey.get(mergeKey)!);
-          counts.skipped += 1;
-          continue;
-        }
-        const [created] = await CategoryModel.create(
-          [
-            {
-              userId,
-              name: name.slice(0, 48),
-              normalizedName: normName,
-              type,
-              icon: pickEnum<CategoryIconKey>(raw.icon, CATEGORY_ICON_KEYS, 'folder'),
-              color: pickEnum<CategoryTone>(raw.color, CATEGORY_COLOR_KEYS, 'sky'),
-              budget: raw.budget !== null && raw.budget !== undefined ? Math.trunc(Number(raw.budget)) : null,
-              isDefault: Boolean(raw.isDefault),
-              isArchived: Boolean(raw.isArchived),
-            },
-          ],
-          { session },
-        );
-        const newId = String(created._id);
-        if (oldId) categoryIdMap.set(oldId, newId);
-        existingCatByKey.set(mergeKey, newId);
-        importedRecords.push({ collection: 'categories', recordId: newId, accountId: null, balanceDeltaMinor: 0 });
-        counts.categories += 1;
       }
 
-      const fallbackAccountId = Array.from(accountIdMap.values())[0] ?? existingAccounts[0]?._id?.toString();
-      const fallbackIncomeCatId =
-        Array.from(existingCatByKey.entries()).find(([k]) => k.startsWith('income:'))?.[1] ??
-        Array.from(categoryIdMap.values())[0];
-      const fallbackExpenseCatId =
-        Array.from(existingCatByKey.entries()).find(([k]) => k.startsWith('expense:'))?.[1] ??
-        Array.from(categoryIdMap.values())[0];
+      const ensureFallbackAccount = async (): Promise<string | null> => {
+        const first =
+          Array.from(accountIdMap.values())[0] ?? Array.from(existingAccByName.values())[0];
+        if (first) return first;
+        return resolveOrCreateAccount('Imported Account');
+      };
+
+      const ensureFallbackCategory = async (type: 'income' | 'expense'): Promise<string | null> => {
+        const existing = Array.from(existingCatByKey.entries()).find(([k]) =>
+          k.startsWith(`${type}:`),
+        )?.[1];
+        if (existing) return existing;
+        return resolveOrCreateCategory(type === 'income' ? 'Other Income' : 'General', type);
+      };
 
       // 3. Income
       for (const raw of backup.data.income) {
-        const accountId = accountIdMap.get(String(raw.accountId ?? '')) ?? fallbackAccountId;
-        const categoryId = categoryIdMap.get(String(raw.categoryId ?? '')) ?? fallbackIncomeCatId;
-        const amount = Math.trunc(Number(raw.amount ?? 0));
-        if (!accountId || !categoryId || amount <= 0) {
+        try {
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const amount = toMinorSafe(raw.amount, currency, false);
+          if (amount <= 0) {
+            counts.skipped += 1;
+            continue;
+          }
+          const accountId =
+            (await resolveOrCreateAccount(raw.accountId ?? raw.account)) ??
+            (await ensureFallbackAccount());
+          const categoryId =
+            (await resolveOrCreateCategory(raw.categoryId ?? raw.category, 'income')) ??
+            (await ensureFallbackCategory('income'));
+          if (!accountId || !categoryId) {
+            counts.skipped += 1;
+            continue;
+          }
+          const tags = Array.isArray(raw.tags)
+            ? raw.tags.map(jsonValueToString).filter(Boolean).slice(0, 10)
+            : typeof raw.tags === 'string'
+              ? raw.tags
+                  .split(',')
+                  .map((t) => t.trim())
+                  .filter(Boolean)
+                  .slice(0, 10)
+              : [];
+          const [created] = await IncomeModel.create(
+            [
+              {
+                userId,
+                accountId,
+                categoryId,
+                amount,
+                currency,
+                date: safeDate(raw.date),
+                title: (jsonValueToString(raw.title ?? raw.source) || 'Restored Income').slice(
+                  0,
+                  120,
+                ),
+                notes: jsonValueToString(raw.notes).slice(0, 1000),
+                tags,
+                status: pickEnum<IncomeStatus>(
+                  normalizeIncomeStatus(jsonValueToString(raw.status)),
+                  INCOME_STATUSES,
+                  'received',
+                ),
+                isRecurring: false,
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'incomes',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.income += 1;
+        } catch (err) {
           counts.skipped += 1;
-          continue;
+          addWarning(
+            `Skipped income row: ${err instanceof Error ? err.message : 'invalid record'}`,
+          );
         }
-        const [created] = await IncomeModel.create(
-          [
-            {
-              userId,
-              accountId,
-              categoryId,
-              amount,
-              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
-              date: new Date(String(raw.date ?? new Date().toISOString())),
-              title: String(raw.title ?? 'Restored Income').slice(0, 120),
-              notes: String(raw.notes ?? '').slice(0, 1000),
-              tags: Array.isArray(raw.tags) ? raw.tags.map(String).slice(0, 10) : [],
-              status: pickEnum<IncomeStatus>(raw.status, INCOME_STATUSES, 'received'),
-              isRecurring: false,
-            },
-          ],
-          { session },
-        );
-        importedRecords.push({
-          collection: 'incomes',
-          recordId: String(created._id),
-          accountId: null,
-          balanceDeltaMinor: 0,
-        });
-        counts.income += 1;
       }
 
       // 4. Expenses
       for (const raw of backup.data.expenses) {
-        const accountId = accountIdMap.get(String(raw.accountId ?? '')) ?? fallbackAccountId;
-        const categoryId = categoryIdMap.get(String(raw.categoryId ?? '')) ?? fallbackExpenseCatId;
-        const amount = Math.trunc(Number(raw.amount ?? 0));
-        if (!accountId || !categoryId || amount <= 0) {
+        try {
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const amount = toMinorSafe(raw.amount, currency, false);
+          if (amount <= 0) {
+            counts.skipped += 1;
+            continue;
+          }
+          const accountId =
+            (await resolveOrCreateAccount(raw.accountId ?? raw.account)) ??
+            (await ensureFallbackAccount());
+          const categoryId =
+            (await resolveOrCreateCategory(raw.categoryId ?? raw.category, 'expense')) ??
+            (await ensureFallbackCategory('expense'));
+          if (!accountId || !categoryId) {
+            counts.skipped += 1;
+            continue;
+          }
+          const merchant = (
+            jsonValueToString(raw.merchant ?? raw.title ?? raw.source) || 'Restored Expense'
+          ).slice(0, 120);
+          const tags = Array.isArray(raw.tags)
+            ? raw.tags.map(jsonValueToString).filter(Boolean).slice(0, 10)
+            : typeof raw.tags === 'string'
+              ? raw.tags
+                  .split(',')
+                  .map((t) => t.trim())
+                  .filter(Boolean)
+                  .slice(0, 10)
+              : [];
+          const [created] = await ExpenseModel.create(
+            [
+              {
+                userId,
+                accountId,
+                categoryId,
+                subCategoryId: null,
+                amount,
+                currency,
+                date: safeDate(raw.date),
+                merchant,
+                normalizedMerchant: normalizeMerchantKey(merchant),
+                notes: jsonValueToString(raw.notes).slice(0, 1000),
+                tags,
+                paymentMethod: pickEnum<PaymentMethod>(
+                  normalizePaymentMethod(jsonValueToString(raw.paymentMethod)),
+                  PAYMENT_METHODS,
+                  'upi',
+                ),
+                isRecurring: false,
+                isSplit: false,
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'expenses',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.expenses += 1;
+        } catch (err) {
           counts.skipped += 1;
-          continue;
+          addWarning(
+            `Skipped expense row: ${err instanceof Error ? err.message : 'invalid record'}`,
+          );
         }
-        const merchant = String(raw.merchant ?? 'Restored Expense').slice(0, 120);
-        const [created] = await ExpenseModel.create(
-          [
-            {
-              userId,
-              accountId,
-              categoryId,
-              subCategoryId: null,
-              amount,
-              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
-              date: new Date(String(raw.date ?? new Date().toISOString())),
-              merchant,
-              normalizedMerchant: normalizeMerchantKey(merchant),
-              notes: String(raw.notes ?? '').slice(0, 1000),
-              tags: Array.isArray(raw.tags) ? raw.tags.map(String).slice(0, 10) : [],
-              paymentMethod: pickEnum<PaymentMethod>(raw.paymentMethod, PAYMENT_METHODS, 'upi'),
-              isRecurring: false,
-              isSplit: false,
-            },
-          ],
-          { session },
-        );
-        importedRecords.push({
-          collection: 'expenses',
-          recordId: String(created._id),
-          accountId: null,
-          balanceDeltaMinor: 0,
-        });
-        counts.expenses += 1;
       }
 
       // 5. Budgets
       for (const raw of backup.data.budgets) {
-        const mappedCatId = raw.categoryId ? (categoryIdMap.get(String(raw.categoryId)) ?? null) : null;
-        const amount = Math.trunc(Number(raw.amount ?? 0));
-        if (amount <= 0) {
+        try {
+          const catRef = raw.categoryId ?? raw.category;
+          const catStr = jsonValueToString(catRef);
+          const mappedCatId =
+            !catStr || normalizeLookupKey(catStr) === 'overall'
+              ? null
+              : await resolveOrCreateCategory(catRef, 'expense');
+          const amount = toMinorSafe(raw.amount, defaultCurrency, false);
+          if (amount <= 0) {
+            counts.skipped += 1;
+            continue;
+          }
+          const exists = await BudgetModel.findOne({
+            userId,
+            categoryId: mappedCatId,
+            period: 'monthly',
+            deletedAt: null,
+          })
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (exists) {
+            counts.skipped += 1;
+            continue;
+          }
+          const [created] = await BudgetModel.create(
+            [
+              {
+                userId,
+                categoryId: mappedCatId,
+                period: 'monthly',
+                amount,
+                alertThreshold: Math.min(99, Math.max(50, safeInt(raw.alertThreshold, 80))),
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'budgets',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.budgets += 1;
+        } catch (err) {
           counts.skipped += 1;
-          continue;
+          addWarning(`Skipped budget: ${err instanceof Error ? err.message : 'invalid record'}`);
         }
-        const exists = await BudgetModel.findOne({
-          userId,
-          categoryId: mappedCatId,
-          period: 'monthly',
-          deletedAt: null,
-        })
-          .session(session ?? null)
-          .lean()
-          .exec();
-        if (exists) {
-          counts.skipped += 1;
-          continue;
-        }
-        const [created] = await BudgetModel.create(
-          [
-            {
-              userId,
-              categoryId: mappedCatId,
-              period: 'monthly',
-              amount,
-              alertThreshold: Math.min(99, Math.max(50, Math.trunc(Number(raw.alertThreshold ?? 80)))),
-            },
-          ],
-          { session },
-        );
-        importedRecords.push({
-          collection: 'budgets',
-          recordId: String(created._id),
-          accountId: null,
-          balanceDeltaMinor: 0,
-        });
-        counts.budgets += 1;
       }
 
       // 6. Loans & Loan Payments
       for (const raw of backup.data.loans) {
-        const oldId = String(raw.id ?? '');
-        const principal = Math.trunc(Number(raw.principal ?? 0));
-        const cp = (raw.counterparty ?? {}) as Record<string, unknown>;
-        const cpName = String(cp.name ?? '').trim();
-        if (principal <= 0 || !cpName) {
-          counts.skipped += 1;
-          continue;
-        }
-        const [created] = await LoanModel.create(
-          [
-            {
-              userId,
-              direction: raw.direction === 'borrowed' ? 'borrowed' : 'lent',
-              counterparty: {
-                name: cpName,
-                normalizedName: normalizeLookupKey(cpName),
-                phone: cp.phone ? String(cp.phone) : null,
-                email: cp.email ? String(cp.email) : null,
+        try {
+          const oldId = jsonValueToString(raw.id);
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const principal = toMinorSafe(raw.principal, currency, false);
+          const cp = (raw.counterparty ?? {}) as Record<string, unknown>;
+          const cpName = jsonValueToString(cp.name ?? raw.counterpartyName);
+          if (principal <= 0 || !cpName) {
+            counts.skipped += 1;
+            continue;
+          }
+          const dir =
+            normalizeLoanDirection(jsonValueToString(raw.direction)) === 'borrowed'
+              ? 'borrowed'
+              : 'lent';
+          const [created] = await LoanModel.create(
+            [
+              {
+                userId,
+                direction: dir,
+                counterparty: {
+                  name: cpName,
+                  normalizedName: normalizeLookupKey(cpName),
+                  phone: jsonValueToString(cp.phone ?? raw.counterpartyPhone) || null,
+                  email: jsonValueToString(cp.email ?? raw.counterpartyEmail) || null,
+                },
+                principal,
+                currency,
+                interestType: pickEnum<LoanInterestType>(
+                  normalizeLoanInterestType(jsonValueToString(raw.interestType)),
+                  LOAN_INTEREST_TYPES,
+                  'none',
+                ),
+                interestRate: Math.min(200, Math.max(0, safeNumber(raw.interestRate, 0))),
+                startDate: safeDate(raw.startDate),
+                dueDate: raw.dueDate ? safeDate(raw.dueDate) : null,
+                status: pickEnum<LoanStatus>(
+                  normalizeLoanStatus(jsonValueToString(raw.status)),
+                  LOAN_STATUSES,
+                  'active',
+                ),
+                notes: jsonValueToString(raw.notes),
               },
-              principal,
-              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
-              interestType: pickEnum<LoanInterestType>(raw.interestType, LOAN_INTEREST_TYPES, 'none'),
-              interestRate: Number(raw.interestRate ?? 0),
-              startDate: new Date(String(raw.startDate ?? new Date().toISOString())),
-              dueDate: raw.dueDate ? new Date(String(raw.dueDate)) : null,
-              status: pickEnum<LoanStatus>(raw.status, LOAN_STATUSES, 'active'),
-              notes: String(raw.notes ?? ''),
-            },
-          ],
-          { session },
-        );
-        const newId = String(created._id);
-        if (oldId) loanIdMap.set(oldId, newId);
-        importedRecords.push({ collection: 'loans', recordId: newId, accountId: null, balanceDeltaMinor: 0 });
-        counts.loans += 1;
+            ],
+            { session },
+          );
+          const newId = String(created._id);
+          if (oldId) loanIdMap.set(oldId, newId);
+          importedRecords.push({
+            collection: 'loans',
+            recordId: newId,
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.loans += 1;
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(`Skipped loan: ${err instanceof Error ? err.message : 'invalid record'}`);
+        }
       }
 
       for (const raw of backup.data.loanPayments) {
-        const loanId = loanIdMap.get(String(raw.loanId ?? ''));
-        const amount = Math.trunc(Number(raw.amount ?? 0));
-        if (!loanId || amount <= 0) {
+        try {
+          const loanId = loanIdMap.get(jsonValueToString(raw.loanId));
+          const amount = toMinorSafe(raw.amount, defaultCurrency, false);
+          if (!loanId || amount <= 0) {
+            counts.skipped += 1;
+            continue;
+          }
+          const [created] = await LoanPaymentModel.create(
+            [
+              {
+                userId,
+                loanId,
+                amount,
+                date: safeDate(raw.date),
+                accountId: raw.accountId
+                  ? (accountIdMap.get(jsonValueToString(raw.accountId)) ?? null)
+                  : null,
+                type: pickEnum<LoanPaymentType>(raw.type, LOAN_PAYMENT_TYPES, 'full'),
+                notes: jsonValueToString(raw.notes),
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'loan_payments',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.loanPayments += 1;
+        } catch (err) {
           counts.skipped += 1;
-          continue;
+          addWarning(
+            `Skipped loan payment: ${err instanceof Error ? err.message : 'invalid record'}`,
+          );
         }
-        const [created] = await LoanPaymentModel.create(
-          [
-            {
-              userId,
-              loanId,
-              amount,
-              date: new Date(String(raw.date ?? new Date().toISOString())),
-              accountId: raw.accountId ? (accountIdMap.get(String(raw.accountId)) ?? null) : null,
-              type: pickEnum<LoanPaymentType>(raw.type, LOAN_PAYMENT_TYPES, 'full'),
-              notes: String(raw.notes ?? ''),
-            },
-          ],
-          { session },
-        );
-        importedRecords.push({
-          collection: 'loan_payments',
-          recordId: String(created._id),
-          accountId: null,
-          balanceDeltaMinor: 0,
-        });
-        counts.loanPayments += 1;
       }
 
       // 7. Investments & Investment Transactions
       for (const raw of backup.data.holdings) {
-        const oldId = String(raw.id ?? '');
-        const symbol = String(raw.symbol ?? '').trim().toUpperCase();
-        const name = String(raw.name ?? '').trim();
-        if (!symbol || !name) {
+        try {
+          const oldId = jsonValueToString(raw.id);
+          const symbol = jsonValueToString(raw.symbol).toUpperCase();
+          const name = jsonValueToString(raw.name);
+          if (!symbol || !name) {
+            counts.skipped += 1;
+            continue;
+          }
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const avgBuyPrice = toMinorSafe(raw.avgBuyPrice, currency, false);
+          const linkedAccId =
+            raw.accountId || raw.account
+              ? await resolveOrCreateAccount(raw.accountId ?? raw.account)
+              : null;
+          const [created] = await HoldingModel.create(
+            [
+              {
+                userId,
+                assetType: pickEnum<AssetType>(
+                  normalizeAssetType(jsonValueToString(raw.assetType)),
+                  ASSET_TYPES,
+                  'stock',
+                ),
+                symbol,
+                name,
+                exchange: jsonValueToString(raw.exchange).toUpperCase(),
+                quantity: Math.max(0, safeNumber(raw.quantity, 0)),
+                avgBuyPrice,
+                currency,
+                accountId: linkedAccId,
+                notes: jsonValueToString(raw.notes),
+              },
+            ],
+            { session },
+          );
+          const newId = String(created._id);
+          if (oldId) holdingIdMap.set(oldId, newId);
+          importedRecords.push({
+            collection: 'investment_holdings',
+            recordId: newId,
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.holdings += 1;
+        } catch (err) {
           counts.skipped += 1;
-          continue;
+          addWarning(`Skipped holding: ${err instanceof Error ? err.message : 'invalid record'}`);
         }
-        const [created] = await HoldingModel.create(
-          [
-            {
-              userId,
-              assetType: pickEnum<AssetType>(raw.assetType, ASSET_TYPES, 'stock'),
-              symbol,
-              name,
-              exchange: String(raw.exchange ?? '').toUpperCase(),
-              quantity: Number(raw.quantity ?? 0),
-              avgBuyPrice: Math.trunc(Number(raw.avgBuyPrice ?? 0)),
-              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
-              accountId: raw.accountId ? (accountIdMap.get(String(raw.accountId)) ?? null) : null,
-              notes: String(raw.notes ?? ''),
-            },
-          ],
-          { session },
-        );
-        const newId = String(created._id);
-        if (oldId) holdingIdMap.set(oldId, newId);
-        importedRecords.push({
-          collection: 'investment_holdings',
-          recordId: newId,
-          accountId: null,
-          balanceDeltaMinor: 0,
-        });
-        counts.holdings += 1;
       }
 
       for (const raw of backup.data.investmentTransactions) {
-        const holdingId = holdingIdMap.get(String(raw.holdingId ?? ''));
-        const price = Math.trunc(Number(raw.price ?? 0));
-        if (!holdingId || price <= 0) {
+        try {
+          const holdingId = holdingIdMap.get(jsonValueToString(raw.holdingId));
+          const price = toMinorSafe(raw.price, defaultCurrency, false);
+          if (!holdingId || price <= 0) {
+            counts.skipped += 1;
+            continue;
+          }
+          const [created] = await InvestmentTransactionModel.create(
+            [
+              {
+                userId,
+                holdingId,
+                type: pickEnum<InvestmentTransactionType>(
+                  raw.type,
+                  INVESTMENT_TRANSACTION_TYPES,
+                  'buy',
+                ),
+                quantity: Math.max(0, safeNumber(raw.quantity, 0)),
+                price,
+                fees: toMinorSafe(raw.fees, defaultCurrency, false),
+                date: safeDate(raw.date),
+                accountId: raw.accountId
+                  ? (accountIdMap.get(jsonValueToString(raw.accountId)) ?? null)
+                  : null,
+                notes: jsonValueToString(raw.notes),
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'investment_transactions',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.investmentTransactions += 1;
+        } catch (err) {
           counts.skipped += 1;
-          continue;
+          addWarning(
+            `Skipped investment txn: ${err instanceof Error ? err.message : 'invalid record'}`,
+          );
         }
-        const [created] = await InvestmentTransactionModel.create(
-          [
-            {
-              userId,
-              holdingId,
-              type: pickEnum<InvestmentTransactionType>(
-                raw.type,
-                INVESTMENT_TRANSACTION_TYPES,
-                'buy',
-              ),
-              quantity: Number(raw.quantity ?? 0),
-              price,
-              fees: Math.trunc(Number(raw.fees ?? 0)),
-              date: new Date(String(raw.date ?? new Date().toISOString())),
-              accountId: raw.accountId ? (accountIdMap.get(String(raw.accountId)) ?? null) : null,
-              notes: String(raw.notes ?? ''),
-            },
-          ],
-          { session },
-        );
-        importedRecords.push({
-          collection: 'investment_transactions',
-          recordId: String(created._id),
-          accountId: null,
-          balanceDeltaMinor: 0,
-        });
-        counts.investmentTransactions += 1;
       }
 
       // 8. Financial Goals
       for (const raw of backup.data.goals) {
-        const name = String(raw.name ?? '').trim();
-        const targetMinor = Math.trunc(Number(raw.targetMinor ?? 0));
-        if (!name || targetMinor <= 0) {
+        try {
+          const name = jsonValueToString(raw.name);
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const targetMinor = toMinorSafe(raw.targetMinor, currency, false);
+          if (!name || targetMinor <= 0) {
+            counts.skipped += 1;
+            continue;
+          }
+          const [created] = await GoalModel.create(
+            [
+              {
+                userId,
+                name: name.slice(0, 80),
+                targetMinor,
+                currentMinor: toMinorSafe(raw.currentMinor, currency, false),
+                currency,
+                deadline: safeDate(raw.deadline, new Date(Date.now() + 365 * 86_400_000)),
+                linkedAccountId: raw.linkedAccountId
+                  ? (accountIdMap.get(jsonValueToString(raw.linkedAccountId)) ?? null)
+                  : null,
+                monthlyContributionMinor: toMinorSafe(
+                  raw.monthlyContributionMinor,
+                  currency,
+                  false,
+                ),
+                status: pickEnum<GoalStatus>(raw.status, GOAL_STATUSES, 'active'),
+                notes: jsonValueToString(raw.notes).slice(0, 500) || null,
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'financial_goals',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.goals += 1;
+        } catch (err) {
           counts.skipped += 1;
-          continue;
+          addWarning(`Skipped goal: ${err instanceof Error ? err.message : 'invalid record'}`);
         }
-        const [created] = await GoalModel.create(
-          [
-            {
-              userId,
-              name: name.slice(0, 80),
-              targetMinor,
-              currentMinor: Math.max(0, Math.trunc(Number(raw.currentMinor ?? 0))),
-              currency: pickEnum<CurrencyCode>(raw.currency, SUPPORTED_CURRENCY_CODES, DEFAULT_CURRENCY),
-              deadline: new Date(String(raw.deadline ?? new Date(Date.now() + 365 * 86_400_000).toISOString())),
-              linkedAccountId: raw.linkedAccountId ? (accountIdMap.get(String(raw.linkedAccountId)) ?? null) : null,
-              monthlyContributionMinor: Math.max(0, Math.trunc(Number(raw.monthlyContributionMinor ?? 0))),
-              status: pickEnum<GoalStatus>(raw.status, GOAL_STATUSES, 'active'),
-              notes: raw.notes ? String(raw.notes).slice(0, 500) : null,
-            },
-          ],
-          { session },
-        );
-        importedRecords.push({
-          collection: 'financial_goals',
-          recordId: String(created._id),
-          accountId: null,
-          balanceDeltaMinor: 0,
-        });
-        counts.goals += 1;
       }
 
       const totalRestored =
@@ -2129,7 +2865,12 @@ class ImportExportService {
           fileName,
           fileType: 'json',
           targetType: 'backup',
-          status: 'completed',
+          status:
+            totalRestored === 0 && counts.skipped > 0
+              ? 'failed'
+              : warnings.length > 0
+                ? 'partial'
+                : 'completed',
           counts: {
             total: totalRestored + counts.skipped,
             imported: totalRestored,
@@ -2151,14 +2892,14 @@ class ImportExportService {
     return {
       jobId: String(jobDoc._id),
       mode,
+      unitMode,
       counts,
+      warnings,
+      warningsCount: warnings.length,
     };
   }
 
-  private async loadWorkspaceLookupsAndDuplicates(
-    userId: string,
-    targetType: ImportEntityType,
-  ) {
+  private async loadWorkspaceLookupsAndDuplicates(userId: string, targetType: ImportEntityType) {
     const [accounts, categories] = await Promise.all([
       AccountModel.find({ userId, deletedAt: null }).lean().exec(),
       CategoryModel.find({ userId, deletedAt: null }).lean().exec(),
@@ -2218,6 +2959,19 @@ class ImportExportService {
       for (const cat of categories) {
         const key = buildDuplicateKey('categories', { name: cat.name, type: cat.type });
         if (key) existingDuplicateIds.set(key, String(cat._id));
+      }
+    } else if (targetType === 'budgets') {
+      const existing = await BudgetModel.find({ userId, deletedAt: null })
+        .select('_id categoryId period')
+        .lean()
+        .exec();
+      const categoryNameById = new Map(categories.map((c) => [String(c._id), c.name]));
+      for (const bud of existing) {
+        const key = buildDuplicateKey('budgets', {
+          categoryName: bud.categoryId ? (categoryNameById.get(bud.categoryId) ?? '') : null,
+          period: bud.period,
+        });
+        if (key) existingDuplicateIds.set(key, String(bud._id));
       }
     } else if (targetType === 'loans') {
       const existing = await LoanModel.find({ userId, deletedAt: null })

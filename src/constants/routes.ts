@@ -191,6 +191,7 @@ export const API_ROUTES = {
   IMPORT_TEMPLATE: '/api/import/template',
   IMPORT_PARSE: '/api/import/parse',
   IMPORT_VALIDATE: '/api/import/validate',
+  IMPORT_AI_REVIEW: '/api/import/ai-review',
   IMPORT_COMMIT: '/api/import/commit',
   IMPORT_ERROR_REPORT: '/api/import/error-report',
   IMPORT_RESTORE: '/api/import/restore',

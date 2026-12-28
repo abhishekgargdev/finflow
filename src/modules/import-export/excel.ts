@@ -75,10 +75,11 @@ export function validateUploadedSpreadsheetFile(
 
   if (lower.endsWith('.xlsx')) {
     const hasZipMagic =
-      buffer.byteLength >= 4 &&
-      ZIP_MAGIC_BYTES.every((byte, idx) => buffer[idx] === byte);
+      buffer.byteLength >= 4 && ZIP_MAGIC_BYTES.every((byte, idx) => buffer[idx] === byte);
     if (!hasZipMagic) {
-      throw new ValidationError('Invalid .xlsx file signature. Please upload a valid Excel workbook.');
+      throw new ValidationError(
+        'Invalid .xlsx file signature. Please upload a valid Excel workbook.',
+      );
     }
     return { fileType: 'xlsx', cleanFileName };
   }
@@ -97,7 +98,7 @@ function cellValueToString(value: ExcelJS.CellValue): string {
   }
   if (typeof value === 'object') {
     if ('result' in value && value.result !== undefined) {
-      return cellValueToString(value.result as ExcelJS.CellValue);
+      return cellValueToString(value.result);
     }
     if ('richText' in value && Array.isArray(value.richText)) {
       return value.richText.map((part) => part.text).join('');
@@ -182,8 +183,7 @@ export async function parseUploadedSpreadsheet(
   const selected =
     (requestedSheet
       ? visibleSheets.find((s) => s.name === requestedSheet)
-      : visibleSheets.find((s) => s.name.toLowerCase() === expectedSheetName)) ??
-    visibleSheets[0];
+      : visibleSheets.find((s) => s.name.toLowerCase() === expectedSheetName)) ?? visibleSheets[0];
 
   const headers: string[] = [];
   const headerRow = selected.getRow(1);
@@ -258,8 +258,7 @@ export async function generateTemplateWorkbookBuffer(
   workbook.creator = 'FinFlow';
   workbook.created = new Date();
 
-  const entityList: readonly ImportEntityType[] =
-    type === 'all' ? IMPORT_ENTITY_TYPES : [type];
+  const entityList: readonly ImportEntityType[] = type === 'all' ? IMPORT_ENTITY_TYPES : [type];
 
   // Hidden _Lookups sheet prevents Excel's 255-character inline list validation limit
   const lookupSheet = workbook.addWorksheet('_Lookups', { state: 'veryHidden' });
@@ -423,7 +422,8 @@ export async function generateTemplateWorkbookBuffer(
     for (const def of IMPORT_COLUMN_DEFINITIONS[entity]) {
       let allowed = 'Any text';
       if (def.lookupSource === 'accounts') {
-        allowed = lookups.accounts.length > 0 ? lookups.accounts.join(', ') : 'Your FinFlow accounts';
+        allowed =
+          lookups.accounts.length > 0 ? lookups.accounts.join(', ') : 'Your FinFlow accounts';
       } else if (def.lookupSource === 'income_categories') {
         allowed =
           lookups.incomeCategories.length > 0
@@ -567,6 +567,21 @@ function buildTemplateExampleRows(
           color: 'sky',
         },
       ];
+    case 'budgets':
+      return [
+        {
+          category: expCat1,
+          period: 'monthly',
+          amount: 15000,
+          alertThreshold: 80,
+        },
+        {
+          category: 'Overall',
+          period: 'monthly',
+          amount: 60000,
+          alertThreshold: 85,
+        },
+      ];
     case 'loans':
       return [
         {
@@ -661,7 +676,12 @@ export async function generateExportWorkbookBuffer(
   summarySheet.getCell('C3').value = 'Workspace';
   summarySheet.getCell('D3').value = sanitizeSpreadsheetCell(meta.exportedBy);
 
-  const summaryHeader = summarySheet.addRow(['Module Sheet', 'Records Exported', 'Total Amount', 'Notes']);
+  const summaryHeader = summarySheet.addRow([
+    'Module Sheet',
+    'Records Exported',
+    'Total Amount',
+    'Notes',
+  ]);
   summaryHeader.height = 24;
   summaryHeader.eachCell((cell) => {
     cell.fill = HEADER_FILL;
@@ -682,12 +702,7 @@ export async function generateExportWorkbookBuffer(
     }
   }
 
-  summarySheet.columns = [
-    { width: 24 },
-    { width: 20 },
-    { width: 22 },
-    { width: 32 },
-  ];
+  summarySheet.columns = [{ width: 24 }, { width: 20 }, { width: 22 }, { width: 32 }];
 
   // Data sheets
   for (const sheetDef of sheets) {
@@ -802,9 +817,7 @@ export async function generateErrorReportBuffer(
   });
 
   const resolvedHeaders =
-    headers.length > 0
-      ? headers
-      : IMPORT_COLUMN_DEFINITIONS[targetType].map((c) => c.label);
+    headers.length > 0 ? headers : IMPORT_COLUMN_DEFINITIONS[targetType].map((c) => c.label);
 
   const allHeaders = ['Source Row #', ...resolvedHeaders, 'Validation Errors'];
   const headerRow = sheet.addRow(allHeaders);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CurrencyCode } from '@/constants/currencies';
 import { IMPORT_LIMITS } from '@/constants/import-export';
 import { apiSuccess } from '@/lib/api-response';
 import { ValidationError } from '@/lib/errors';
@@ -60,6 +61,7 @@ export const POST = withApi(
           asset.originalName,
           parsedBody.targetType,
           parsedBody.sheetName,
+          ctx.user!.currency as CurrencyCode,
         );
         return apiSuccess(result, {
           requestId: ctx.requestId,
@@ -79,17 +81,27 @@ export const POST = withApi(
 
     const fileEntry = formData.get('file');
     if (!(fileEntry instanceof File)) {
-      throw new ValidationError('Please upload a .xlsx or .csv file');
+      throw new ValidationError('Please upload a .xlsx, .csv, or .json file');
     }
 
     if (fileEntry.size === 0) {
       throw new ValidationError('Uploaded file is empty');
     }
-    if (fileEntry.size > IMPORT_LIMITS.MAX_FILE_BYTES) {
-      throw new ValidationError('Uploaded file exceeds the 5 MB size limit');
+    const isJsonFile = fileEntry.name.toLowerCase().endsWith('.json');
+    const maxBytes = isJsonFile
+      ? IMPORT_LIMITS.MAX_JSON_BACKUP_BYTES
+      : IMPORT_LIMITS.MAX_FILE_BYTES;
+    if (fileEntry.size > maxBytes) {
+      throw new ValidationError(
+        `Uploaded file exceeds the ${isJsonFile ? '10 MB' : '5 MB'} size limit`,
+      );
     }
 
-    const targetTypeRaw = String(formData.get('targetType') ?? 'expenses');
+    const targetTypeEntry = formData.get('targetType');
+    const targetTypeRaw =
+      typeof targetTypeEntry === 'string' && targetTypeEntry.trim()
+        ? targetTypeEntry.trim()
+        : 'expenses';
     const targetType = importEntityTypeSchema.parse(targetTypeRaw);
     const sheetNameRaw = formData.get('sheetName');
     const sheetName =
@@ -101,6 +113,7 @@ export const POST = withApi(
       fileEntry.name,
       targetType,
       sheetName,
+      ctx.user!.currency as CurrencyCode,
     );
 
     return apiSuccess(result, {
