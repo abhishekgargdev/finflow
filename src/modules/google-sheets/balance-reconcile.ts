@@ -32,7 +32,8 @@ export interface LocalAccountSnapshot {
 }
 
 export type BalanceReconciliationAction = 'add_income' | 'add_expense' | 'none';
-export type BalanceReconciliationSource = 'sheet_mismatch' | 'ledger_drift' | 'matched';
+export type BalanceReconciliationSource =
+  'user_confirmed' | 'sheet_mismatch' | 'ledger_drift' | 'matched';
 
 export interface AccountReconciliationPlanItem {
   accountId: string;
@@ -196,6 +197,8 @@ export function computeBalanceReconciliationPlan(params: {
   /** Net ledger movement per accountId: receivedIncome - expenses + transfersIn - transfersOut - transferFees. */
   ledgerNetByAccountId: ReadonlyMap<string, number>;
   sheetBalances: readonly SheetAccountBalanceRow[];
+  /** Explicit actual balances (in integer minor units) entered and confirmed by the user before sync. */
+  confirmedBalanceByAccountId?: ReadonlyMap<string, number>;
 }): BalanceReconciliationPlan {
   const sheetByName = new Map<string, SheetAccountBalanceRow>();
   for (const row of params.sheetBalances) {
@@ -222,19 +225,29 @@ export function computeBalanceReconciliationPlan(params: {
     const ledgerBalanceMinor = Math.trunc(acc.openingBalanceMinor) + ledgerNet;
     const previousBalanceMinor = Math.trunc(acc.currentBalanceMinor);
     const sheetBalanceMinor = sheetRow ? Math.trunc(sheetRow.currentBalanceMinor) : null;
+    const rawConfirmed = params.confirmedBalanceByAccountId?.get(acc.id);
+    const confirmedBalanceMinor =
+      rawConfirmed !== undefined && Number.isFinite(rawConfirmed) ? Math.trunc(rawConfirmed) : null;
 
-    // Sheet balance takes precedence when present and differs from FinFlow's current or ledger balance
-    const targetBalanceMinor = sheetBalanceMinor ?? previousBalanceMinor;
+    // Priority: explicit user-confirmed balance > existing Google Sheet balance > FinFlow current balance
+    const targetBalanceMinor = confirmedBalanceMinor ?? sheetBalanceMinor ?? previousBalanceMinor;
     const transactionDeltaMinor = targetBalanceMinor - ledgerBalanceMinor;
     const accountBalanceDeltaMinor = targetBalanceMinor - previousBalanceMinor;
 
+    const hasUserMismatch =
+      confirmedBalanceMinor !== null &&
+      (confirmedBalanceMinor !== previousBalanceMinor ||
+        confirmedBalanceMinor !== ledgerBalanceMinor);
     const hasSheetMismatch =
+      confirmedBalanceMinor === null &&
       sheetBalanceMinor !== null &&
       (sheetBalanceMinor !== previousBalanceMinor || sheetBalanceMinor !== ledgerBalanceMinor);
-    const hasLedgerDrift = sheetBalanceMinor === null && transactionDeltaMinor !== 0;
+    const hasLedgerDrift =
+      confirmedBalanceMinor === null && sheetBalanceMinor === null && transactionDeltaMinor !== 0;
 
     let source: BalanceReconciliationSource = 'matched';
-    if (hasSheetMismatch) source = 'sheet_mismatch';
+    if (hasUserMismatch) source = 'user_confirmed';
+    else if (hasSheetMismatch) source = 'sheet_mismatch';
     else if (hasLedgerDrift) source = 'ledger_drift';
 
     let action: BalanceReconciliationAction = 'none';

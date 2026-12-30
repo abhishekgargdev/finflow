@@ -18,6 +18,7 @@ export const POST = withApi(
       userEmail: ctx.user!.email,
       googleAccessToken: workspaceToken,
       reconcileBalances: ctx.body.reconcileBalances,
+      confirmedAccountBalances: ctx.body.confirmedAccountBalances,
       trigger: 'manual',
     });
 

@@ -12,7 +12,7 @@ import {
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { AppError, ExternalServiceError, UnauthorizedError, ValidationError } from '@/lib/errors';
 import { logger } from '@/lib/logger';
-import { fromMinor } from '@/lib/money';
+import { fromMinor, toMinor } from '@/lib/money';
 import { connectToDatabase } from '@/lib/mongoose';
 import { cacheDelete } from '@/lib/redis';
 import { AccountModel, BalanceAdjustmentModel, TransferModel } from '@/modules/accounts/model';
@@ -41,6 +41,7 @@ import {
 } from './oauth';
 import { googleConnectionRepository } from './repository';
 import type {
+  ConfirmedAccountBalanceInput,
   GoogleBalanceAdjustmentItemDTO,
   GoogleBalanceCheckSummaryDTO,
   GoogleConnectionStatusDTO,
@@ -530,6 +531,7 @@ async function confirmAndReconcileAccountBalances(
   sheetBalances: readonly SheetAccountBalanceRow[],
   workspaceCurrency: CurrencyCode,
   syncedAt: Date,
+  confirmedAccountBalances?: readonly ConfirmedAccountBalanceInput[],
 ): Promise<GoogleBalanceCheckSummaryDTO> {
   const [accounts, incomeAgg, expenseAgg, transferOutAgg, transferInAgg] = await Promise.all([
     AccountModel.find({ userId, deletedAt: null }).sort({ sortOrder: 1, name: 1 }).lean().exec(),
@@ -563,6 +565,20 @@ async function confirmAndReconcileAccountBalances(
   for (const row of transferOutAgg) addDelta(String(row._id), -Math.trunc(row.total ?? 0));
   for (const row of transferInAgg) addDelta(String(row._id), Math.trunc(row.total ?? 0));
 
+  const confirmedMajorById = new Map<string, number>();
+  for (const entry of confirmedAccountBalances ?? []) {
+    if (entry.accountId && Number.isFinite(entry.actualBalance)) {
+      confirmedMajorById.set(entry.accountId, entry.actualBalance);
+    }
+  }
+  const confirmedBalanceByAccountId = new Map<string, number>();
+  for (const acc of accounts) {
+    const confirmedMajor = confirmedMajorById.get(String(acc._id));
+    if (confirmedMajor !== undefined) {
+      confirmedBalanceByAccountId.set(String(acc._id), toMinor(confirmedMajor, acc.currency));
+    }
+  }
+
   const plan = computeBalanceReconciliationPlan({
     accounts: accounts.map((a) => ({
       id: String(a._id),
@@ -574,6 +590,7 @@ async function confirmAndReconcileAccountBalances(
     })),
     ledgerNetByAccountId,
     sheetBalances,
+    confirmedBalanceByAccountId,
   });
 
   const needsIncomeCategory = plan.items.some((i) => i.action === 'add_income');
@@ -620,9 +637,11 @@ async function confirmAndReconcileAccountBalances(
     if (item.action === 'add_income' && incomeCatId) {
       const amountMinor = Math.abs(item.transactionDeltaMinor);
       const sourceNote =
-        item.source === 'sheet_mismatch'
-          ? `Auto-added during Google Sheets sync to match sheet balance (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`
-          : `Auto-added during Google Sheets sync to reconcile account balance drift (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`;
+        item.source === 'user_confirmed'
+          ? `Auto-added before Google Sheets sync to match user-confirmed balance (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`
+          : item.source === 'sheet_mismatch'
+            ? `Auto-added during Google Sheets sync to match sheet balance (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`
+            : `Auto-added during Google Sheets sync to reconcile account balance drift (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`;
 
       await IncomeModel.create({
         userId,
@@ -645,9 +664,11 @@ async function confirmAndReconcileAccountBalances(
       const amountMinor = Math.abs(item.transactionDeltaMinor);
       const merchant = `Balance Adjustment (${item.accountName})`.slice(0, 120);
       const sourceNote =
-        item.source === 'sheet_mismatch'
-          ? `Auto-added during Google Sheets sync to match sheet balance (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`
-          : `Auto-added during Google Sheets sync to reconcile account balance drift (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`;
+        item.source === 'user_confirmed'
+          ? `Auto-added before Google Sheets sync to match user-confirmed balance (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`
+          : item.source === 'sheet_mismatch'
+            ? `Auto-added during Google Sheets sync to match sheet balance (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`
+            : `Auto-added during Google Sheets sync to reconcile account balance drift (${fromMinor(item.targetBalanceMinor, item.currency)} ${item.currency}).`;
 
       await ExpenseModel.create({
         userId,
@@ -979,6 +1000,7 @@ class GoogleSheetsService {
       googleAccessToken?: string | null;
       userEmail?: string;
       reconcileBalances?: boolean;
+      confirmedAccountBalances?: readonly ConfirmedAccountBalanceInput[];
       trigger: GoogleSyncTrigger;
     },
   ): Promise<GoogleSyncResultDTO> {
@@ -1050,10 +1072,12 @@ class GoogleSheetsService {
       });
 
       const syncedAt = new Date();
-      const shouldReconcile = options.reconcileBalances !== false;
+      const hasUserConfirmedBalances = (options.confirmedAccountBalances?.length ?? 0) > 0;
+      const shouldReconcile = options.reconcileBalances !== false || hasUserConfirmedBalances;
 
-      // 1. Read existing Google Sheet balances BEFORE clearing tabs, confirm against FinFlow ledger,
-      //    and auto-add reconciling Income/Expense entries (or new accounts) if they do not match.
+      // 1. Read existing Google Sheet balances BEFORE clearing tabs, confirm against both
+      //    user-entered actual bank balances (if provided) and FinFlow ledger, and auto-add
+      //    reconciling Income/Expense entries (or new accounts) if they do not match.
       let balanceCheck: GoogleBalanceCheckSummaryDTO | undefined;
       if (shouldReconcile) {
         const sheetBalances = await readSheetAccountBalances({
@@ -1066,6 +1090,7 @@ class GoogleSheetsService {
           sheetBalances,
           currencyCode as CurrencyCode,
           syncedAt,
+          options.confirmedAccountBalances,
         );
       }
 

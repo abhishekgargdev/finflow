@@ -30,7 +30,8 @@ import {
   useSyncGoogleSheetsMutation,
   useUpdateGooglePreferencesMutation,
 } from '../hooks';
-import type { GoogleBalanceCheckSummaryDTO } from '../schema';
+import type { ConfirmedAccountBalanceInput, GoogleBalanceCheckSummaryDTO } from '../schema';
+import { GoogleSheetsBalanceConfirmModal } from './google-sheets-balance-confirm-modal';
 import { GoogleSheetsDataDisclosure } from './google-sheets-data-disclosure';
 import { GoogleSheetsModuleSelector } from './google-sheets-module-selector';
 import { GoogleSignInSheetsButton } from './google-sign-in-sheets-button';
@@ -145,12 +146,13 @@ export function GoogleSheetsConnectionCard() {
     prefsMutation.mutate({ selectedModules: next });
   };
 
-  const handleConfirmSync = () => {
+  const handleConfirmSync = (confirmedAccountBalances: ConfirmedAccountBalanceInput[]) => {
     setSyncConfirmOpen(false);
     syncMutation.mutate(
       {
         modules: data.selectedModules,
         reconcileBalances,
+        confirmedAccountBalances,
         hasOfflineRefreshToken: data.hasOfflineRefreshToken,
         workspacePopupAvailable: data.workspacePopupAvailable,
       },
@@ -466,23 +468,14 @@ export function GoogleSheetsConnectionCard() {
         <GoogleSheetsDataDisclosure />
       </Card>
 
-      <ConfirmDialog
+      <GoogleSheetsBalanceConfirmModal
         open={syncConfirmOpen}
+        loading={syncMutation.isPending}
+        spreadsheetTitle={GOOGLE_SHEETS_SPREADSHEET_TITLE}
+        selectedTabNames={selectedTabNames}
+        hasExistingSpreadsheet={Boolean(data.spreadsheetId)}
         onClose={() => setSyncConfirmOpen(false)}
         onConfirm={handleConfirmSync}
-        variant="primary"
-        loading={syncMutation.isPending}
-        title={
-          data.spreadsheetId
-            ? `Overwrite ${data.selectedModules.length} tab(s) in "${GOOGLE_SHEETS_SPREADSHEET_TITLE}"?`
-            : `Create and sync "${GOOGLE_SHEETS_SPREADSHEET_TITLE}" in Google Sheets?`
-        }
-        description={
-          data.spreadsheetId
-            ? `${reconcileBalances ? 'FinFlow will first confirm your account balances against the Google Sheet and auto-add adjustment Income/Expense entries if any balance does not match. ' : ''}Then it will clear and update ${selectedTabNames} (plus the Summary tab & chart) so there are no duplicate rows. Continue?`
-            : `This will create a new "${GOOGLE_SHEETS_SPREADSHEET_TITLE}" spreadsheet in your Google Drive${reconcileBalances ? ', verify your account balances against the ledger,' : ''} and write ${selectedTabNames} plus a Summary tab with formulas and a chart. Continue?`
-        }
-        confirmLabel="Sync to Google Sheets"
       />
 
       <ConfirmDialog

@@ -194,9 +194,97 @@ describe('Google Sheets balance reconciliation planner', () => {
     expect(plan.items[0].accountBalanceDeltaMinor).toBe(0);
   });
 
-  it('validates reconcileBalances flag in syncGoogleSheetsSchema', () => {
+  it('validates reconcileBalances and confirmedAccountBalances in syncGoogleSheetsSchema', () => {
     expect(syncGoogleSheetsSchema.safeParse({ reconcileBalances: true }).success).toBe(true);
     expect(syncGoogleSheetsSchema.safeParse({ reconcileBalances: false }).success).toBe(true);
     expect(syncGoogleSheetsSchema.safeParse({}).success).toBe(true);
+    expect(
+      syncGoogleSheetsSchema.safeParse({
+        confirmedAccountBalances: [
+          { accountId: 'acc_1', actualBalance: 125500.5 },
+          { accountId: 'acc_2', actualBalance: -3200 },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      syncGoogleSheetsSchema.safeParse({
+        confirmedAccountBalances: [{ accountId: '', actualBalance: 100 }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('prioritizes explicit user-confirmed balances over sheet and FinFlow balances', () => {
+    const sheetBalances = parseSheetAccountBalances(
+      [
+        ['Account Name', 'Account Type', 'Currency', 'Opening Balance', 'Current Balance'],
+        ['HDFC Savings', 'savings', 'INR', 100000, 120000],
+        ['Cash Wallet', 'cash', 'INR', 5000, 4000],
+        ['ICICI Card', 'credit_card', 'INR', 0, -2000],
+      ],
+      'INR',
+    );
+
+    const plan = computeBalanceReconciliationPlan({
+      accounts: [
+        {
+          id: 'a1',
+          name: 'HDFC Savings',
+          type: 'savings',
+          currency: 'INR',
+          openingBalanceMinor: 10_000_000,
+          currentBalanceMinor: 12_000_000,
+        },
+        {
+          id: 'a2',
+          name: 'Cash Wallet',
+          type: 'cash',
+          currency: 'INR',
+          openingBalanceMinor: 500_000,
+          currentBalanceMinor: 500_000,
+        },
+        {
+          id: 'a3',
+          name: 'ICICI Card',
+          type: 'credit_card',
+          currency: 'INR',
+          openingBalanceMinor: 0,
+          currentBalanceMinor: -200_000,
+        },
+      ],
+      ledgerNetByAccountId: new Map([
+        ['a1', 2_000_000],
+        ['a2', 0],
+        ['a3', -200_000],
+      ]),
+      sheetBalances,
+      confirmedBalanceByAccountId: new Map([
+        ['a1', 12_350_000], // +3,500 above ledger -> Income
+        ['a2', 420_000], // -800 below ledger -> Expense
+        ['a3', -200_000], // exact match -> none
+      ]),
+    });
+
+    const hdfc = plan.items.find((i) => i.accountId === 'a1')!;
+    expect(hdfc.source).toBe('user_confirmed');
+    expect(hdfc.action).toBe('add_income');
+    expect(hdfc.transactionDeltaMinor).toBe(350_000);
+    expect(hdfc.targetBalanceMinor).toBe(12_350_000);
+
+    const cash = plan.items.find((i) => i.accountId === 'a2')!;
+    expect(cash.source).toBe('user_confirmed');
+    expect(cash.action).toBe('add_expense');
+    expect(cash.transactionDeltaMinor).toBe(-80_000);
+    expect(cash.targetBalanceMinor).toBe(420_000);
+
+    const card = plan.items.find((i) => i.accountId === 'a3')!;
+    expect(card.source).toBe('matched');
+    expect(card.action).toBe('none');
+    expect(card.transactionDeltaMinor).toBe(0);
+
+    expect(plan.matchedCount).toBe(1);
+    expect(plan.mismatchCount).toBe(2);
+    expect(plan.adjustmentsPlanned).toBe(2);
+    expect(plan.totalAdjustedIncomeMinor).toBe(350_000);
+    expect(plan.totalAdjustedExpenseMinor).toBe(80_000);
   });
 });

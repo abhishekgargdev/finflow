@@ -6,6 +6,7 @@ import { GOOGLE_SHEETS_CONFIG, type GoogleSheetsSyncModule } from '@/constants/g
 import { API_ROUTES } from '@/constants/routes';
 import { HttpClientError, http } from '@/lib/http';
 import type {
+  ConfirmedAccountBalanceInput,
   GoogleConnectResultDTO,
   GoogleConnectionStatusDTO,
   GoogleSyncResultDTO,
@@ -122,6 +123,7 @@ export function useSyncGoogleSheetsMutation() {
     mutationFn: async (params: {
       modules?: GoogleSheetsSyncModule[];
       reconcileBalances?: boolean;
+      confirmedAccountBalances?: ConfirmedAccountBalanceInput[];
       hasOfflineRefreshToken: boolean;
       workspacePopupAvailable: boolean;
     }) => {
@@ -140,9 +142,16 @@ export function useSyncGoogleSheetsMutation() {
         headers[GOOGLE_SHEETS_CONFIG.GOOGLE_ACCESS_TOKEN_HEADER] = accessToken;
       }
 
-      const body: { modules?: GoogleSheetsSyncModule[]; reconcileBalances?: boolean } = {};
+      const body: {
+        modules?: GoogleSheetsSyncModule[];
+        reconcileBalances?: boolean;
+        confirmedAccountBalances?: ConfirmedAccountBalanceInput[];
+      } = {};
       if (params.modules) body.modules = params.modules;
       if (params.reconcileBalances !== undefined) body.reconcileBalances = params.reconcileBalances;
+      if (params.confirmedAccountBalances && params.confirmedAccountBalances.length > 0) {
+        body.confirmedAccountBalances = params.confirmedAccountBalances;
+      }
 
       const res = await http.post<GoogleSyncResultDTO>(API_ROUTES.GOOGLE_SYNC, body, {
         headers,

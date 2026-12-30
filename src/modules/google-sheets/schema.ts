@@ -8,6 +8,13 @@ import {
 
 export const googleSheetModuleSchema = z.enum(GOOGLE_SHEETS_SYNC_MODULES);
 
+export const confirmedAccountBalanceInputSchema = z.object({
+  accountId: z.string().trim().min(1).max(64),
+  actualBalance: z.number().finite(),
+});
+
+export type ConfirmedAccountBalanceInput = z.infer<typeof confirmedAccountBalanceInputSchema>;
+
 export const syncGoogleSheetsSchema = z.object({
   modules: z
     .array(googleSheetModuleSchema)
@@ -15,6 +22,7 @@ export const syncGoogleSheetsSchema = z.object({
     .max(GOOGLE_SHEETS_SYNC_MODULES.length)
     .optional(),
   reconcileBalances: z.boolean().default(true).optional(),
+  confirmedAccountBalances: z.array(confirmedAccountBalanceInputSchema).max(200).optional(),
 });
 
 export type SyncGoogleSheetsInput = z.infer<typeof syncGoogleSheetsSchema>;
@@ -104,7 +112,13 @@ export const googleBalanceAdjustmentItemSchema = z.object({
   sheetBalance: z.number().nullable(),
   finalBalance: z.number(),
   delta: z.number(),
-  source: z.enum(['sheet_mismatch', 'ledger_drift', 'matched', 'created_from_sheet']),
+  source: z.enum([
+    'user_confirmed',
+    'sheet_mismatch',
+    'ledger_drift',
+    'matched',
+    'created_from_sheet',
+  ]),
   action: z.enum(['add_income', 'add_expense', 'create_account', 'none']),
 });
 
