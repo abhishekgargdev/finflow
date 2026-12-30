@@ -4,12 +4,14 @@ import { useMutation } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowDownRight,
+  ArrowUpDown,
   ArrowUpRight,
   Bell,
   Briefcase,
   CalendarClock,
   ChevronRight,
   Clock,
+  Download,
   Plus,
   RefreshCw,
   Search,
@@ -45,6 +47,7 @@ import {
 import { API_ROUTES, ROUTES } from '@/constants/routes';
 import { http } from '@/lib/http';
 import { formatMoney } from '@/lib/money';
+import { cn } from '@/lib/utils';
 import { useAccountsQuery } from '@/modules/accounts/hooks';
 import type { PortfolioAuditResultDTO } from '@/modules/investments/ai-analyzer';
 import {
@@ -79,6 +82,8 @@ const AllocationCharts = dynamic(
 );
 
 type WorkspaceTab = 'holdings' | 'fixed' | 'allocation' | 'sips' | 'watchlist' | 'news';
+type HoldingSortKey = 'value' | 'pnl' | 'pnlPercent' | 'dayChange' | 'xirr' | 'name';
+type InstrumentKindFilter = 'all' | 'market' | 'fixed';
 
 const TAB_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'holdings', label: 'Holdings' },
@@ -104,6 +109,9 @@ export function PortfolioWorkspace() {
   const [tab, setTab] = useState<WorkspaceTab>('holdings');
   const [search, setSearch] = useState('');
   const [assetFilter, setAssetFilter] = useState<string>('all');
+  const [kindFilter, setKindFilter] = useState<InstrumentKindFilter>('all');
+  const [sortKey, setSortKey] = useState<HoldingSortKey>('value');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [prefill, setPrefill] = useState<HoldingPrefill | null>(null);
@@ -149,6 +157,53 @@ export function PortfolioWorkspace() {
     [portfolio],
   );
 
+  const portfolioSplit = useMemo(() => {
+    const list = portfolio?.holdings ?? [];
+    let marketInvested = 0;
+    let marketValue = 0;
+    let fixedInvested = 0;
+    let fixedValue = 0;
+    let fixedProjectedPayout = 0;
+
+    for (const h of list) {
+      if (h.fixedReturn) {
+        fixedInvested += h.investedMinor;
+        fixedValue += h.currentValueMinor;
+        const val = calculateFixedReturnValuation({
+          assetType: h.assetType,
+          principalMinor: h.investedMinor,
+          annualRatePercent: h.fixedReturn.annualRatePercent,
+          startDate: new Date(h.fixedReturn.startDate),
+          maturityDate: h.fixedReturn.maturityDate ? new Date(h.fixedReturn.maturityDate) : null,
+          compoundingFrequency: h.fixedReturn.compoundingFrequency,
+          monthlyInstallmentMinor: h.fixedReturn.monthlyInstallmentMinor,
+        });
+        fixedProjectedPayout += val.maturityValueMinor ?? h.currentValueMinor;
+      } else {
+        marketInvested += h.investedMinor;
+        marketValue += h.currentValueMinor;
+      }
+    }
+
+    const totalValue = Math.max(0, marketValue) + Math.max(0, fixedValue);
+    const marketShare = totalValue > 0 ? (Math.max(0, marketValue) / totalValue) * 100 : 0;
+    const fixedShare = totalValue > 0 ? (Math.max(0, fixedValue) / totalValue) * 100 : 0;
+
+    return {
+      marketCount: list.length - fixedTenureHoldings.length,
+      marketInvested,
+      marketValue,
+      marketPnl: marketValue - marketInvested,
+      marketShare,
+      fixedCount: fixedTenureHoldings.length,
+      fixedInvested,
+      fixedValue,
+      fixedAccruedGain: fixedValue - fixedInvested,
+      fixedProjectedPayout,
+      fixedShare,
+    };
+  }, [portfolio, fixedTenureHoldings.length]);
+
   const accountOptions: AccountOption[] = useMemo(
     () =>
       (accountsData?.accounts ?? []).map((a) => ({
@@ -159,10 +214,21 @@ export function PortfolioWorkspace() {
     [accountsData],
   );
 
+  const toggleSort = (key: HoldingSortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'name' ? 'asc' : 'desc');
+    }
+  };
+
   const filteredHoldings = useMemo(() => {
     const list = portfolio?.holdings ?? [];
     const q = search.trim().toLowerCase();
-    return list.filter((h) => {
+    const filtered = list.filter((h) => {
+      if (kindFilter === 'market' && h.fixedReturn) return false;
+      if (kindFilter === 'fixed' && !h.fixedReturn) return false;
       if (assetFilter !== 'all' && h.assetType !== (assetFilter as AssetType)) return false;
       if (!q) return true;
       return (
@@ -171,7 +237,41 @@ export function PortfolioWorkspace() {
         h.exchange.toLowerCase().includes(q)
       );
     });
-  }, [portfolio, search, assetFilter]);
+
+    const mult = sortDir === 'desc' ? -1 : 1;
+    return [...filtered].sort((a, b) => {
+      if (sortKey === 'name') return a.symbol.localeCompare(b.symbol) * mult;
+      if (sortKey === 'pnl') return (a.unrealizedPnlMinor - b.unrealizedPnlMinor) * mult;
+      if (sortKey === 'pnlPercent') return (a.unrealizedPnlPercent - b.unrealizedPnlPercent) * mult;
+      if (sortKey === 'dayChange') return (a.dayChangePercent - b.dayChangePercent) * mult;
+      if (sortKey === 'xirr') {
+        const ax = a.xirrPercent ?? Number.NEGATIVE_INFINITY;
+        const bx = b.xirrPercent ?? Number.NEGATIVE_INFINITY;
+        return (ax - bx) * mult;
+      }
+      return (a.currentValueMinor - b.currentValueMinor) * mult;
+    });
+  }, [portfolio, search, assetFilter, kindFilter, sortKey, sortDir]);
+
+  const filteredTotals = useMemo(() => {
+    let investedMinor = 0;
+    let currentValueMinor = 0;
+    let weightPercent = 0;
+    for (const h of filteredHoldings) {
+      investedMinor += h.investedMinor;
+      currentValueMinor += h.currentValueMinor;
+      weightPercent += h.allocationPercent;
+    }
+    const unrealizedPnlMinor = currentValueMinor - investedMinor;
+    const unrealizedPnlPercent = investedMinor > 0 ? (unrealizedPnlMinor / investedMinor) * 100 : 0;
+    return {
+      investedMinor,
+      currentValueMinor,
+      unrealizedPnlMinor,
+      unrealizedPnlPercent,
+      weightPercent,
+    };
+  }, [filteredHoldings]);
 
   const movers = useMemo(() => {
     if (!portfolio) return [];
@@ -204,6 +304,13 @@ export function PortfolioWorkspace() {
         description="Live portfolio valuation, XIRR performance, SIP tracker, watchlist, and grounded market context."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`${API_ROUTES.EXPORT}?type=investments&format=xlsx`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-medium text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="whitespace-nowrap">Export</span>
+            </a>
             <Button
               variant="secondary"
               size="sm"
@@ -281,9 +388,9 @@ export function PortfolioWorkspace() {
 
       {/* Unread Loss Alerts & SIP Reminders Banner */}
       {portfolio && portfolio.unreadAlerts.length > 0 ? (
-        <Card className="space-y-2.5 border-amber-500/30 bg-amber-500/5 p-4">
+        <Card className="space-y-2.5 border-warning/35 bg-warning-soft/15 p-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+            <div className="flex items-center gap-2 text-xs font-semibold text-warning">
               <Bell className="h-4 w-4" aria-hidden="true" />
               <span>
                 {portfolio.unreadAlerts.length} Investment Alert
@@ -393,6 +500,82 @@ export function PortfolioWorkspace() {
             />
           </div>
 
+          {/* Market-Linked vs Fixed-Tenure Composition Bar */}
+          {portfolio.holdings.length > 0 ? (
+            <Card className="p-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full bg-accent" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-fg">
+                        Market-Linked ({portfolioSplit.marketCount})
+                      </span>
+                      <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                        {portfolioSplit.marketShare.toFixed(1)}%
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-fg-muted tabular-nums">
+                      Invested{' '}
+                      {formatMoney(portfolioSplit.marketInvested, { currency: portfolio.currency })}
+                      {' · '}P&L{' '}
+                      <span
+                        className={cn(
+                          'font-medium',
+                          portfolioSplit.marketPnl >= 0 ? 'text-gain' : 'text-loss',
+                        )}
+                      >
+                        {portfolioSplit.marketPnl >= 0 ? '+' : ''}
+                        {formatMoney(portfolioSplit.marketPnl, { currency: portfolio.currency })}
+                      </span>
+                    </p>
+                  </div>
+                  <p className="shrink-0 font-mono text-sm font-semibold text-fg tabular-nums">
+                    {formatMoney(portfolioSplit.marketValue, { currency: portfolio.currency })}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 border-t border-line pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full bg-gain" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-fg">
+                        Fixed-Tenure ({portfolioSplit.fixedCount})
+                      </span>
+                      <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                        {portfolioSplit.fixedShare.toFixed(1)}%
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-fg-muted tabular-nums">
+                      Invested{' '}
+                      {formatMoney(portfolioSplit.fixedInvested, { currency: portfolio.currency })}
+                      {' · '}Projected{' '}
+                      <span className="font-medium text-gain">
+                        {formatMoney(portfolioSplit.fixedProjectedPayout, {
+                          currency: portfolio.currency,
+                        })}
+                      </span>
+                    </p>
+                  </div>
+                  <p className="shrink-0 font-mono text-sm font-semibold text-fg tabular-nums">
+                    {formatMoney(portfolioSplit.fixedValue, { currency: portfolio.currency })}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                <div
+                  className="h-full bg-accent transition-all duration-300"
+                  style={{ width: `${portfolioSplit.marketShare}%` }}
+                />
+                <div
+                  className="h-full bg-gain transition-all duration-300"
+                  style={{ width: `${portfolioSplit.fixedShare}%` }}
+                />
+              </div>
+            </Card>
+          ) : null}
+
           {/* Animated Movers Ticker Strip (Gainers & Losers) */}
           {movers.length > 0 ? (
             <div className="overflow-x-auto pb-1">
@@ -418,7 +601,7 @@ export function PortfolioWorkspace() {
                         </span>
                         <span
                           className={`flex items-center gap-0.5 font-mono text-xs font-medium tabular-nums ${
-                            isGain ? 'text-emerald-400' : 'text-rose-400'
+                            isGain ? 'text-gain' : 'text-loss'
                           }`}
                         >
                           {isGain ? (
@@ -464,7 +647,7 @@ export function PortfolioWorkspace() {
             </div>
 
             {portfolio.staleCount > 0 ? (
-              <div className="flex items-center gap-1.5 text-xs text-amber-400">
+              <div className="flex items-center gap-1.5 text-xs text-warning">
                 <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   {portfolio.staleCount} holding{portfolio.staleCount > 1 ? 's' : ''} showing cached
@@ -489,90 +672,124 @@ export function PortfolioWorkspace() {
                 }}
               />
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {fixedTenureHoldings.map((h) => {
-                  const fr = h.fixedReturn!;
-                  const daysLeft = daysToMaturity(fr.maturityDate);
-                  const progress = tenureProgressPercent(fr.startDate, fr.maturityDate);
-                  const val = calculateFixedReturnValuation({
-                    assetType: h.assetType,
-                    principalMinor: h.investedMinor,
-                    annualRatePercent: fr.annualRatePercent,
-                    startDate: new Date(fr.startDate),
-                    maturityDate: fr.maturityDate ? new Date(fr.maturityDate) : null,
-                    compoundingFrequency: fr.compoundingFrequency,
-                    monthlyInstallmentMinor: fr.monthlyInstallmentMinor,
-                  });
-                  const payout = val.maturityValueMinor ?? h.currentValueMinor;
-                  return (
-                    <Card key={h.id} className="space-y-3 p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <Link
-                            href={`${ROUTES.INVESTMENTS}/${h.id}`}
-                            className="block truncate text-sm font-semibold text-fg hover:text-accent"
-                          >
-                            {h.name}
-                          </Link>
-                          <p className="mt-0.5 text-xs text-fg-muted">
-                            {ASSET_TYPE_LABELS[h.assetType]} · {fr.annualRatePercent}% p.a. ·{' '}
-                            {fr.compoundingFrequency}
-                          </p>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                            daysLeft !== null && daysLeft < 0
-                              ? 'bg-warning-soft/30 text-warning'
-                              : 'bg-accent-soft/30 text-accent'
-                          }`}
-                        >
-                          {daysLeft === null
-                            ? 'Active'
-                            : daysLeft < 0
-                              ? `Matured ${Math.abs(daysLeft)}d ago`
-                              : `${daysLeft}d left`}
-                        </span>
-                      </div>
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <Card className="p-4">
+                    <p className="text-xs text-fg-muted">Fixed Principal</p>
+                    <p className="mt-1 font-mono text-base font-semibold text-fg tabular-nums">
+                      {formatMoney(portfolioSplit.fixedInvested, { currency: portfolio.currency })}
+                    </p>
+                  </Card>
+                  <Card className="p-4">
+                    <p className="text-xs text-fg-muted">Current Value</p>
+                    <p className="mt-1 font-mono text-base font-semibold text-fg tabular-nums">
+                      {formatMoney(portfolioSplit.fixedValue, { currency: portfolio.currency })}
+                    </p>
+                  </Card>
+                  <Card className="p-4">
+                    <p className="text-xs text-fg-muted">Accrued Interest</p>
+                    <p className="mt-1 font-mono text-base font-semibold text-gain tabular-nums">
+                      +
+                      {formatMoney(portfolioSplit.fixedAccruedGain, {
+                        currency: portfolio.currency,
+                      })}
+                    </p>
+                  </Card>
+                  <Card className="p-4">
+                    <p className="text-xs text-fg-muted">Projected Payout</p>
+                    <p className="mt-1 font-mono text-base font-semibold text-accent tabular-nums">
+                      {formatMoney(portfolioSplit.fixedProjectedPayout, {
+                        currency: portfolio.currency,
+                      })}
+                    </p>
+                  </Card>
+                </div>
 
-                      <div className="space-y-1.5">
-                        <div className="flex justify-between text-[11px] text-fg-muted">
-                          <span>Start: {fr.startDate.slice(0, 10)}</span>
-                          <span className="font-medium text-fg tabular-nums">{progress}%</span>
-                          <span>
-                            Maturity: {fr.maturityDate ? fr.maturityDate.slice(0, 10) : '—'}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {fixedTenureHoldings.map((h) => {
+                    const fr = h.fixedReturn!;
+                    const daysLeft = daysToMaturity(fr.maturityDate);
+                    const progress = tenureProgressPercent(fr.startDate, fr.maturityDate);
+                    const val = calculateFixedReturnValuation({
+                      assetType: h.assetType,
+                      principalMinor: h.investedMinor,
+                      annualRatePercent: fr.annualRatePercent,
+                      startDate: new Date(fr.startDate),
+                      maturityDate: fr.maturityDate ? new Date(fr.maturityDate) : null,
+                      compoundingFrequency: fr.compoundingFrequency,
+                      monthlyInstallmentMinor: fr.monthlyInstallmentMinor,
+                    });
+                    const payout = val.maturityValueMinor ?? h.currentValueMinor;
+                    return (
+                      <Card key={h.id} className="space-y-3 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <Link
+                              href={`${ROUTES.INVESTMENTS}/${h.id}`}
+                              className="block truncate text-sm font-semibold text-fg hover:text-accent"
+                            >
+                              {h.name}
+                            </Link>
+                            <p className="mt-0.5 text-xs text-fg-muted">
+                              {ASSET_TYPE_LABELS[h.assetType]} · {fr.annualRatePercent}% p.a. ·{' '}
+                              {fr.compoundingFrequency}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                              daysLeft !== null && daysLeft < 0
+                                ? 'bg-warning-soft/30 text-warning'
+                                : 'bg-accent-soft/30 text-accent'
+                            }`}
+                          >
+                            {daysLeft === null
+                              ? 'Active'
+                              : daysLeft < 0
+                                ? `Matured ${Math.abs(daysLeft)}d ago`
+                                : `${daysLeft}d left`}
                           </span>
                         </div>
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
-                          <div
-                            className="h-full rounded-full bg-accent transition-all duration-300"
-                            style={{ width: `${progress}%` }}
-                          />
-                        </div>
-                      </div>
 
-                      <div className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs">
-                        <div>
-                          <p className="text-fg-muted">Invested</p>
-                          <p className="font-semibold text-fg tabular-nums">
-                            {formatMoney(h.investedMinor, { currency: h.currency })}
-                          </p>
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-[11px] text-fg-muted">
+                            <span>Start: {fr.startDate.slice(0, 10)}</span>
+                            <span className="font-medium text-fg tabular-nums">{progress}%</span>
+                            <span>
+                              Maturity: {fr.maturityDate ? fr.maturityDate.slice(0, 10) : '—'}
+                            </span>
+                          </div>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                            <div
+                              className="h-full rounded-full bg-accent transition-all duration-300"
+                              style={{ width: `${progress}%` }}
+                            />
+                          </div>
                         </div>
-                        <div>
-                          <p className="text-fg-muted">Current</p>
-                          <p className="font-semibold text-fg tabular-nums">
-                            {formatMoney(h.currentValueMinor, { currency: h.currency })}
-                          </p>
+
+                        <div className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs">
+                          <div>
+                            <p className="text-fg-muted">Invested</p>
+                            <p className="font-semibold text-fg tabular-nums">
+                              {formatMoney(h.investedMinor, { currency: h.currency })}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-fg-muted">Current</p>
+                            <p className="font-semibold text-fg tabular-nums">
+                              {formatMoney(h.currentValueMinor, { currency: h.currency })}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-fg-muted">Projected</p>
+                            <p className="font-semibold text-gain tabular-nums">
+                              {formatMoney(payout, { currency: h.currency })}
+                            </p>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <p className="text-fg-muted">Projected</p>
-                          <p className="font-semibold text-gain tabular-nums">
-                            {formatMoney(payout, { currency: h.currency })}
-                          </p>
-                        </div>
-                      </div>
-                    </Card>
-                  );
-                })}
+                      </Card>
+                    );
+                  })}
+                </div>
               </div>
             )
           ) : null}
@@ -580,7 +797,7 @@ export function PortfolioWorkspace() {
           {/* TAB 1: HOLDINGS */}
           {tab === 'holdings' ? (
             <div className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                 <div className="relative flex-1">
                   <Search
                     className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-muted"
@@ -593,13 +810,38 @@ export function PortfolioWorkspace() {
                     className="pl-9"
                   />
                 </div>
-                <div className="w-full sm:w-56">
-                  <Select
-                    aria-label="Filter by asset class"
-                    value={assetFilter}
-                    onChange={(e) => setAssetFilter(e.target.value)}
-                    options={ASSET_FILTER_OPTIONS}
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center rounded-xl border border-line bg-surface-subtle p-1">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['market', 'Market'],
+                        ['fixed', 'Fixed'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setKindFilter(id)}
+                        className={cn(
+                          'h-8 cursor-pointer rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-colors',
+                          kindFilter === id
+                            ? 'border border-line bg-surface text-fg shadow-xs'
+                            : 'text-fg-muted hover:text-fg',
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="w-full sm:w-52">
+                    <Select
+                      aria-label="Filter by asset class"
+                      value={assetFilter}
+                      onChange={(e) => setAssetFilter(e.target.value)}
+                      options={ASSET_FILTER_OPTIONS}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -623,13 +865,73 @@ export function PortfolioWorkspace() {
                   <div className="hidden overflow-x-auto md:block">
                     <table className="w-full border-collapse text-left">
                       <thead>
-                        <tr className="border-b border-line text-xs text-fg-muted">
-                          <th className="px-4 py-3 font-medium">Asset</th>
+                        <tr className="border-b border-line bg-surface-subtle/50 text-xs text-fg-muted">
+                          <th className="px-4 py-3 font-medium">
+                            <button
+                              type="button"
+                              onClick={() => toggleSort('name')}
+                              className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+                            >
+                              Asset
+                              <ArrowUpDown
+                                className={cn('h-3 w-3', sortKey === 'name' && 'text-accent')}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </th>
                           <th className="px-3 py-3 text-right font-medium">Qty · Avg</th>
-                          <th className="px-3 py-3 text-right font-medium">LTP · Day</th>
-                          <th className="px-3 py-3 text-right font-medium">Current Value</th>
-                          <th className="px-3 py-3 text-right font-medium">Unrealized P&L</th>
-                          <th className="px-3 py-3 text-right font-medium">XIRR</th>
+                          <th className="px-3 py-3 text-right font-medium">
+                            <button
+                              type="button"
+                              onClick={() => toggleSort('dayChange')}
+                              className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+                            >
+                              LTP · Day
+                              <ArrowUpDown
+                                className={cn('h-3 w-3', sortKey === 'dayChange' && 'text-accent')}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </th>
+                          <th className="px-3 py-3 text-right font-medium">
+                            <button
+                              type="button"
+                              onClick={() => toggleSort('value')}
+                              className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+                            >
+                              Current Value
+                              <ArrowUpDown
+                                className={cn('h-3 w-3', sortKey === 'value' && 'text-accent')}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </th>
+                          <th className="px-3 py-3 text-right font-medium">
+                            <button
+                              type="button"
+                              onClick={() => toggleSort('pnl')}
+                              className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+                            >
+                              Unrealized P&L
+                              <ArrowUpDown
+                                className={cn('h-3 w-3', sortKey === 'pnl' && 'text-accent')}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </th>
+                          <th className="px-3 py-3 text-right font-medium">
+                            <button
+                              type="button"
+                              onClick={() => toggleSort('xirr')}
+                              className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+                            >
+                              XIRR
+                              <ArrowUpDown
+                                className={cn('h-3 w-3', sortKey === 'xirr' && 'text-accent')}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </th>
                           <th className="px-4 py-3 text-right font-medium">Actions</th>
                         </tr>
                       </thead>
@@ -661,7 +963,7 @@ export function PortfolioWorkspace() {
                                     <div className="max-w-[240px] truncate text-xs text-fg-muted">
                                       {h.name} · {ASSET_TYPE_LABELS[h.assetType]}
                                       {h.isStalePrice ? (
-                                        <span className="text-amber-400"> · Stale price</span>
+                                        <span className="text-warning"> · Stale price</span>
                                       ) : null}
                                     </div>
                                   </div>
@@ -677,7 +979,7 @@ export function PortfolioWorkspace() {
                                 <div className="text-fg">
                                   {formatMoney(h.currentPriceMinor, { currency: h.currency })}
                                 </div>
-                                <div className={isDayUp ? 'text-emerald-400' : 'text-rose-400'}>
+                                <div className={isDayUp ? 'text-gain' : 'text-loss'}>
                                   {isDayUp ? '+' : ''}
                                   {h.dayChangePercent.toFixed(2)}%
                                 </div>
@@ -686,8 +988,16 @@ export function PortfolioWorkspace() {
                                 <div className="font-medium text-fg">
                                   {formatMoney(h.currentValueMinor, { currency: h.currency })}
                                 </div>
-                                <div className="text-xs text-fg-muted">
-                                  {h.allocationPercent.toFixed(1)}% weight
+                                <div className="mt-1 flex items-center justify-end gap-1.5 text-[11px] text-fg-muted">
+                                  <span className="h-1.5 w-12 overflow-hidden rounded-full bg-surface-subtle">
+                                    <span
+                                      className="block h-full rounded-full bg-accent"
+                                      style={{
+                                        width: `${Math.min(100, Math.max(2, h.allocationPercent))}%`,
+                                      }}
+                                    />
+                                  </span>
+                                  <span>{h.allocationPercent.toFixed(1)}%</span>
                                 </div>
                               </td>
                               <td className="px-3 py-3 text-right font-mono tabular-nums">
@@ -697,11 +1007,7 @@ export function PortfolioWorkspace() {
                                   showSign
                                   className="text-sm font-medium"
                                 />
-                                <div
-                                  className={`text-xs ${
-                                    isPnlUp ? 'text-emerald-400' : 'text-rose-400'
-                                  }`}
-                                >
+                                <div className={`text-xs ${isPnlUp ? 'text-gain' : 'text-loss'}`}>
                                   {isPnlUp ? '+' : ''}
                                   {h.unrealizedPnlPercent.toFixed(2)}%
                                 </div>
@@ -734,6 +1040,49 @@ export function PortfolioWorkspace() {
                           );
                         })}
                       </tbody>
+                      <tfoot className="border-t border-line bg-surface-subtle/60 text-xs font-semibold">
+                        <tr>
+                          <td className="px-4 py-3 text-fg" colSpan={2}>
+                            Total ({filteredHoldings.length}{' '}
+                            {filteredHoldings.length === 1 ? 'holding' : 'holdings'})
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono text-fg-muted tabular-nums">
+                            Cost{' '}
+                            {formatMoney(filteredTotals.investedMinor, {
+                              currency: portfolio.currency,
+                            })}
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono text-fg tabular-nums">
+                            <div>
+                              {formatMoney(filteredTotals.currentValueMinor, {
+                                currency: portfolio.currency,
+                              })}
+                            </div>
+                            <div className="text-[11px] font-normal text-fg-muted">
+                              {filteredTotals.weightPercent.toFixed(1)}%
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-right font-mono tabular-nums">
+                            <AmountText
+                              minorUnits={filteredTotals.unrealizedPnlMinor}
+                              currency={portfolio.currency}
+                              showSign
+                              className="text-xs font-semibold"
+                            />
+                            <div
+                              className={
+                                filteredTotals.unrealizedPnlPercent >= 0
+                                  ? 'text-[11px] text-gain'
+                                  : 'text-[11px] text-loss'
+                              }
+                            >
+                              {filteredTotals.unrealizedPnlPercent >= 0 ? '+' : ''}
+                              {filteredTotals.unrealizedPnlPercent.toFixed(2)}%
+                            </div>
+                          </td>
+                          <td colSpan={2} />
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
 
@@ -749,7 +1098,7 @@ export function PortfolioWorkspace() {
                               <div className="truncate text-xs text-fg-muted">
                                 {h.name} · {ASSET_TYPE_LABELS[h.assetType]}
                                 {h.isStalePrice ? (
-                                  <span className="text-amber-400"> · Stale</span>
+                                  <span className="text-warning"> · Stale</span>
                                 ) : null}
                               </div>
                             </Link>
@@ -757,11 +1106,7 @@ export function PortfolioWorkspace() {
                               <div className="text-sm font-semibold text-fg">
                                 {formatMoney(h.currentValueMinor, { currency: h.currency })}
                               </div>
-                              <div
-                                className={`text-xs ${
-                                  isPnlUp ? 'text-emerald-400' : 'text-rose-400'
-                                }`}
-                              >
+                              <div className={`text-xs ${isPnlUp ? 'text-gain' : 'text-loss'}`}>
                                 {isPnlUp ? '+' : ''}
                                 {h.unrealizedPnlPercent.toFixed(2)}%
                               </div>
@@ -825,7 +1170,7 @@ export function PortfolioWorkspace() {
                             <div className="text-fg-muted">{g.name}</div>
                           </div>
                           <div className="text-right font-mono tabular-nums">
-                            <div className="font-medium text-emerald-400">
+                            <div className="font-medium text-gain">
                               +{g.unrealizedPnlPercent.toFixed(2)}%
                             </div>
                             <div className="text-fg-muted">
@@ -855,7 +1200,7 @@ export function PortfolioWorkspace() {
                             <div className="text-fg-muted">{l.name}</div>
                           </div>
                           <div className="text-right font-mono tabular-nums">
-                            <div className="font-medium text-rose-400">
+                            <div className="font-medium text-loss">
                               {l.unrealizedPnlPercent.toFixed(2)}%
                             </div>
                             <div className="text-fg-muted">
@@ -950,7 +1295,7 @@ export function PortfolioWorkspace() {
 
           {/* Educational Disclaimer Footer */}
           <p className="flex items-center gap-1.5 pt-2 text-xs text-fg-muted">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
             <span>{INVESTMENT_DISCLAIMER}</span>
           </p>
         </>
