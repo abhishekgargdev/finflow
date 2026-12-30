@@ -198,7 +198,15 @@ export function ImportWizard({
     setStep(3);
   };
 
-  const handleCellEdit = (rowNumber: number, header: string, nextValue: string) => {
+  const handleCellEdit = (
+    rowNumber: number,
+    header: string,
+    nextValue: string,
+    fieldKey?: string,
+  ) => {
+    if (fieldKey && !mapping[fieldKey]) {
+      setMapping((prev) => ({ ...prev, [fieldKey]: header }));
+    }
     setRows((prev) =>
       prev.map((r) =>
         r.rowNumber === rowNumber ? { ...r, cells: { ...r.cells, [header]: nextValue } } : r,
@@ -212,9 +220,12 @@ export function ImportWizard({
               if (r.rowNumber !== rowNumber) return r;
               const updatedCells = { ...r.cells, [header]: nextValue };
               const updatedMapped = { ...r.mappedValues };
-              for (const [fieldKey, mappedHeader] of Object.entries(mapping)) {
+              if (fieldKey) {
+                updatedMapped[fieldKey] = nextValue;
+              }
+              for (const [key, mappedHeader] of Object.entries(mapping)) {
                 if (mappedHeader === header) {
-                  updatedMapped[fieldKey] = nextValue;
+                  updatedMapped[key] = nextValue;
                 }
               }
               return { ...r, cells: updatedCells, mappedValues: updatedMapped };
@@ -578,6 +589,8 @@ export function ImportWizard({
                   rows={validation.rows}
                   summary={validation.summary}
                   skippedRowNumbers={skippedRows}
+                  existingAccounts={validation.existingAccounts}
+                  existingCategories={validation.existingCategories}
                   isValidating={validateMutation.isPending}
                   isAiReviewing={aiReviewMutation.isPending}
                   aiReviewResult={aiReviewResult}

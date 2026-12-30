@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
   RefreshCw,
   SkipForward,
   Sparkles,
@@ -13,8 +14,10 @@ import {
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { IMPORT_COLUMN_DEFINITIONS, type ImportEntityType } from '@/constants/import-export';
 import { cn } from '@/lib/utils';
+import { getImportFieldOptions, hasImportFieldDropdown } from '../field-options';
 import type {
   AiReviewResponseDTO,
   AiReviewSuggestion,
@@ -35,10 +38,12 @@ interface WizardStepPreviewProps {
     duplicateCount: number;
   };
   skippedRowNumbers: ReadonlySet<number>;
+  existingAccounts?: ReadonlyArray<{ id: string; name: string; type: string; currency: string }>;
+  existingCategories?: ReadonlyArray<{ id: string; name: string; type: string }>;
   isValidating: boolean;
   isAiReviewing?: boolean;
   aiReviewResult?: AiReviewResponseDTO | null;
-  onCellEdit: (rowNumber: number, header: string, nextValue: string) => void;
+  onCellEdit: (rowNumber: number, header: string, nextValue: string, fieldKey?: string) => void;
   onToggleSkipRow: (rowNumber: number) => void;
   onSkipAllErrorRows: () => void;
   onRevalidate: () => void;
@@ -55,6 +60,8 @@ export function WizardStepPreview({
   rows,
   summary,
   skippedRowNumbers,
+  existingAccounts = [],
+  existingCategories = [],
   isValidating,
   isAiReviewing = false,
   aiReviewResult = null,
@@ -300,8 +307,9 @@ export function WizardStepPreview({
       ) : null}
 
       <p className="text-xs text-fg-muted">
-        Click any cell to edit inline, then press Re-validate. Showing up to 100 rows in preview (
-        {filteredRows.length} matching).
+        Click any cell to edit inline (dropdowns appear for fixed-value, account, and category
+        fields), then press Re-validate. Showing up to 100 rows in preview ({filteredRows.length}{' '}
+        matching).
       </p>
 
       {/* Desktop responsive table */}
@@ -367,42 +375,86 @@ export function WizardStepPreview({
                       const issue = row.issues.find((i) => i.field === col.key);
                       const isEditing =
                         editingCell?.row === row.rowNumber && editingCell?.field === col.key;
+                      const showDropdownHint = hasImportFieldDropdown(targetType, col);
+                      const fieldOptions = isEditing
+                        ? getImportFieldOptions(
+                            targetType,
+                            col,
+                            {
+                              existingAccounts,
+                              existingCategories,
+                              rowValues: row.mappedValues,
+                            },
+                            value,
+                          )
+                        : null;
 
                       return (
                         <td
                           key={col.key}
                           className={cn(
                             'max-w-[220px] px-2.5 py-1.5 align-top',
+                            isEditing && 'min-w-[160px]',
                             issue?.severity === 'error' && 'bg-loss-soft/40',
                             issue?.severity === 'warning' && 'bg-warning-soft/30',
                           )}
                         >
                           {isEditing ? (
-                            <Input
-                              autoFocus
-                              value={value}
-                              onChange={(e) =>
-                                onCellEdit(row.rowNumber, mappedHeader, e.target.value)
-                              }
-                              onBlur={() => setEditingCell(null)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === 'Escape') {
-                                  setEditingCell(null);
+                            fieldOptions ? (
+                              <Select
+                                autoFocus
+                                aria-label={`Edit ${col.label} for row ${row.rowNumber}`}
+                                value={value}
+                                placeholder={fieldOptions.placeholder}
+                                options={fieldOptions.options}
+                                onChange={(e) =>
+                                  onCellEdit(row.rowNumber, mappedHeader, e.target.value, col.key)
                                 }
-                              }}
-                              className="h-8 min-h-0 rounded-lg px-2 text-xs"
-                            />
+                                onBlur={() => setEditingCell(null)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === 'Escape') {
+                                    setEditingCell(null);
+                                  }
+                                }}
+                                className="h-8 min-h-0 min-w-[140px] rounded-lg py-0 pr-8 pl-2 text-xs"
+                              />
+                            ) : (
+                              <Input
+                                autoFocus
+                                aria-label={`Edit ${col.label} for row ${row.rowNumber}`}
+                                value={value}
+                                onChange={(e) =>
+                                  onCellEdit(row.rowNumber, mappedHeader, e.target.value, col.key)
+                                }
+                                onBlur={() => setEditingCell(null)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === 'Escape') {
+                                    setEditingCell(null);
+                                  }
+                                }}
+                                className="h-8 min-h-0 rounded-lg px-2 text-xs"
+                              />
+                            )
                           ) : (
                             <button
                               type="button"
                               disabled={isSkipped}
                               onClick={() => setEditingCell({ row: row.rowNumber, field: col.key })}
-                              className="w-full cursor-text truncate rounded px-1 py-1 text-left hover:bg-surface"
-                              title={value || 'Click to edit'}
+                              className={cn(
+                                'flex w-full items-center justify-between gap-1 rounded px-1 py-1 text-left hover:bg-surface',
+                                showDropdownHint ? 'cursor-pointer' : 'cursor-text',
+                              )}
+                              title={
+                                value
+                                  ? `${value} (${showDropdownHint ? 'Click to select' : 'Click to edit'})`
+                                  : showDropdownHint
+                                    ? 'Click to select'
+                                    : 'Click to edit'
+                              }
                             >
                               <span
                                 className={cn(
-                                  'block truncate',
+                                  'min-w-0 truncate',
                                   (col.dataType === 'money' || col.dataType === 'number') &&
                                     'tabular-nums',
                                   !value && 'text-fg-muted italic',
@@ -410,6 +462,12 @@ export function WizardStepPreview({
                               >
                                 {value || '—'}
                               </span>
+                              {showDropdownHint && !isSkipped ? (
+                                <ChevronDown
+                                  className="h-3 w-3 shrink-0 text-fg-muted opacity-70"
+                                  aria-hidden="true"
+                                />
+                              ) : null}
                             </button>
                           )}
                           {issue ? (
