@@ -79,7 +79,7 @@ export function ExportStudio() {
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader>
+          <CardHeader className="flex-col items-stretch gap-1">
             <CardTitle>Custom Filtered Export</CardTitle>
             <CardDescription>
               Export styled Excel workbooks (frozen headers, currency formats, live SUM totals, and
@@ -194,7 +194,7 @@ export function ExportStudio() {
         </Card>
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex-col items-stretch gap-1">
             <CardTitle className="flex items-center gap-2">
               <Layers className="h-5 w-5 text-accent" aria-hidden="true" />
               Multi-Sheet Full Backup
@@ -235,7 +235,7 @@ export function ExportStudio() {
 
       {/* Download Sample Templates Grid */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex-col items-stretch gap-1">
           <CardTitle>Download Sample Templates (.xlsx)</CardTitle>
           <CardDescription>
             Pre-configured Excel templates populated with dropdown data validation from your own

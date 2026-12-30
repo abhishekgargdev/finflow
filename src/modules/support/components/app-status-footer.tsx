@@ -49,14 +49,14 @@ export function AppStatusFooter({ onOpenWhatsNew, onOpenFeedback }: AppStatusFoo
   return (
     <footer
       aria-label="Application status and version"
-      className="w-full max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 pb-24 md:pb-6 pt-3"
+      className="mx-auto w-full max-w-[1440px] px-3.5 pt-3 pb-24 sm:px-6 md:pr-24 md:pb-6 lg:px-8 lg:pr-24"
     >
-      <div className="border-t border-line pt-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-fg-muted">
+      <div className="flex flex-col gap-2 border-t border-line pt-3.5 text-xs text-fg-muted sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums">
           <button
             type="button"
             onClick={onOpenWhatsNew}
-            className="font-medium text-fg-secondary hover:text-accent transition-colors cursor-pointer"
+            className="cursor-pointer font-medium text-fg-secondary transition-colors hover:text-accent"
           >
             {APP_CONFIG.NAME} v{APP_CONFIG.VERSION}
           </button>
@@ -69,7 +69,7 @@ export function AppStatusFooter({ onOpenWhatsNew, onOpenFeedback }: AppStatusFoo
           <span
             className={cn(
               'inline-flex items-center gap-1.5 font-medium',
-              isOnline ? 'text-gain' : 'text-amber-500',
+              isOnline ? 'text-gain' : 'text-warning',
             )}
           >
             {isOnline ? (
@@ -82,19 +82,19 @@ export function AppStatusFooter({ onOpenWhatsNew, onOpenFeedback }: AppStatusFoo
         </div>
 
         <nav aria-label="Support links" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Link href={ROUTES.HELP} className="hover:text-fg transition-colors">
+          <Link href={ROUTES.HELP} className="transition-colors hover:text-fg">
             Help Center
           </Link>
           <span aria-hidden="true">·</span>
           <button
             type="button"
             onClick={onOpenFeedback}
-            className="hover:text-fg transition-colors cursor-pointer"
+            className="cursor-pointer transition-colors hover:text-fg"
           >
             Send Feedback
           </button>
           <span aria-hidden="true">·</span>
-          <Link href={ROUTES.CHANGELOG} className="hover:text-fg transition-colors">
+          <Link href={ROUTES.CHANGELOG} className="transition-colors hover:text-fg">
             Changelog
           </Link>
         </nav>

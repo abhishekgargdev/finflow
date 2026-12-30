@@ -93,12 +93,12 @@ export function FileDropzone({
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         className={cn(
-          'flex flex-col items-center justify-center rounded-2xl border border-dashed p-7 text-center transition-colors cursor-pointer',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+          'flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed p-7 text-center transition-colors',
+          'focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
           dragging
             ? 'border-accent bg-accent-soft'
             : 'border-line-strong bg-surface-subtle/50 hover:border-accent/60',
-          disabled && 'opacity-50 cursor-not-allowed',
+          disabled && 'cursor-not-allowed opacity-50',
         )}
       >
         <input
@@ -110,11 +110,11 @@ export function FileDropzone({
           onChange={(event) => validateAndApply(event.target.files)}
           className="sr-only"
         />
-        <div className="h-11 w-11 rounded-xl bg-accent-soft text-accent flex items-center justify-center mb-3">
+        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-accent-soft text-accent">
           <Upload className="h-5 w-5" aria-hidden="true" />
         </div>
         <p className="text-sm font-medium text-fg">Drop files here or click to browse</p>
-        <p className="text-xs text-fg-muted mt-1">{helperText}</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">{helperText}</p>
       </div>
 
       {error ? (
@@ -128,12 +128,12 @@ export function FileDropzone({
           {files.map((file, index) => (
             <li
               key={`${file.name}-${file.size}`}
-              className="flex items-center justify-between gap-3 rounded-xl bg-surface border border-line px-3.5 py-2.5 text-sm"
+              className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm"
             >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <FileSpreadsheet className="h-4 w-4 text-accent shrink-0" />
-                <span className="truncate text-fg font-medium">{file.name}</span>
-                <span className="text-xs text-fg-muted shrink-0 tabular-nums">
+              <span className="flex min-w-0 items-center gap-2.5">
+                <FileSpreadsheet className="h-4 w-4 shrink-0 text-accent" />
+                <span className="truncate font-medium text-fg">{file.name}</span>
+                <span className="shrink-0 text-xs text-fg-muted tabular-nums">
                   {(file.size / 1024).toFixed(1)} KB
                 </span>
               </span>
@@ -141,7 +141,7 @@ export function FileDropzone({
                 type="button"
                 onClick={() => removeFile(index)}
                 aria-label={`Remove ${file.name}`}
-                className="h-7 w-7 rounded-lg flex items-center justify-center text-fg-muted hover:text-loss hover:bg-loss-soft cursor-pointer"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-loss-soft hover:text-loss"
               >
                 <X className="h-3.5 w-3.5" />
               </button>

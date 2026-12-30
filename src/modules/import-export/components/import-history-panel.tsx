@@ -1,6 +1,6 @@
 'use client';
 
-import { FileSpreadsheet, History, RotateCcw } from 'lucide-react';
+import { FileSpreadsheet, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { EmptyState } from '@/components/common/empty-state';
@@ -62,7 +62,7 @@ export function ImportHistoryPanel({ onStartImport }: { onStartImport?: () => vo
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex-col items-stretch gap-1">
         <CardTitle>Import History</CardTitle>
         <CardDescription>
           Every spreadsheet import and JSON restore is audited. Undoing a job soft-deletes all
@@ -70,7 +70,7 @@ export function ImportHistoryPanel({ onStartImport }: { onStartImport?: () => vo
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="divide-y divide-line rounded-xl border border-line overflow-hidden">
+        <div className="divide-y divide-line overflow-hidden rounded-xl border border-line">
           {jobs.map((job) => {
             const statusTone =
               job.status === 'completed'
@@ -84,15 +84,15 @@ export function ImportHistoryPanel({ onStartImport }: { onStartImport?: () => vo
             return (
               <div
                 key={job.id}
-                className="p-4 bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-subtle/50 transition-colors"
+                className="flex flex-col justify-between gap-3 bg-surface p-4 transition-colors hover:bg-surface-subtle/50 sm:flex-row sm:items-center"
               >
-                <div className="flex items-start gap-3 min-w-0">
-                  <div className="h-9 w-9 rounded-xl bg-surface-subtle border border-line flex items-center justify-center shrink-0 text-accent">
+                <div className="flex min-w-0 items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-subtle text-accent">
                     <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-fg truncate">{job.fileName}</p>
-                    <p className="text-xs text-fg-muted mt-0.5 tabular-nums">
+                    <p className="truncate text-sm font-medium text-fg">{job.fileName}</p>
+                    <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
                       <span className="capitalize">{job.targetType}</span>
                       {' · '}
                       <span className="uppercase">{job.fileType}</span>
@@ -101,15 +101,17 @@ export function ImportHistoryPanel({ onStartImport }: { onStartImport?: () => vo
                       {' · '}
                       <span>{new Date(job.createdAt).toLocaleString()}</span>
                     </p>
-                    <p className="text-xs text-fg-secondary mt-1 tabular-nums">
+                    <p className="mt-1 text-xs text-fg-secondary tabular-nums">
                       {job.counts.imported} imported · {job.counts.overwritten} overwritten ·{' '}
                       {job.counts.skipped} skipped · {job.counts.failed} failed
-                      {job.undoneAt ? ` · Undone ${new Date(job.undoneAt).toLocaleDateString()}` : ''}
+                      {job.undoneAt
+                        ? ` · Undone ${new Date(job.undoneAt).toLocaleDateString()}`
+                        : ''}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
                   <Button
                     variant="outline"
                     size="sm"

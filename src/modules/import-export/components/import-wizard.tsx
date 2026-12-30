@@ -382,36 +382,39 @@ export function ImportWizard({
 
   return (
     <Card>
-      <CardHeader className="border-b border-line pb-4">
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-          <div>
+      <CardHeader className="flex-col items-stretch border-b border-line pb-4">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="min-w-0">
             <CardTitle>Guided Spreadsheet Import</CardTitle>
             <CardDescription>
               Upload Excel (.xlsx), CSV, or JSON files with live column mapping, AI data review &
               auto-fix, Zod validation, duplicate detection, and atomic balance updates.
             </CardDescription>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              loading={downloadTemplate.isPending}
-              onClick={() => downloadTemplate.mutate(targetType)}
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Download sample file
-            </Button>
-            {step > 1 ? (
+          {step > 1 ? (
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                loading={downloadTemplate.isPending}
+                onClick={() => downloadTemplate.mutate(targetType)}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Download sample file
+              </Button>
               <Button variant="ghost" size="sm" onClick={handleReset}>
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 Start over
               </Button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
 
         {/* Stepper */}
-        <ol className="grid grid-cols-3 gap-2 pt-4 sm:grid-cols-6" aria-label="Import steps">
+        <ol
+          className="grid w-full grid-cols-2 gap-2 pt-4 sm:grid-cols-3 lg:grid-cols-6"
+          aria-label="Import steps"
+        >
           {STEPS.map((s) => {
             const completed = step > s.id;
             const active = step === s.id;
@@ -419,16 +422,16 @@ export function ImportWizard({
               <li
                 key={s.id}
                 className={cn(
-                  'rounded-lg border px-2.5 py-2 text-xs transition-colors',
+                  'flex items-center justify-center rounded-xl border px-3 py-2 text-center text-xs whitespace-nowrap transition-colors',
                   active
-                    ? 'border-accent bg-accent-soft/20 font-semibold text-fg'
+                    ? 'border-accent bg-accent-soft/25 font-semibold text-accent'
                     : completed
                       ? 'border-gain/40 bg-gain-soft/20 font-medium text-gain'
-                      : 'border-line bg-surface-subtle/50 text-fg-muted',
+                      : 'border-line bg-surface-subtle/60 text-fg-muted',
                 )}
               >
                 <span className="mr-1.5 tabular-nums">{s.id}.</span>
-                {s.label}
+                <span>{s.label}</span>
               </li>
             );
           })}

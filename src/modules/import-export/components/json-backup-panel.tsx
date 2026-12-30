@@ -417,7 +417,7 @@ export function JsonBackupPanel() {
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <Card>
-        <CardHeader>
+        <CardHeader className="flex-col items-stretch gap-1">
           <CardTitle className="flex items-center gap-2">
             <DatabaseBackup className="h-5 w-5 text-accent" aria-hidden="true" />
             Download Full JSON Backup
@@ -446,7 +446,7 @@ export function JsonBackupPanel() {
       </Card>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex-col items-stretch gap-1">
           <CardTitle className="flex items-center gap-2">
             <Upload className="h-5 w-5 text-accent" aria-hidden="true" />
             Restore from JSON Backup
