@@ -154,7 +154,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
             </span>
             <span
               className={`inline-flex items-center gap-1 text-xs font-medium ${
-                isDayUp ? 'text-emerald-400' : 'text-rose-400'
+                isDayUp ? 'text-gain' : 'text-loss'
               }`}
             >
               {isDayUp ? (
@@ -166,7 +166,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
               {holding.dayChangePercent.toFixed(2)}% today
             </span>
             {holding.isStalePrice ? (
-              <span className="inline-flex items-center gap-1 font-sans text-xs text-amber-400">
+              <span className="inline-flex items-center gap-1 font-sans text-xs text-warning">
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{holding.staleReason ?? 'Stale cached quote'}</span>
               </span>
@@ -193,7 +193,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
             aria-label="Delete holding"
             onClick={() => setDeleteHoldingOpen(true)}
           >
-            <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+            <Trash2 className="h-3.5 w-3.5 text-loss" aria-hidden="true" />
           </Button>
         </div>
       </div>
@@ -378,7 +378,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
                     <td className="px-3 py-2.5 text-xs font-medium text-fg uppercase">
                       {tx.type}
                       {tx.linkedIncomeId ? (
-                        <span className="font-normal text-emerald-400 normal-case">
+                        <span className="font-normal text-gain normal-case">
                           {' '}
                           · Synced to Income
                         </span>
@@ -404,7 +404,7 @@ export function HoldingDetailWorkspace({ holdingId }: HoldingDetailWorkspaceProp
                         onClick={() => setDeleteTxId(tx.id)}
                       >
                         <Trash2
-                          className="h-3.5 w-3.5 text-fg-muted hover:text-rose-400"
+                          className="h-3.5 w-3.5 text-fg-muted hover:text-loss"
                           aria-hidden="true"
                         />
                       </Button>

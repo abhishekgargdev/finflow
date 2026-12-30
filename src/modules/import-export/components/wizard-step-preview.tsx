@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
 import { Select } from '@/components/ui/select';
 import { IMPORT_COLUMN_DEFINITIONS, type ImportEntityType } from '@/constants/import-export';
 import { cn } from '@/lib/utils';
@@ -74,6 +75,8 @@ export function WizardStepPreview({
   onDismissAiReview,
 }: WizardStepPreviewProps) {
   const [filter, setFilter] = useState<RowFilter>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [editingCell, setEditingCell] = useState<{ row: number; field: string } | null>(null);
   const [deselectedIds, setDeselectedIds] = useState<Set<string>>(new Set());
 
@@ -106,7 +109,9 @@ export function WizardStepPreview({
     return rows.filter((r) => r.status === 'valid');
   }, [rows, filter]);
 
-  const previewSlice = filteredRows.slice(0, 100);
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const previewSlice = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="space-y-5">
@@ -156,7 +161,10 @@ export function WizardStepPreview({
             <button
               key={id}
               type="button"
-              onClick={() => setFilter(id)}
+              onClick={() => {
+                setFilter(id);
+                setPage(1);
+              }}
               className={cn(
                 'h-8 cursor-pointer rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-colors',
                 filter === id
@@ -308,8 +316,8 @@ export function WizardStepPreview({
 
       <p className="text-xs text-fg-muted">
         Click any cell to edit inline (dropdowns appear for fixed-value, account, and category
-        fields), then press Re-validate. Showing up to 100 rows in preview ({filteredRows.length}{' '}
-        matching).
+        fields), then press Re-validate. Showing {filteredRows.length} matching{' '}
+        {filteredRows.length === 1 ? 'row' : 'rows'}.
       </p>
 
       {/* Desktop responsive table */}
@@ -498,6 +506,22 @@ export function WizardStepPreview({
             </tbody>
           </table>
         </div>
+        {filteredRows.length > pageSize ? (
+          <div className="px-3 pb-3">
+            <Pagination
+              page={safePage}
+              totalPages={totalPages}
+              totalItems={filteredRows.length}
+              pageSize={pageSize}
+              pageSizeOptions={[25, 50, 100]}
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   );

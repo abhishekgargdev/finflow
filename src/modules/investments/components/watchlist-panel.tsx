@@ -1,7 +1,7 @@
 'use client';
 
+import { Plus, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
-import { Bookmark, Plus, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
 import { Button } from '@/components/ui/button';
@@ -10,11 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SUPPORTED_CURRENCY_CODES, type CurrencyCode } from '@/constants/currencies';
-import {
-  ASSET_TYPE_LABELS,
-  LIVE_FEED_ASSET_TYPES,
-  type AssetType,
-} from '@/constants/investments';
+import { ASSET_TYPE_LABELS, LIVE_FEED_ASSET_TYPES, type AssetType } from '@/constants/investments';
 import { formatMoney } from '@/lib/money';
 import type { HoldingPrefill } from '@/modules/investments/components/holding-form-modal';
 import {
@@ -61,7 +57,7 @@ export function WatchlistPanel({ onAddAsHolding }: WatchlistPanelProps) {
   return (
     <div className="space-y-5">
       <Card className="p-4">
-        <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
+        <form onSubmit={handleAdd} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-6">
           <Input
             aria-label="Symbol"
             placeholder="Symbol (e.g. INFY, BTC)"
@@ -107,7 +103,7 @@ export function WatchlistPanel({ onAddAsHolding }: WatchlistPanelProps) {
       </Card>
 
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 3 }).map((_, idx) => (
             <Skeleton key={idx} className="h-28 rounded-xl" />
           ))}
@@ -122,16 +118,19 @@ export function WatchlistPanel({ onAddAsHolding }: WatchlistPanelProps) {
           description="Track Indian stocks (NSE/BSE), AMFI mutual fund scheme codes, crypto, or bullion prices live."
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {items.map((item) => {
             const q = item.quote;
             const isUp = (q?.changePercent ?? 0) >= 0;
             return (
-              <Card key={`${item.assetType}-${item.symbol}`} className="p-4 flex flex-col justify-between gap-3">
+              <Card
+                key={`${item.assetType}-${item.symbol}`}
+                className="flex flex-col justify-between gap-3 p-4"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-fg truncate">{item.symbol}</div>
-                    <div className="text-xs text-fg-muted truncate">
+                    <div className="truncate text-sm font-semibold text-fg">{item.symbol}</div>
+                    <div className="truncate text-xs text-fg-muted">
                       {item.name} · {item.exchange || ASSET_TYPE_LABELS[item.assetType]}
                     </div>
                   </div>
@@ -147,13 +146,15 @@ export function WatchlistPanel({ onAddAsHolding }: WatchlistPanelProps) {
 
                 <div className="flex items-end justify-between gap-2">
                   <div>
-                    <div className="text-lg font-semibold font-mono tabular-nums text-fg">
-                      {q ? formatMoney(q.priceMinor, { currency: q.currency }) : 'Quote unavailable'}
+                    <div className="font-mono text-lg font-semibold text-fg tabular-nums">
+                      {q
+                        ? formatMoney(q.priceMinor, { currency: q.currency })
+                        : 'Quote unavailable'}
                     </div>
                     {q ? (
                       <div
-                        className={`flex items-center gap-1 text-xs font-mono tabular-nums ${
-                          isUp ? 'text-emerald-400' : 'text-rose-400'
+                        className={`flex items-center gap-1 font-mono text-xs tabular-nums ${
+                          isUp ? 'text-gain' : 'text-loss'
                         }`}
                       >
                         {isUp ? (
@@ -166,7 +167,7 @@ export function WatchlistPanel({ onAddAsHolding }: WatchlistPanelProps) {
                           {q.changePercent.toFixed(2)}%
                         </span>
                         {q.isStale ? (
-                          <span className="text-amber-400 font-sans ml-1">· Stale</span>
+                          <span className="ml-1 font-sans text-warning">· Stale</span>
                         ) : null}
                       </div>
                     ) : null}

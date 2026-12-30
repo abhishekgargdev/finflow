@@ -49,9 +49,9 @@ export function HoldingAiDrawer({
             <Skeleton className="h-28 w-full rounded-xl" />
           </div>
         ) : error ? (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 space-y-3">
-            <div className="flex items-start gap-2 text-sm text-rose-300">
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-3 rounded-xl border border-loss/30 bg-loss-soft/20 p-4">
+            <div className="flex items-start gap-2 text-sm text-loss">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
             <Button size="sm" variant="secondary" onClick={onRetry}>
@@ -61,8 +61,8 @@ export function HoldingAiDrawer({
           </div>
         ) : analysis ? (
           <>
-            <div className="rounded-xl border border-line bg-surface-muted/40 p-4 space-y-1.5">
-              <p className="text-sm text-fg leading-relaxed">{analysis.summary}</p>
+            <div className="bg-surface-muted/40 space-y-1.5 rounded-xl border border-line p-4">
+              <p className="text-sm leading-relaxed text-fg">{analysis.summary}</p>
               <p className="text-[11px] text-fg-muted">
                 Source model: {analysis.provider} · {analysis.model}
               </p>
@@ -70,10 +70,10 @@ export function HoldingAiDrawer({
 
             <section className="space-y-2">
               <h4 className="flex items-center gap-2 text-xs font-semibold text-fg">
-                <Lightbulb className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                <Lightbulb className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 <span>Key Drivers & Reasons</span>
               </h4>
-              <ul className="space-y-1.5 text-sm text-fg-muted list-disc pl-5">
+              <ul className="list-disc space-y-1.5 pl-5 text-sm text-fg-muted">
                 {analysis.reasons.map((item, idx) => (
                   <li key={idx} className="leading-relaxed">
                     {item}
@@ -84,10 +84,10 @@ export function HoldingAiDrawer({
 
             <section className="space-y-2">
               <h4 className="flex items-center gap-2 text-xs font-semibold text-fg">
-                <ShieldAlert className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <ShieldAlert className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
                 <span>Risks to Consider</span>
               </h4>
-              <ul className="space-y-1.5 text-sm text-fg-muted list-disc pl-5">
+              <ul className="list-disc space-y-1.5 pl-5 text-sm text-fg-muted">
                 {analysis.risks.map((item, idx) => (
                   <li key={idx} className="leading-relaxed">
                     {item}
@@ -98,10 +98,10 @@ export function HoldingAiDrawer({
 
             <section className="space-y-2">
               <h4 className="flex items-center gap-2 text-xs font-semibold text-fg">
-                <Eye className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                <Eye className="h-3.5 w-3.5 text-gain" aria-hidden="true" />
                 <span>What to Watch Next</span>
               </h4>
-              <ul className="space-y-1.5 text-sm text-fg-muted list-disc pl-5">
+              <ul className="list-disc space-y-1.5 pl-5 text-sm text-fg-muted">
                 {analysis.whatToWatch.map((item, idx) => (
                   <li key={idx} className="leading-relaxed">
                     {item}
@@ -111,7 +111,7 @@ export function HoldingAiDrawer({
             </section>
 
             {analysis.headlinesUsed.length > 0 ? (
-              <section className="space-y-2 pt-3 border-t border-line">
+              <section className="space-y-2 border-t border-line pt-3">
                 <h4 className="text-xs font-semibold text-fg">Headlines Referenced</h4>
                 <div className="space-y-2">
                   {analysis.headlinesUsed.map((h, i) => (
@@ -131,7 +131,7 @@ export function HoldingAiDrawer({
           </>
         ) : null}
 
-        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2.5 text-xs text-amber-300">
+        <div className="rounded-xl border border-warning/30 bg-warning-soft/15 px-3.5 py-2.5 text-xs text-warning">
           {analysis?.disclaimer ?? INVESTMENT_DISCLAIMER}
         </div>
       </div>

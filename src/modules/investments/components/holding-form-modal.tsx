@@ -19,10 +19,7 @@ import {
   type SipFrequency,
 } from '@/constants/investments';
 import { isFixedReturnAsset } from '@/modules/investments/calculations';
-import {
-  useCreateHoldingMutation,
-  useUpdateHoldingMutation,
-} from '@/modules/investments/hooks';
+import { useCreateHoldingMutation, useUpdateHoldingMutation } from '@/modules/investments/hooks';
 import type { HoldingDTO } from '@/modules/investments/schema';
 
 export interface AccountOption {
@@ -112,7 +109,9 @@ export function HoldingFormModal({
 
   // SIP tracker config
   const [hasSip, setHasSip] = useState(Boolean(holding?.sip?.active));
-  const [sipAmountMinor, setSipAmountMinor] = useState<number>(holding?.sip?.amountMinor ?? 500_000);
+  const [sipAmountMinor, setSipAmountMinor] = useState<number>(
+    holding?.sip?.amountMinor ?? 500_000,
+  );
   const [sipFrequency, setSipFrequency] = useState<SipFrequency>(
     holding?.sip?.frequency ?? 'monthly',
   );
@@ -155,7 +154,10 @@ export function HoldingFormModal({
     }
 
     const parsedLoss = lossThreshold.trim() ? Number(lossThreshold) : null;
-    if (parsedLoss !== null && (!Number.isFinite(parsedLoss) || parsedLoss < 1 || parsedLoss > 95)) {
+    if (
+      parsedLoss !== null &&
+      (!Number.isFinite(parsedLoss) || parsedLoss < 1 || parsedLoss > 95)
+    ) {
       setFormError('Loss alert threshold must be between 1% and 95%.');
       return;
     }
@@ -229,12 +231,12 @@ export function HoldingFormModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {formError ? (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+          <div className="rounded-xl border border-loss/30 bg-loss-soft/20 px-3 py-2 text-xs text-loss">
             {formError}
           </div>
         ) : null}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <FieldWrapper label="Asset Type" htmlFor="inv-asset-type" required>
             <Select
               id="inv-asset-type"
@@ -286,7 +288,7 @@ export function HoldingFormModal({
           </FieldWrapper>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="sm:col-span-2">
             <FieldWrapper label="Holding Name" htmlFor="inv-name" required>
               <Input
@@ -310,9 +312,13 @@ export function HoldingFormModal({
         </div>
 
         {!isEdit ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FieldWrapper
-              label={assetType === 'gold' || assetType === 'silver' ? 'Quantity (grams)' : 'Quantity / Units'}
+              label={
+                assetType === 'gold' || assetType === 'silver'
+                  ? 'Quantity (grams)'
+                  : 'Quantity / Units'
+              }
               htmlFor="inv-qty"
               required
             >
@@ -354,9 +360,11 @@ export function HoldingFormModal({
         ) : null}
 
         {isFixed ? (
-          <div className="rounded-xl border border-line bg-surface-muted/30 p-3.5 space-y-3">
-            <div className="text-xs font-semibold text-fg">Fixed-Return Schedule (No Live Feed)</div>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="bg-surface-muted/30 space-y-3 rounded-xl border border-line p-3.5">
+            <div className="text-xs font-semibold text-fg">
+              Fixed-Return Schedule (No Live Feed)
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
               <FieldWrapper label="Annual Rate (%)" htmlFor="inv-fr-rate" required>
                 <Input
                   id="inv-fr-rate"
@@ -412,10 +420,12 @@ export function HoldingFormModal({
         ) : null}
 
         {/* SIP Tracker */}
-        <div className="rounded-xl border border-line bg-surface-muted/30 p-3.5 space-y-3">
-          <label className="flex items-center justify-between gap-3 cursor-pointer">
+        <div className="bg-surface-muted/30 space-y-3 rounded-xl border border-line p-3.5">
+          <label className="flex cursor-pointer items-center justify-between gap-3">
             <div>
-              <span className="text-xs font-semibold text-fg block">Enable SIP Tracker & Reminders</span>
+              <span className="block text-xs font-semibold text-fg">
+                Enable SIP Tracker & Reminders
+              </span>
               <span className="text-[11px] text-fg-muted">
                 Receive upcoming SIP due alerts and quick one-click installment logging
               </span>
@@ -428,7 +438,7 @@ export function HoldingFormModal({
             />
           </label>
           {hasSip ? (
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-line">
+            <div className="grid grid-cols-1 gap-3 border-t border-line pt-2 sm:grid-cols-4">
               <FieldWrapper label="SIP Amount" htmlFor="inv-sip-amt">
                 <MoneyInput
                   id="inv-sip-amt"
@@ -472,7 +482,7 @@ export function HoldingFormModal({
         </div>
 
         {/* Account, Loss Alert & Auto-Post Income */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FieldWrapper label="Linked Account" htmlFor="inv-account">
             <Select
               id="inv-account"
@@ -502,8 +512,8 @@ export function HoldingFormModal({
           </FieldWrapper>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 text-xs text-fg-muted">
-          <label className="inline-flex items-center gap-2 cursor-pointer">
+        <div className="flex flex-col gap-3 text-xs text-fg-muted sm:flex-row sm:items-center">
+          <label className="inline-flex cursor-pointer items-center gap-2">
             <input
               type="checkbox"
               checked={autoPostIncome}
@@ -513,7 +523,7 @@ export function HoldingFormModal({
             <span>Auto-post dividends & interest to personal Income</span>
           </label>
           {!isEdit && accountId ? (
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+            <label className="inline-flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={syncAccountBalance}
@@ -535,7 +545,7 @@ export function HoldingFormModal({
           />
         </FieldWrapper>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
+        <div className="flex items-center justify-end gap-2 border-t border-line pt-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>

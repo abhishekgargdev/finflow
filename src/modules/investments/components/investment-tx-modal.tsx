@@ -46,9 +46,7 @@ export function InvestmentTxModal({
   const [type, setType] = useState<InvestmentTransactionType>(defaultType);
   const [quantity, setQuantity] = useState(
     defaultType === 'sip' && holding.sip && holding.currentPriceMinor > 0
-      ? String(
-          Math.round((holding.sip.amountMinor / holding.currentPriceMinor) * 10_000) / 10_000,
-        )
+      ? String(Math.round((holding.sip.amountMinor / holding.currentPriceMinor) * 10_000) / 10_000)
       : '1',
   );
   const [price, setPrice] = useState<number>(
@@ -80,7 +78,9 @@ export function InvestmentTxModal({
       return;
     }
     if (price <= 0) {
-      setFormError(isPayout ? 'Payout amount must be greater than zero.' : 'Unit price must be > 0.');
+      setFormError(
+        isPayout ? 'Payout amount must be greater than zero.' : 'Unit price must be > 0.',
+      );
       return;
     }
 
@@ -113,12 +113,12 @@ export function InvestmentTxModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {formError ? (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+          <div className="rounded-xl border border-loss/30 bg-loss-soft/20 px-3 py-2 text-xs text-loss">
             {formError}
           </div>
         ) : null}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FieldWrapper label="Transaction Type" htmlFor="inv-tx-type" required>
             <Select
               id="inv-tx-type"
@@ -145,7 +145,7 @@ export function InvestmentTxModal({
           </FieldWrapper>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {!isPayout ? (
             <FieldWrapper label="Quantity" htmlFor="inv-tx-qty" required>
               <Input
@@ -200,7 +200,7 @@ export function InvestmentTxModal({
         {accountId ? (
           <div className="space-y-2 text-xs text-fg-muted">
             {isPayout ? (
-              <label className="flex items-center gap-2 cursor-pointer">
+              <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={postToIncome}
@@ -210,7 +210,7 @@ export function InvestmentTxModal({
                 <span>Auto-post net payout to Income & credit account balance</span>
               </label>
             ) : (
-              <label className="flex items-center gap-2 cursor-pointer">
+              <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={syncAccountBalance}
@@ -237,7 +237,7 @@ export function InvestmentTxModal({
           />
         </FieldWrapper>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
+        <div className="flex items-center justify-end gap-2 border-t border-line pt-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>
             Cancel
           </Button>

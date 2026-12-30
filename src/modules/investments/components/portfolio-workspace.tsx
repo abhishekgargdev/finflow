@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Pagination } from '@/components/ui/pagination';
 import { Select } from '@/components/ui/select';
 import { ChartSkeleton, StatCardSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
@@ -112,6 +113,8 @@ export function PortfolioWorkspace() {
   const [kindFilter, setKindFilter] = useState<InstrumentKindFilter>('all');
   const [sortKey, setSortKey] = useState<HoldingSortKey>('value');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [holdingsPage, setHoldingsPage] = useState(1);
+  const [holdingsPageSize, setHoldingsPageSize] = useState(10);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [prefill, setPrefill] = useState<HoldingPrefill | null>(null);
@@ -215,6 +218,7 @@ export function PortfolioWorkspace() {
   );
 
   const toggleSort = (key: HoldingSortKey) => {
+    setHoldingsPage(1);
     if (sortKey === key) {
       setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
     } else {
@@ -272,6 +276,17 @@ export function PortfolioWorkspace() {
       weightPercent,
     };
   }, [filteredHoldings]);
+
+  const holdingsTotalPages = Math.max(1, Math.ceil(filteredHoldings.length / holdingsPageSize));
+  const safeHoldingsPage = Math.min(holdingsPage, holdingsTotalPages);
+  const pagedHoldings = useMemo(
+    () =>
+      filteredHoldings.slice(
+        (safeHoldingsPage - 1) * holdingsPageSize,
+        safeHoldingsPage * holdingsPageSize,
+      ),
+    [filteredHoldings, safeHoldingsPage, holdingsPageSize],
+  );
 
   const movers = useMemo(() => {
     if (!portfolio) return [];
@@ -805,7 +820,10 @@ export function PortfolioWorkspace() {
                   />
                   <Input
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setHoldingsPage(1);
+                    }}
                     placeholder="Search symbol, fund name, or exchange..."
                     className="pl-9"
                   />
@@ -822,7 +840,10 @@ export function PortfolioWorkspace() {
                       <button
                         key={id}
                         type="button"
-                        onClick={() => setKindFilter(id)}
+                        onClick={() => {
+                          setKindFilter(id);
+                          setHoldingsPage(1);
+                        }}
                         className={cn(
                           'h-8 cursor-pointer rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-colors',
                           kindFilter === id
@@ -838,7 +859,10 @@ export function PortfolioWorkspace() {
                     <Select
                       aria-label="Filter by asset class"
                       value={assetFilter}
-                      onChange={(e) => setAssetFilter(e.target.value)}
+                      onChange={(e) => {
+                        setAssetFilter(e.target.value);
+                        setHoldingsPage(1);
+                      }}
                       options={ASSET_FILTER_OPTIONS}
                     />
                   </div>
@@ -936,7 +960,7 @@ export function PortfolioWorkspace() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line text-sm">
-                        {filteredHoldings.map((h) => {
+                        {pagedHoldings.map((h) => {
                           const isDayUp = h.dayChangePercent >= 0;
                           const isPnlUp = h.unrealizedPnlMinor >= 0;
                           return (
@@ -1088,7 +1112,7 @@ export function PortfolioWorkspace() {
 
                   {/* Mobile Cards */}
                   <div className="divide-y divide-line md:hidden">
-                    {filteredHoldings.map((h) => {
+                    {pagedHoldings.map((h) => {
                       const isPnlUp = h.unrealizedPnlMinor >= 0;
                       return (
                         <div key={h.id} className="space-y-2.5 p-4">
@@ -1138,6 +1162,22 @@ export function PortfolioWorkspace() {
                       );
                     })}
                   </div>
+
+                  {filteredHoldings.length > holdingsPageSize ? (
+                    <div className="px-4 pb-4">
+                      <Pagination
+                        page={safeHoldingsPage}
+                        totalPages={holdingsTotalPages}
+                        totalItems={filteredHoldings.length}
+                        pageSize={holdingsPageSize}
+                        onPageChange={setHoldingsPage}
+                        onPageSizeChange={(nextSize) => {
+                          setHoldingsPageSize(nextSize);
+                          setHoldingsPage(1);
+                        }}
+                      />
+                    </div>
+                  ) : null}
                 </Card>
               )}
             </div>
