@@ -2,6 +2,7 @@ import mongoose, { type ClientSession, type QueryFilter } from 'mongoose';
 import type { LoanDirection, LoanStatus } from '@/constants/loans';
 import { BaseRepository } from '@/lib/base-repository';
 import { connectToDatabase } from '@/lib/mongoose';
+import { normalizeCounterpartyKey } from '@/modules/loans/calculations';
 import {
   LoanModel,
   LoanNotificationModel,
@@ -10,7 +11,6 @@ import {
   type LoanNotificationDocument,
   type LoanPaymentDocument,
 } from '@/modules/loans/model';
-import { normalizeCounterpartyKey } from '@/modules/loans/calculations';
 
 function escapeRegex(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -91,7 +91,7 @@ export class LoanRepository extends BaseRepository<LoanDocument> {
     return LoanModel.findOneAndUpdate(
       { _id: loanId, userId, deletedAt: null },
       { $set: { status, ...extra } },
-      { new: true, session },
+      { returnDocument: 'after', session },
     )
       .lean<LoanDocument | null>()
       .exec();
@@ -155,7 +155,7 @@ export class LoanPaymentRepository {
   ): Promise<LoanPaymentDocument> {
     await connectToDatabase();
     const [created] = await LoanPaymentModel.create([{ ...payload, deletedAt: null }], { session });
-    return created.toObject() as LoanPaymentDocument;
+    return created.toObject();
   }
 
   async softDelete(
@@ -191,7 +191,7 @@ export class LoanNotificationRepository {
     await connectToDatabase();
     try {
       const [doc] = await LoanNotificationModel.create([payload]);
-      return { created: true, doc: doc.toObject() as LoanNotificationDocument };
+      return { created: true, doc: doc.toObject() };
     } catch (error) {
       const code = (error as { code?: number })?.code;
       if (code === 11000) {

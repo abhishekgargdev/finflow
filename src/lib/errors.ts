@@ -1,6 +1,6 @@
+import { ZodError } from 'zod';
 import { ERROR_CODES, HTTP_STATUS, type ErrorCode } from '@/constants/errors';
 import { getLocalizedErrorMessage } from '@/lib/i18n';
-import { ZodError } from 'zod';
 
 /**
  * Base application error carrying a stable domain error code and HTTP status.
@@ -108,10 +108,27 @@ export function normalizeError(error: unknown): AppError {
     return new ValidationError('Request validation failed', { fields: fieldErrors });
   }
 
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const mongoCode = (error as { code?: unknown }).code;
-    if (mongoCode === 11000) {
+  if (typeof error === 'object' && error !== null) {
+    const errRecord = error as {
+      code?: unknown;
+      name?: unknown;
+      path?: unknown;
+      errors?: Record<string, { message?: unknown }>;
+    };
+    if (errRecord.code === 11000) {
       return new ConflictError('A record with this unique value already exists');
+    }
+    if (errRecord.name === 'CastError') {
+      const field = typeof errRecord.path === 'string' && errRecord.path ? errRecord.path : 'id';
+      return new ValidationError(`Invalid ${field} format`, { field });
+    }
+    if (errRecord.name === 'ValidationError' && errRecord.errors) {
+      const fields: Record<string, string[]> = {};
+      for (const [key, detail] of Object.entries(errRecord.errors)) {
+        const msg = typeof detail?.message === 'string' ? detail.message : 'Invalid value';
+        fields[key] = [msg];
+      }
+      return new ValidationError('Validation failed', { fields });
     }
   }
 

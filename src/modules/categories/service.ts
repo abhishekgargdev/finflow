@@ -81,9 +81,7 @@ function isStandaloneReplicaSetError(error: unknown): boolean {
  * Executes work inside a MongoDB ACID transaction on replica sets, falling back cleanly
  * on standalone local MongoDB nodes so development environments never fail.
  */
-async function runTransactional<T>(
-  work: (session?: ClientSession) => Promise<T>,
-): Promise<T> {
+async function runTransactional<T>(work: (session?: ClientSession) => Promise<T>): Promise<T> {
   try {
     return await withTransaction((session) => work(session));
   } catch (error) {
@@ -175,10 +173,7 @@ export const categoriesService = {
     };
   },
 
-  async getCategoryTree(
-    userId: string,
-    query: CategoryTreeQuery,
-  ): Promise<CategoryTreeResponse> {
+  async getCategoryTree(userId: string, query: CategoryTreeQuery): Promise<CategoryTreeResponse> {
     const { monthKey, startUtc, endUtc } = resolveMonthWindowUtc(query.month);
     const cacheable = !query.type && !query.includeArchived;
     const cacheKey = CACHE_KEYS.CATEGORY_TREE(userId, monthKey);
@@ -223,9 +218,7 @@ export const categoriesService = {
     ]);
 
     const dto = mapCategoryDto(doc);
-    const childDtos = allForType
-      .filter((item) => item.parentId === dto.id)
-      .map(mapCategoryDto);
+    const childDtos = allForType.filter((item) => item.parentId === dto.id).map(mapCategoryDto);
 
     const childNodes: CategoryTreeNode[] = childDtos.map((child) => {
       const agg = monthlyTotals.get(child.id) ?? { spentMinor: 0, transactionCount: 0 };
@@ -343,9 +336,7 @@ export const categoriesService = {
           categoryId,
         );
         if (duplicate) {
-          throw new ConflictError(
-            `A ${existing.type} category named "${trimmed}" already exists`,
-          );
+          throw new ConflictError(`A ${existing.type} category named "${trimmed}" already exists`);
         }
       }
       updateSet.name = trimmed;
@@ -401,10 +392,7 @@ export const categoriesService = {
    * Atomically merges sourceCategory into targetCategory inside a MongoDB transaction,
    * re-assigning all linked transactions and safely reparenting any subcategories.
    */
-  async mergeCategories(
-    userId: string,
-    input: MergeCategoriesInput,
-  ): Promise<MergeCategoryResult> {
+  async mergeCategories(userId: string, input: MergeCategoriesInput): Promise<MergeCategoryResult> {
     const result = await runTransactional(async (session) => {
       const [source, target] = await Promise.all([
         categoryRepository.findById(userId, input.sourceCategoryId, { session }),
@@ -419,7 +407,9 @@ export const categoriesService = {
       }
 
       if (target.parentId === String(source._id)) {
-        throw new ValidationError('Cannot merge a parent category directly into its own subcategory');
+        throw new ValidationError(
+          'Cannot merge a parent category directly into its own subcategory',
+        );
       }
 
       const childCount = await categoryRepository.countChildren(
@@ -492,7 +482,9 @@ export const categoriesService = {
 
     if (options.reassignToCategoryId) {
       if (options.reassignToCategoryId === categoryId) {
-        throw new ValidationError('Replacement category must be different from the deleted category');
+        throw new ValidationError(
+          'Replacement category must be different from the deleted category',
+        );
       }
       const merged = await this.mergeCategories(userId, {
         sourceCategoryId: categoryId,
@@ -625,7 +617,7 @@ export const categoriesService = {
     }
 
     await runTransactional(async (session) => {
-      await tagRepository.detachTagFromTransactions(userId, tagId, session);
+      await tagRepository.detachTagFromTransactions(userId, tagId, session, existing.name);
       await tagRepository.softDeleteById(userId, tagId, session);
     });
 

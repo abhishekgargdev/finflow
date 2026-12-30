@@ -42,7 +42,12 @@ class HoldingRepository extends BaseRepository<HoldingDocument> {
       filter.$or = [{ symbol: regex }, { name: regex }, { exchange: regex }, { notes: regex }];
     }
 
-    return this.model.find(filter).sort({ createdAt: -1 }).limit(500).lean<HoldingDocument[]>().exec();
+    return this.model
+      .find(filter)
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .lean<HoldingDocument[]>()
+      .exec();
   }
 
   async findAllActiveAcrossUsers(limit = 500): Promise<HoldingDocument[]> {
@@ -159,7 +164,7 @@ class WatchlistRepository {
         symbols: [item],
         deletedAt: null,
       });
-      return created.toObject() as WatchlistDocument;
+      return created.toObject();
     }
 
     const filtered = existing.symbols.filter(
@@ -168,7 +173,7 @@ class WatchlistRepository {
     existing.symbols = [item, ...filtered];
     existing.deletedAt = null;
     await existing.save();
-    return existing.toObject() as WatchlistDocument;
+    return existing.toObject();
   }
 
   async removeSymbol(userId: string, symbol: string): Promise<WatchlistDocument | null> {
@@ -176,7 +181,7 @@ class WatchlistRepository {
     return WatchlistModel.findOneAndUpdate(
       { userId, deletedAt: null },
       { $pull: { symbols: { symbol: symbol.toUpperCase() } } },
-      { new: true },
+      { returnDocument: 'after' },
     )
       .lean<WatchlistDocument>()
       .exec();

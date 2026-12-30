@@ -335,18 +335,51 @@ export class TagRepository extends BaseRepository<TagDocument> {
     userId: string,
     tagId: string,
     session?: ClientSession,
+    tagName?: string,
   ): Promise<void> {
     await connectToDatabase();
-    const collection = mongoose.connection.collection<{
+    const opts = session ? { session } : undefined;
+    const txCollection = mongoose.connection.collection<{
       userId: string;
       tagIds: string[];
       deletedAt: Date | null;
     }>('transactions');
-    await collection.updateMany(
-      { userId, tagIds: tagId, deletedAt: null },
-      { $pull: { tagIds: tagId } },
-      session ? { session } : undefined,
-    );
+    const ops: Array<Promise<unknown>> = [
+      txCollection.updateMany(
+        { userId, tagIds: tagId, deletedAt: null },
+        { $pull: { tagIds: tagId } },
+        opts,
+      ),
+    ];
+
+    if (tagName && tagName.trim().length > 0) {
+      const normalized = tagName.trim().toLowerCase();
+      const candidates = Array.from(new Set([tagName.trim(), normalized]));
+      const expenseCollection = mongoose.connection.collection<{
+        userId: string;
+        tags: string[];
+        deletedAt: Date | null;
+      }>('expenses');
+      const incomeCollection = mongoose.connection.collection<{
+        userId: string;
+        tags: string[];
+        deletedAt: Date | null;
+      }>('incomes');
+      ops.push(
+        expenseCollection.updateMany(
+          { userId, tags: { $in: candidates }, deletedAt: null },
+          { $pull: { tags: { $in: candidates } } },
+          opts,
+        ),
+        incomeCollection.updateMany(
+          { userId, tags: { $in: candidates }, deletedAt: null },
+          { $pull: { tags: { $in: candidates } } },
+          opts,
+        ),
+      );
+    }
+
+    await Promise.all(ops);
   }
 }
 

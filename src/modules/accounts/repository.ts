@@ -22,7 +22,9 @@ export interface ExternalTransactionRecord {
   occurredAt: Date;
 }
 
-function buildAccountIdFilter(accountId: string): string | { $in: Array<string | mongoose.Types.ObjectId> } {
+function buildAccountIdFilter(
+  accountId: string,
+): string | { $in: Array<string | mongoose.Types.ObjectId> } {
   if (mongoose.Types.ObjectId.isValid(accountId)) {
     return { $in: [accountId, new mongoose.Types.ObjectId(accountId)] };
   }
@@ -97,7 +99,7 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
       .findOneAndUpdate(
         { _id: accountId, userId, deletedAt: null },
         { $inc: { currentBalance: Math.trunc(deltaMinor) } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .lean<AccountDocument>()
       .exec();
@@ -114,7 +116,7 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
       .findOneAndUpdate(
         { _id: accountId, userId, deletedAt: null },
         { $set: { currentBalance: Math.trunc(newBalanceMinor) } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .lean<AccountDocument>()
       .exec();

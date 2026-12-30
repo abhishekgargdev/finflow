@@ -194,7 +194,7 @@ export class ExpenseRepository extends BaseRepository<ExpenseDocument> {
       .findOneAndUpdate(
         { _id: id, userId, deletedAt: { $ne: null } },
         { $set: { deletedAt: null } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .lean<ExpenseDocument>()
       .exec();
@@ -505,10 +505,7 @@ export class BudgetRepository extends BaseRepository<BudgetDocument> {
       .exec();
   }
 
-  async findApplicableForCategory(
-    userId: string,
-    categoryId: string,
-  ): Promise<BudgetDocument[]> {
+  async findApplicableForCategory(userId: string, categoryId: string): Promise<BudgetDocument[]> {
     await connectToDatabase();
     return this.model
       .find({
