@@ -1,4 +1,10 @@
-import type { ClientSession, Model, QueryFilter, SortOrder as MongooseSortOrder, UpdateQuery } from 'mongoose';
+import type {
+  ClientSession,
+  Model,
+  QueryFilter,
+  SortOrder as MongooseSortOrder,
+  UpdateQuery,
+} from 'mongoose';
 import { PAGINATION_DEFAULTS } from '@/constants/app';
 import { ERROR_CODES, HTTP_STATUS } from '@/constants/errors';
 import { throwVersionConflict } from '@/lib/concurrency';
@@ -48,6 +54,7 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
   protected readonly allowedSortFields: ReadonlySet<string>;
   protected readonly defaultSortField: string;
   protected readonly requireWorkspace: boolean;
+  protected readonly hasWorkspaceField: boolean;
 
   constructor(
     model: Model<TDoc>,
@@ -59,7 +66,8 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
   ) {
     this.model = model;
     this.defaultSortField = options.defaultSortField ?? 'createdAt';
-    this.requireWorkspace = options.requireWorkspace ?? true;
+    this.hasWorkspaceField = Boolean(model.schema.path('workspaceId'));
+    this.requireWorkspace = options.requireWorkspace ?? this.hasWorkspaceField;
     this.allowedSortFields = new Set([
       'createdAt',
       'updatedAt',
@@ -102,9 +110,9 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
     return {
       ...cleanExtra,
       userId: scope.userId,
-      ...(scope.workspaceId ? { workspaceId: scope.workspaceId } : {}),
+      ...(this.hasWorkspaceField && scope.workspaceId ? { workspaceId: scope.workspaceId } : {}),
       ...(includeDeleted ? {} : { deletedAt: null }),
-    } as QueryFilter<TDoc>;
+    };
   }
 
   async findById(
@@ -113,12 +121,12 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
     options: { includeDeleted?: boolean; session?: ClientSession } = {},
   ): Promise<TDoc | null> {
     await connectToDatabase();
-    const filter = this.buildScopeFilter(
-      scopeInput,
-      { _id: id } as QueryFilter<TDoc>,
-      options.includeDeleted,
-    );
-    return this.model.findOne(filter).session(options.session ?? null).lean<TDoc>().exec();
+    const filter = this.buildScopeFilter(scopeInput, { _id: id }, options.includeDeleted);
+    return this.model
+      .findOne(filter)
+      .session(options.session ?? null)
+      .lean<TDoc>()
+      .exec();
   }
 
   async findPaginated(
@@ -192,14 +200,14 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
     const doc = new this.model({
       ...cleanPayload,
       userId: scope.userId,
-      ...(scope.workspaceId ? { workspaceId: scope.workspaceId } : {}),
+      ...(this.hasWorkspaceField && scope.workspaceId ? { workspaceId: scope.workspaceId } : {}),
       createdBy: scope.userId,
       updatedBy: scope.userId,
       deletedAt: null,
       version: 1,
     });
     const created = await doc.save(session ? { session } : undefined);
-    return created.toObject() as TDoc;
+    return created.toObject();
   }
 
   async updateById(
@@ -210,7 +218,7 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
   ): Promise<TDoc | null> {
     await connectToDatabase();
     const scope = this.resolveScope(scopeInput);
-    const filter = this.buildScopeFilter(scope, { _id: id } as QueryFilter<TDoc>);
+    const filter = this.buildScopeFilter(scope, { _id: id });
     const normalizedUpdate: UpdateQuery<TDoc> = {
       ...update,
       $set: {
@@ -221,7 +229,7 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
         ...((update as Record<string, unknown>).$inc as Record<string, unknown> | undefined),
         version: 1,
       },
-    } as UpdateQuery<TDoc>;
+    };
 
     return this.model
       .findOneAndUpdate(filter, normalizedUpdate, {
@@ -247,7 +255,7 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
   ): Promise<TDoc> {
     await connectToDatabase();
     const scope = this.resolveScope(scopeInput);
-    const baseFilter = this.buildScopeFilter(scope, { _id: id } as QueryFilter<TDoc>);
+    const baseFilter = this.buildScopeFilter(scope, { _id: id });
     const versionClause =
       expectedVersion === 1
         ? { $or: [{ version: 1 }, { version: { $exists: false } }] }
@@ -267,7 +275,7 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
         ...((update as Record<string, unknown>).$inc as Record<string, unknown> | undefined),
         version: 1,
       },
-    } as UpdateQuery<TDoc>;
+    };
 
     const updated = await this.model
       .findOneAndUpdate(filter, normalizedUpdate, {
@@ -297,14 +305,14 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
   ): Promise<TDoc | null> {
     await connectToDatabase();
     const scope = this.resolveScope(scopeInput);
-    const filter = this.buildScopeFilter(scope, { _id: id } as QueryFilter<TDoc>);
+    const filter = this.buildScopeFilter(scope, { _id: id });
     return this.model
       .findOneAndUpdate(
         filter,
         {
           $set: { deletedAt: new Date(), updatedBy: scope.userId },
           $inc: { version: 1 },
-        } as UpdateQuery<TDoc>,
+        },
         { returnDocument: 'after', session },
       )
       .lean<TDoc>()
@@ -318,14 +326,14 @@ export abstract class BaseRepository<TDoc extends SoftDeletableDocument> {
   ): Promise<TDoc | null> {
     await connectToDatabase();
     const scope = this.resolveScope(scopeInput);
-    const filter = this.buildScopeFilter(scope, { _id: id } as QueryFilter<TDoc>, true);
+    const filter = this.buildScopeFilter(scope, { _id: id }, true);
     return this.model
       .findOneAndUpdate(
         filter,
         {
           $set: { deletedAt: null, updatedBy: scope.userId },
           $inc: { version: 1 },
-        } as UpdateQuery<TDoc>,
+        },
         { returnDocument: 'after', session },
       )
       .lean<TDoc>()

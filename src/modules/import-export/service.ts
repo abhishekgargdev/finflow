@@ -1676,6 +1676,28 @@ class ImportExportService {
                     accountId: null,
                     balanceDeltaMinor: 0,
                   });
+                } else if (existingTxCount === 1 && qty > 0 && avgBuyPriceMinor > 0) {
+                  // Keep auto-seeded single import/restore position aligned with overwritten holding
+                  await InvestmentTransactionModel.updateOne(
+                    {
+                      userId,
+                      holdingId: String(row.duplicateMatchId),
+                      type: 'buy',
+                      notes: {
+                        $in: ['Initial position (imported)', 'Initial position (restored)'],
+                      },
+                      deletedAt: null,
+                    },
+                    {
+                      $set: {
+                        quantity: qty,
+                        price: avgBuyPriceMinor,
+                        date: initialTxDate,
+                        accountId: linkedAccountId,
+                      },
+                    },
+                    { session },
+                  ).exec();
                 }
                 overwrittenCount += 1;
                 continue;
@@ -2873,9 +2895,11 @@ class ImportExportService {
       const existingAccByName = new Map(
         existingAccounts.map((a) => [normalizeLookupKey(a.name), String(a._id)]),
       );
+      const existingAccIdSet = new Set(existingAccounts.map((a) => String(a._id)));
       const existingCatByKey = new Map(
         existingCategories.map((c) => [`${c.type}:${c.normalizedName}`, String(c._id)]),
       );
+      const existingCatIdSet = new Set(existingCategories.map((c) => String(c._id)));
 
       const accountIdMap = new Map<string, string>();
       const categoryIdMap = new Map<string, string>();
@@ -2969,6 +2993,7 @@ class ImportExportService {
         const ref = jsonValueToString(rawIdOrName);
         if (ref) {
           if (accountIdMap.has(ref)) return accountIdMap.get(ref)!;
+          if (existingAccIdSet.has(ref)) return ref;
           const byName = existingAccByName.get(normalizeLookupKey(ref));
           if (byName) return byName;
           // Auto-create named account (e.g. from portable single-module JSON export)
@@ -3018,6 +3043,7 @@ class ImportExportService {
         const ref = jsonValueToString(rawIdOrName);
         if (ref) {
           if (categoryIdMap.has(ref)) return categoryIdMap.get(ref)!;
+          if (existingCatIdSet.has(ref)) return ref;
           const normName = normalizeLookupKey(ref);
           const compKey = `${type}:${normName}`;
           if (existingCatByKey.has(compKey)) return existingCatByKey.get(compKey)!;
