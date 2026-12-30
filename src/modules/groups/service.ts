@@ -14,7 +14,6 @@ import { accountRepository } from '@/modules/accounts/repository';
 import { UserModel } from '@/modules/auth/model';
 import { categoryRepository } from '@/modules/categories/repository';
 import { expenseService } from '@/modules/expenses/service';
-import { NotificationService } from '@/modules/notifications/service';
 import {
   buildExpenseAuditDiff,
   computeMemberBalances,
@@ -58,6 +57,7 @@ import type {
   UpdateGroupExpenseInput,
   UpdateGroupInput,
 } from '@/modules/groups/schema';
+import { NotificationService } from '@/modules/notifications/service';
 import type { PaginationMeta, SessionUser } from '@/types/api';
 
 function hashInviteToken(rawToken: string): string {
@@ -166,9 +166,7 @@ function toGroupExpenseDTO(
   userId: string,
   myMemberId: string | null,
 ): GroupExpenseDTO {
-  const mySplit = myMemberId
-    ? doc.splits.find((s) => s.memberId === myMemberId)?.amount ?? 0
-    : 0;
+  const mySplit = myMemberId ? (doc.splits.find((s) => s.memberId === myMemberId)?.amount ?? 0) : 0;
   const mirror = doc.mirroredBy?.find((m) => m.userId === userId) ?? null;
 
   return {
@@ -337,7 +335,7 @@ export class GroupsService {
       const balances = computeBalancesDTO(group, exps, sets);
       const myMemberId = resolveUserMemberId(group, user);
       const myBalance = myMemberId
-        ? balances.members.find((m) => m.memberId === myMemberId)?.netBalanceMinor ?? 0
+        ? (balances.members.find((m) => m.memberId === myMemberId)?.netBalanceMinor ?? 0)
         : 0;
 
       if (myBalance > 0) {
@@ -505,7 +503,9 @@ export class GroupsService {
           link: `${ROUTES.GROUPS}/${String(group._id)}`,
           dedupeKey: `group-invite:${String(group._id)}:${peer.userId}`,
           metadata: { groupId: String(group._id) },
-        }).catch((err) => logger.warn('Group invite notification failed', { groupId: String(group._id), err })),
+        }).catch((err) =>
+          logger.warn('Group invite notification failed', { groupId: String(group._id), err }),
+        ),
       ),
     );
 
@@ -543,7 +543,7 @@ export class GroupsService {
     const balances = computeBalancesDTO(group, expenses, settlements);
     const myMemberId = resolveUserMemberId(group, user);
     const myNetBalanceMinor = myMemberId
-      ? balances.members.find((m) => m.memberId === myMemberId)?.netBalanceMinor ?? 0
+      ? (balances.members.find((m) => m.memberId === myMemberId)?.netBalanceMinor ?? 0)
       : 0;
     const memberNameMap = new Map(group.members.map((m) => [m.memberId, m.name]));
 
@@ -649,7 +649,8 @@ export class GroupsService {
       existingUserId = existingUser ? String(existingUser._id) : null;
     }
 
-    const rawToken = normalizedEmail && !existingUserId ? crypto.randomBytes(32).toString('hex') : null;
+    const rawToken =
+      normalizedEmail && !existingUserId ? crypto.randomBytes(32).toString('hex') : null;
     const member: GroupMemberRecord = {
       memberId: generateMemberId(),
       userId: existingUserId,
@@ -743,7 +744,8 @@ export class GroupsService {
       groupSettlementRepository.findAllForGroups([groupId], 1000),
     ]);
     const balances = computeBalancesDTO(group, expenses, settlements);
-    const targetBalance = balances.members.find((m) => m.memberId === memberId)?.netBalanceMinor ?? 0;
+    const targetBalance =
+      balances.members.find((m) => m.memberId === memberId)?.netBalanceMinor ?? 0;
 
     if (targetBalance !== 0) {
       throw new ConflictError(
@@ -1069,7 +1071,7 @@ export class GroupsService {
 
     const myMemberId = resolveUserMemberId(group, user);
     const myShare = myMemberId
-      ? groupExpense.splits.find((s) => s.memberId === myMemberId)?.amount ?? 0
+      ? (groupExpense.splits.find((s) => s.memberId === myMemberId)?.amount ?? 0)
       : 0;
 
     if (myShare <= 0) {
@@ -1130,11 +1132,21 @@ export class GroupsService {
       groupExpenseId: expenseId,
     });
 
-    await groupExpenseRepository.attachMirror(groupId, expenseId, {
-      userId: user.id,
-      personalExpenseId: personalResult.expense.id,
-      mirroredAt: new Date(),
-    });
+    try {
+      await groupExpenseRepository.attachMirror(groupId, expenseId, {
+        userId: user.id,
+        personalExpenseId: personalResult.expense.id,
+        mirroredAt: new Date(),
+      });
+    } catch (error) {
+      // Compensate personal expense & account debit so retries never create duplicates
+      await expenseService
+        .remove(user.id, personalResult.expense.id)
+        .catch((rollbackErr) =>
+          logger.warn('Failed to roll back mirrored personal expense', { rollbackErr }),
+        );
+      throw error;
+    }
 
     await groupActivityRepository.create({
       groupId,
@@ -1282,7 +1294,9 @@ export class GroupsService {
     );
     const amountMinor = input.amount ?? suggested?.amountMinor ?? 0;
     if (amountMinor <= 0) {
-      throw new ValidationError(`No outstanding balance found from ${debtor.name} to ${creditor.name}`);
+      throw new ValidationError(
+        `No outstanding balance found from ${debtor.name} to ${creditor.name}`,
+      );
     }
 
     const formattedAmount = formatMoney(amountMinor, { currency: group.currency });

@@ -17,7 +17,6 @@ import { UserModel } from '@/modules/auth/model';
 import { categoryRepository } from '@/modules/categories/repository';
 import { expenseService } from '@/modules/expenses/service';
 import { incomeService } from '@/modules/income/service';
-import { NotificationService } from '@/modules/notifications/service';
 import {
   aggregatePersonLedgers,
   buildWhatsAppReminderUrl,
@@ -26,10 +25,11 @@ import {
   normalizeCounterpartyKey,
   normalizeEmiToMonthlyMinor,
 } from '@/modules/loans/calculations';
-import type {
-  LoanDocument,
-  LoanNotificationDocument,
-  LoanPaymentDocument,
+import {
+  LoanPaymentModel,
+  type LoanDocument,
+  type LoanNotificationDocument,
+  type LoanPaymentDocument,
 } from '@/modules/loans/model';
 import {
   loanNotificationRepository,
@@ -49,6 +49,7 @@ import type {
   SendLoanReminderInput,
   UpdateLoanInput,
 } from '@/modules/loans/schema';
+import { NotificationService } from '@/modules/notifications/service';
 import type { PaginationMeta, SessionUser } from '@/types/api';
 
 function toLoanPaymentDTO(doc: LoanPaymentDocument): LoanPaymentDTO {
@@ -195,7 +196,9 @@ export const loansService = {
     const paymentsMap = groupPaymentsByLoan(payments);
     const now = new Date();
 
-    let computed = docs.map((doc) => buildLoanDTO(doc, paymentsMap.get(String(doc._id)) ?? [], now).dto);
+    let computed = docs.map(
+      (doc) => buildLoanDTO(doc, paymentsMap.get(String(doc._id)) ?? [], now).dto,
+    );
 
     if (query.status) {
       computed = computed.filter((item) => item.status === query.status);
@@ -321,7 +324,8 @@ export const loansService = {
       throw new ValidationError('Due date cannot be earlier than start date');
     }
 
-    const nextPrincipal = input.principal !== undefined ? Math.trunc(input.principal) : existing.principal;
+    const nextPrincipal =
+      input.principal !== undefined ? Math.trunc(input.principal) : existing.principal;
     const nextInterestType = input.interestType ?? existing.interestType;
     const nextInterestRate =
       nextInterestType === 'none'
@@ -397,7 +401,13 @@ export const loansService = {
     const existing = await loanRepository.findById(userId, loanId);
     if (!existing) throw new NotFoundError('Loan');
 
+    const now = new Date();
     await loanRepository.softDeleteById(userId, loanId);
+    // Keep child payments aligned with Trash restore semantics (trash/service.ts expects soft-deleted children)
+    await LoanPaymentModel.updateMany(
+      { userId, loanId, deletedAt: null },
+      { $set: { deletedAt: now } },
+    ).exec();
     await invalidateLoanCaches(userId);
     return { id: loanId };
   },
@@ -493,28 +503,50 @@ export const loansService = {
       }
     }
 
-    const { createdPayment, updatedLoanDto } = await withTransaction(async (session) => {
-      const paymentDoc = await loanPaymentRepository.create(
-        {
-          userId,
-          loanId,
-          amount: Math.trunc(input.amount),
-          date: input.date,
-          accountId: input.accountId ?? null,
-          type: input.type,
-          notes: input.notes ?? '',
-          linkedTransactionKind,
-          linkedTransactionId,
-        },
-        session,
-      );
+    let createdPayment: LoanPaymentDocument;
+    let updatedLoanDto: LoanDTO;
+    try {
+      const txResult = await withTransaction(async (session) => {
+        const paymentDoc = await loanPaymentRepository.create(
+          {
+            userId,
+            loanId,
+            amount: Math.trunc(input.amount),
+            date: input.date,
+            accountId: input.accountId ?? null,
+            type: input.type,
+            notes: input.notes ?? '',
+            linkedTransactionKind,
+            linkedTransactionId,
+          },
+          session,
+        );
 
-      const allPayments = await loanPaymentRepository.findByLoanIds(userId, [loanId], session);
-      const { dto } = buildLoanDTO(loan, allPayments);
+        const allPayments = await loanPaymentRepository.findByLoanIds(userId, [loanId], session);
+        const { dto } = buildLoanDTO(loan, allPayments);
 
-      await loanRepository.updateStatus(userId, loanId, dto.status, {}, session);
-      return { createdPayment: paymentDoc, updatedLoanDto: dto };
-    });
+        await loanRepository.updateStatus(userId, loanId, dto.status, {}, session);
+        return { createdPayment: paymentDoc, updatedLoanDto: dto };
+      });
+      createdPayment = txResult.createdPayment;
+      updatedLoanDto = txResult.updatedLoanDto;
+    } catch (error) {
+      // Compensate linked ledger transaction so partial failure never leaves an orphan row or drifted balance
+      if (linkedTransactionId && linkedTransactionKind === 'income') {
+        await incomeService
+          .deleteIncome(userId, linkedTransactionId)
+          .catch((rollbackErr) =>
+            logger.warn('Failed to roll back linked loan income entry', { rollbackErr }),
+          );
+      } else if (linkedTransactionId && linkedTransactionKind === 'expense') {
+        await expenseService
+          .remove(userId, linkedTransactionId)
+          .catch((rollbackErr) =>
+            logger.warn('Failed to roll back linked loan expense entry', { rollbackErr }),
+          );
+      }
+      throw error;
+    }
 
     await invalidateLoanCaches(userId);
     return {
@@ -543,11 +575,33 @@ export const loansService = {
       return dto;
     });
 
+    // Reverse linked Income/Expense entry & account balance if this payment originally synced one
+    if (existing.linkedTransactionId && existing.linkedTransactionKind === 'income') {
+      await incomeService.deleteIncome(userId, existing.linkedTransactionId).catch((err) =>
+        logger.warn('Linked loan repayment income could not be reversed on payment delete', {
+          loanId,
+          paymentId,
+          err,
+        }),
+      );
+    } else if (existing.linkedTransactionId && existing.linkedTransactionKind === 'expense') {
+      await expenseService.remove(userId, existing.linkedTransactionId).catch((err) =>
+        logger.warn('Linked loan repayment expense could not be reversed on payment delete', {
+          loanId,
+          paymentId,
+          err,
+        }),
+      );
+    }
+
     await invalidateLoanCaches(userId);
     return { deletedPaymentId: paymentId, loan: updatedLoanDto };
   },
 
-  async getSummary(userId: string, defaultCurrency: CurrencyCode = DEFAULT_CURRENCY): Promise<LoansSummaryDTO> {
+  async getSummary(
+    userId: string,
+    defaultCurrency: CurrencyCode = DEFAULT_CURRENCY,
+  ): Promise<LoansSummaryDTO> {
     const cacheKey = CACHE_KEYS.LOANS_SUMMARY(userId);
     const cached = await cacheGet<LoansSummaryDTO>(cacheKey);
     if (cached) return cached;
@@ -622,8 +676,8 @@ export const loansService = {
     const paymentsMap = groupPaymentsByLoan(payments);
     const now = new Date();
 
-    const computedLoans = docs.map((doc) =>
-      buildLoanDTO(doc, paymentsMap.get(String(doc._id)) ?? [], now).dto,
+    const computedLoans = docs.map(
+      (doc) => buildLoanDTO(doc, paymentsMap.get(String(doc._id)) ?? [], now).dto,
     );
 
     const ledger = aggregatePersonLedgers(computedLoans);

@@ -2,11 +2,7 @@ import { getEnv } from '@/config/env';
 import { CACHE_KEYS, CACHE_TTL_SECONDS } from '@/constants/cache';
 import type { CurrencyCode } from '@/constants/currencies';
 import { INVESTMENT_LIMITS, type PriceChartRange } from '@/constants/investments';
-import type { PaginationMeta } from '@/types/api';
-import {
-  buildInvestmentLossAlertTemplate,
-  buildSipReminderTemplate,
-} from '@/lib/email';
+import { buildInvestmentLossAlertTemplate, buildSipReminderTemplate } from '@/lib/email';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { formatMoney } from '@/lib/money';
@@ -16,7 +12,6 @@ import { accountRepository } from '@/modules/accounts/repository';
 import { UserModel } from '@/modules/auth/model';
 import { categoryRepository } from '@/modules/categories/repository';
 import { incomeService } from '@/modules/income/service';
-import { NotificationService } from '@/modules/notifications/service';
 import { analyzeHoldingMove } from '@/modules/investments/ai-analyzer';
 import {
   advanceSipDate,
@@ -30,10 +25,11 @@ import {
   type XirrCashFlow,
 } from '@/modules/investments/calculations';
 import { marketDataService } from '@/modules/investments/market-data';
-import type {
-  HoldingDocument,
-  InvestmentAlertDocument,
-  InvestmentTransactionDocument,
+import {
+  InvestmentTransactionModel,
+  type HoldingDocument,
+  type InvestmentAlertDocument,
+  type InvestmentTransactionDocument,
 } from '@/modules/investments/model';
 import { fetchPortfolioNews, fetchSymbolNews } from '@/modules/investments/news';
 import {
@@ -60,6 +56,8 @@ import type {
   WatchlistAddInput,
   WatchlistItemDTO,
 } from '@/modules/investments/schema';
+import { NotificationService } from '@/modules/notifications/service';
+import type { PaginationMeta } from '@/types/api';
 
 async function invalidateInvestmentCaches(userId: string): Promise<void> {
   await Promise.all([
@@ -272,7 +270,12 @@ async function hydrateHoldingsWithQuotes(
     investmentTransactionRepository.findByHoldingIds(userId, holdingIds),
     marketDataService.getQuotesBatch(
       docs
-        .filter((d) => !isFixedReturnAsset(d.assetType) && d.assetType !== 'real_estate' && d.assetType !== 'other')
+        .filter(
+          (d) =>
+            !isFixedReturnAsset(d.assetType) &&
+            d.assetType !== 'real_estate' &&
+            d.assetType !== 'other',
+        )
         .map((d) => ({
           symbol: d.symbol,
           assetType: d.assetType,
@@ -310,7 +313,9 @@ async function hydrateHoldingsWithQuotes(
   const totalValue = holdings.reduce((sum, h) => sum + Math.max(0, h.currentValueMinor), 0);
   for (const h of holdings) {
     h.allocationPercent =
-      totalValue > 0 ? Math.round((Math.max(0, h.currentValueMinor) / totalValue) * 10_000) / 100 : 0;
+      totalValue > 0
+        ? Math.round((Math.max(0, h.currentValueMinor) / totalValue) * 10_000) / 100
+        : 0;
   }
 
   return { holdings, allCashFlows };
@@ -586,7 +591,12 @@ export const investmentsService = {
 
         if (input.syncAccountBalance && input.accountId) {
           const totalCostMinor = Math.round(input.quantity * input.avgBuyPrice);
-          await accountRepository.incrementBalance(userId, input.accountId, -totalCostMinor, session);
+          await accountRepository.incrementBalance(
+            userId,
+            input.accountId,
+            -totalCostMinor,
+            session,
+          );
         }
       }
 
@@ -640,7 +650,12 @@ export const investmentsService = {
     const existing = await holdingRepository.findById(userId, holdingId);
     if (!existing) throw new NotFoundError('Holding');
 
+    const now = new Date();
     await holdingRepository.softDeleteById(userId, holdingId);
+    await InvestmentTransactionModel.updateMany(
+      { userId, holdingId, deletedAt: null },
+      { $set: { deletedAt: now } },
+    ).exec();
     await invalidateInvestmentCaches(userId);
     return { id: holdingId };
   },
@@ -736,78 +751,95 @@ export const investmentsService = {
       }
     }
 
-    const createdTx = await withTransaction(async (session) => {
-      const txDoc = await investmentTransactionRepository.create(
-        userId,
-        {
-          holdingId: input.holdingId,
-          type: input.type,
-          quantity: input.type === 'dividend' || input.type === 'interest' ? 0 : input.quantity,
-          price: Math.trunc(input.price),
-          fees: Math.trunc(input.fees),
-          date: input.date,
-          accountId: effectiveAccountId ?? null,
-          notes: input.notes,
-          linkedIncomeId,
-          deletedAt: null,
-        } as Partial<InvestmentTransactionDocument>,
-        session,
-      );
-
-      const nextLedger = recomputeHoldingLedger([
-        ...existingTxs.map((t) => ({
-          type: t.type,
-          quantity: t.quantity,
-          priceMinor: Math.trunc(t.price),
-          feesMinor: Math.trunc(t.fees),
-          date: new Date(t.date),
-        })),
-        {
-          type: txDoc.type,
-          quantity: txDoc.quantity,
-          priceMinor: Math.trunc(txDoc.price),
-          feesMinor: Math.trunc(txDoc.fees),
-          date: new Date(txDoc.date),
-        },
-      ]);
-
-      await holdingRepository.updateDerivedCostBasis(
-        userId,
-        input.holdingId,
-        nextLedger.quantity,
-        nextLedger.avgBuyPriceMinor,
-        session,
-      );
-
-      // Advance SIP nextRunAt when user logs a SIP transaction
-      if (input.type === 'sip' && holding.sip?.active) {
-        const nextRun = advanceSipDate(
-          new Date(holding.sip.nextRunAt),
-          holding.sip.frequency,
-          holding.sip.dayOfMonth,
-          input.date,
+    let createdTx: InvestmentTransactionDocument;
+    try {
+      createdTx = await withTransaction(async (session) => {
+        const txDoc = await investmentTransactionRepository.create(
+          userId,
+          {
+            holdingId: input.holdingId,
+            type: input.type,
+            quantity: input.type === 'dividend' || input.type === 'interest' ? 0 : input.quantity,
+            price: Math.trunc(input.price),
+            fees: Math.trunc(input.fees),
+            date: input.date,
+            accountId: effectiveAccountId ?? null,
+            notes: input.notes,
+            linkedIncomeId,
+            deletedAt: null,
+          } as Partial<InvestmentTransactionDocument>,
+          session,
         );
-        await holdingRepository.updateSipNextRun(userId, input.holdingId, nextRun, session);
-      }
 
-      // Sync bank/brokerage account balance atomically for buy/sell/sip (skip if already posted via Income)
-      if (input.syncAccountBalance && effectiveAccountId && !linkedIncomeId) {
-        let deltaMinor = 0;
-        if (input.type === 'buy' || input.type === 'sip') {
-          deltaMinor = -(Math.round(input.quantity * input.price) + Math.trunc(input.fees));
-        } else if (input.type === 'sell') {
-          deltaMinor = Math.round(input.quantity * input.price) - Math.trunc(input.fees);
-        } else {
-          deltaMinor = Math.trunc(input.price) - Math.trunc(input.fees);
+        const nextLedger = recomputeHoldingLedger([
+          ...existingTxs.map((t) => ({
+            type: t.type,
+            quantity: t.quantity,
+            priceMinor: Math.trunc(t.price),
+            feesMinor: Math.trunc(t.fees),
+            date: new Date(t.date),
+          })),
+          {
+            type: txDoc.type,
+            quantity: txDoc.quantity,
+            priceMinor: Math.trunc(txDoc.price),
+            feesMinor: Math.trunc(txDoc.fees),
+            date: new Date(txDoc.date),
+          },
+        ]);
+
+        await holdingRepository.updateDerivedCostBasis(
+          userId,
+          input.holdingId,
+          nextLedger.quantity,
+          nextLedger.avgBuyPriceMinor,
+          session,
+        );
+
+        // Advance SIP nextRunAt when user logs a SIP transaction
+        if (input.type === 'sip' && holding.sip?.active) {
+          const nextRun = advanceSipDate(
+            new Date(holding.sip.nextRunAt),
+            holding.sip.frequency,
+            holding.sip.dayOfMonth,
+            input.date,
+          );
+          await holdingRepository.updateSipNextRun(userId, input.holdingId, nextRun, session);
         }
 
-        if (deltaMinor !== 0) {
-          await accountRepository.incrementBalance(userId, effectiveAccountId, deltaMinor, session);
-        }
-      }
+        // Sync bank/brokerage account balance atomically for buy/sell/sip (skip if already posted via Income)
+        if (input.syncAccountBalance && effectiveAccountId && !linkedIncomeId) {
+          let deltaMinor = 0;
+          if (input.type === 'buy' || input.type === 'sip') {
+            deltaMinor = -(Math.round(input.quantity * input.price) + Math.trunc(input.fees));
+          } else if (input.type === 'sell') {
+            deltaMinor = Math.round(input.quantity * input.price) - Math.trunc(input.fees);
+          } else {
+            deltaMinor = Math.trunc(input.price) - Math.trunc(input.fees);
+          }
 
-      return txDoc;
-    });
+          if (deltaMinor !== 0) {
+            await accountRepository.incrementBalance(
+              userId,
+              effectiveAccountId,
+              deltaMinor,
+              session,
+            );
+          }
+        }
+
+        return txDoc;
+      });
+    } catch (error) {
+      if (linkedIncomeId) {
+        await incomeService
+          .deleteIncome(userId, linkedIncomeId)
+          .catch((rollbackErr) =>
+            logger.warn('Failed to roll back linked investment income entry', { rollbackErr }),
+          );
+      }
+      throw error;
+    }
 
     await invalidateInvestmentCaches(userId);
     const refreshedHolding = await holdingRepository.findById(userId, input.holdingId);
@@ -847,6 +879,16 @@ export const investmentsService = {
         session,
       );
     });
+
+    // Reverse linked auto-posted Income row & account credit if present
+    if (tx.linkedIncomeId) {
+      await incomeService.deleteIncome(userId, tx.linkedIncomeId).catch((err) =>
+        logger.warn('Linked investment income could not be reversed on transaction delete', {
+          transactionId,
+          err,
+        }),
+      );
+    }
 
     await invalidateInvestmentCaches(userId);
     return { id: transactionId };
@@ -978,7 +1020,12 @@ export const investmentsService = {
     const utcDayKey = now.toISOString().slice(0, 10);
 
     const liveRequests = holdings
-      .filter((h) => !isFixedReturnAsset(h.assetType) && h.assetType !== 'real_estate' && h.assetType !== 'other')
+      .filter(
+        (h) =>
+          !isFixedReturnAsset(h.assetType) &&
+          h.assetType !== 'real_estate' &&
+          h.assetType !== 'other',
+      )
       .map((h) => ({
         symbol: h.symbol,
         assetType: h.assetType,

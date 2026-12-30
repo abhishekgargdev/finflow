@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import {
-  BILL_LIMITS,
-  type BillPaymentStatus,
-  type CalendarEventKind,
-} from '@/constants/bills';
+import { BILL_LIMITS, type BillPaymentStatus, type CalendarEventKind } from '@/constants/bills';
 import { CACHE_KEYS } from '@/constants/cache';
 import { DEFAULT_CURRENCY, type CurrencyCode } from '@/constants/currencies';
 import { ROUTES } from '@/constants/routes';
@@ -38,6 +34,7 @@ import {
 } from './calculations';
 import {
   BillModel,
+  BillPaymentModel,
   type BillDocument,
   type BillPaymentDocument,
   type PriceChangeRecord,
@@ -100,9 +97,7 @@ function mapPriceHistory(entries: readonly PriceChangeRecord[]) {
     .map((entry) => {
       const deltaMinor = entry.newAmount - entry.previousAmount;
       const deltaPercent =
-        entry.previousAmount > 0
-          ? Math.round((deltaMinor / entry.previousAmount) * 1000) / 10
-          : 0;
+        entry.previousAmount > 0 ? Math.round((deltaMinor / entry.previousAmount) * 1000) / 10 : 0;
       return {
         previousAmount: entry.previousAmount,
         newAmount: entry.newAmount,
@@ -314,7 +309,13 @@ export class BillsService {
     const categoryMap = new Map(categories.map((c) => [String(c._id), c.name]));
 
     const hydratedAll = allUserBills.map((doc) =>
-      this.hydrateBillDto(doc, paymentsByBill.get(String(doc._id)) ?? [], accountMap, categoryMap, now),
+      this.hydrateBillDto(
+        doc,
+        paymentsByBill.get(String(doc._id)) ?? [],
+        accountMap,
+        categoryMap,
+        now,
+      ),
     );
 
     // Compute workspace summary across all active bills
@@ -382,7 +383,8 @@ export class BillsService {
       }
       if (query.dueFilter === 'subscriptions' && bill.type !== 'subscription') return false;
       if (searchLower) {
-        const hay = `${bill.name} ${bill.provider} ${bill.notes} ${bill.categoryName ?? ''}`.toLowerCase();
+        const hay =
+          `${bill.name} ${bill.provider} ${bill.notes} ${bill.categoryName ?? ''}`.toLowerCase();
         if (!hay.includes(searchLower)) return false;
       }
       return true;
@@ -412,7 +414,7 @@ export class BillsService {
     const items = filtered.slice(offset, offset + query.limit);
 
     const summary: BillsSummaryDTO = {
-      currency: (userDoc?.currency ?? DEFAULT_CURRENCY) as CurrencyCode,
+      currency: userDoc?.currency ?? DEFAULT_CURRENCY,
       activeCount,
       subscriptionCount,
       overdueCount,
@@ -472,7 +474,7 @@ export class BillsService {
     const dueDateParsed = input.dueDate ? toUtcDayStart(input.dueDate) : null;
     const startDateParsed = input.startDate
       ? toUtcDayStart(input.startDate)
-      : dueDateParsed ?? toUtcDayStart(new Date());
+      : (dueDateParsed ?? toUtcDayStart(new Date()));
     const endDateParsed = input.endDate ? toUtcDayStart(input.endDate) : null;
 
     if (endDateParsed && endDateParsed < startDateParsed) {
@@ -511,7 +513,11 @@ export class BillsService {
     return this.getBillById(userId, String(created._id));
   }
 
-  public async updateBill(userId: string, billId: string, input: UpdateBillInput): Promise<BillDTO> {
+  public async updateBill(
+    userId: string,
+    billId: string,
+    input: UpdateBillInput,
+  ): Promise<BillDTO> {
     await connectToDatabase();
 
     if (input.restore) {
@@ -625,6 +631,10 @@ export class BillsService {
     if (!deleted) {
       throw new NotFoundError('Bill');
     }
+    await BillPaymentModel.updateMany(
+      { userId, billId, deletedAt: null },
+      { $set: { deletedAt: new Date() } },
+    ).exec();
     await this.invalidateFinanceCaches(userId);
   }
 
@@ -666,10 +676,10 @@ export class BillsService {
 
     const targetDueDate = input.dueDate
       ? toUtcDayStart(input.dueDate)
-      : nextCycle.nextDueDate ?? toUtcDayStart(new Date());
+      : (nextCycle.nextDueDate ?? toUtcDayStart(new Date()));
     const dueDateKey = input.dueDate
       ? toUtcDateKey(targetDueDate)
-      : nextCycle.originalDueDateKey ?? toUtcDateKey(targetDueDate);
+      : (nextCycle.originalDueDateKey ?? toUtcDateKey(targetDueDate));
     const paidDate = input.paidDate ? new Date(input.paidDate) : new Date();
     const paidAmount = input.amount ?? bill.amount;
 
@@ -829,10 +839,10 @@ export class BillsService {
 
     const targetDueDate = input.dueDate
       ? toUtcDayStart(input.dueDate)
-      : nextCycle.nextDueDate ?? toUtcDayStart(new Date());
+      : (nextCycle.nextDueDate ?? toUtcDayStart(new Date()));
     const dueDateKey = input.dueDate
       ? toUtcDateKey(targetDueDate)
-      : nextCycle.originalDueDateKey ?? toUtcDateKey(targetDueDate);
+      : (nextCycle.originalDueDateKey ?? toUtcDateKey(targetDueDate));
 
     const existingCycle = await billPaymentRepository.findByBillAndCycle(
       userId,
@@ -879,7 +889,8 @@ export class BillsService {
       paidDate: null,
       expenseId: null,
       snoozedUntil,
-      notes: input.notes?.trim() || (input.action === 'snooze' ? 'Snoozed due date' : 'Skipped cycle'),
+      notes:
+        input.notes?.trim() || (input.action === 'snooze' ? 'Snoozed due date' : 'Skipped cycle'),
     });
 
     await this.invalidateFinanceCaches(userId);
@@ -947,10 +958,10 @@ export class BillsService {
       if (bill.provider) existingKeys.add(normalizeMerchantKey(bill.provider));
     }
 
-    const suggestions = detectRecurringSubscriptionsFromExpenses(recentExpenses, existingKeys).slice(
-      0,
-      8,
-    );
+    const suggestions = detectRecurringSubscriptionsFromExpenses(
+      recentExpenses,
+      existingKeys,
+    ).slice(0, 8);
 
     const activeSubs = bills.filter(
       (b) => b.status === 'active' && (b.type === 'subscription' || b.type === 'other'),
@@ -998,7 +1009,8 @@ export class BillsService {
     let unusedHints: UnusedSubscriptionHintDTO[] = buildDeterministicUnusedHints(auditInputs);
     let aiProvider: string | null = null;
 
-    const aiAllowed = includeAi && userDoc?.preferences?.aiEnabled !== false && activeSubs.length > 0;
+    const aiAllowed =
+      includeAi && userDoc?.preferences?.aiEnabled !== false && activeSubs.length > 0;
     if (aiAllowed) {
       try {
         const sanitizedPayload = auditInputs.map((item) => {
@@ -1081,7 +1093,10 @@ export class BillsService {
    * Builds the unified Financial Calendar across Bills, Subscriptions, EMIs, Credit Card due dates,
    * Loan due dates, Recurring Salary/Income days, and active Investment SIPs.
    */
-  public async getCalendar(userId: string, query: CalendarQueryInput): Promise<CalendarResponseDTO> {
+  public async getCalendar(
+    userId: string,
+    query: CalendarQueryInput,
+  ): Promise<CalendarResponseDTO> {
     await connectToDatabase();
     const rangeStart = toUtcDayStart(query.from);
     const rangeEnd = toUtcDayStart(query.to);
@@ -1304,7 +1319,10 @@ export class BillsService {
               amountMinor: loan.principal,
               currency: loan.currency,
               direction,
-              status: loan.status === 'overdue' || diffUtcDays(dueDay, today) < 0 ? 'overdue' : 'upcoming',
+              status:
+                loan.status === 'overdue' || diffUtcDays(dueDay, today) < 0
+                  ? 'overdue'
+                  : 'upcoming',
               autoPay: false,
               draggable: false,
               isRescheduled: false,
@@ -1425,7 +1443,7 @@ export class BillsService {
     return {
       from: toUtcDateKey(rangeStart),
       to: toUtcDateKey(rangeEnd),
-      currency: (userDoc?.currency ?? DEFAULT_CURRENCY) as CurrencyCode,
+      currency: userDoc?.currency ?? DEFAULT_CURRENCY,
       events,
       totals: {
         totalOutflowMinor,
@@ -1627,7 +1645,11 @@ export class BillsService {
               body: `${bill.name} (${formattedAmount}) is due in ${match.daysOffset} day${match.daysOffset === 1 ? '' : 's'} on ${dueLabel}.`,
               link: ROUTES.BILLS,
               dedupeKey: `bill-reminder:${billId}:${cycle.originalDueDateKey}:${match.daysOffset}d`,
-              metadata: { billId, dueDateKey: cycle.originalDueDateKey, daysBefore: match.daysOffset },
+              metadata: {
+                billId,
+                dueDateKey: cycle.originalDueDateKey,
+                daysBefore: match.daysOffset,
+              },
             });
             if (!dispatched.deduplicated) remindersSent += 1;
           }

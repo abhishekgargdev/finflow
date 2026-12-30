@@ -15,7 +15,7 @@ import { logger } from '@/lib/logger';
 import { fromMinor, toMinor } from '@/lib/money';
 import { connectToDatabase } from '@/lib/mongoose';
 import { cacheDelete } from '@/lib/redis';
-import { AccountModel, BalanceAdjustmentModel, TransferModel } from '@/modules/accounts/model';
+import { AccountModel, TransferModel } from '@/modules/accounts/model';
 import { auditService } from '@/modules/activity/service';
 import { UserModel } from '@/modules/auth/model';
 import { CategoryModel } from '@/modules/categories/model';
@@ -698,16 +698,8 @@ async function confirmAndReconcileAccountBalances(
         { _id: item.accountId, userId, deletedAt: null },
         { $set: { currentBalance: item.targetBalanceMinor } },
       ).exec();
-
-      await BalanceAdjustmentModel.create({
-        userId,
-        accountId: item.accountId,
-        previousBalanceMinor: item.previousBalanceMinor,
-        newBalanceMinor: item.targetBalanceMinor,
-        deltaMinor: item.accountBalanceDeltaMinor,
-        reason: `Google Sheets sync balance confirmation (${item.source})`,
-        performedAt: syncedAt,
-      });
+      // Do NOT also insert a BalanceAdjustment row when a matching Income/Expense entry was
+      // already created above; otherwise Account Reconciliation double-counts the delta.
     }
 
     resultItems.push({
