@@ -26,6 +26,7 @@ import {
   useUpdateDashboardMutation,
 } from '@/modules/insights/hooks';
 import type { DashboardLayoutDTO } from '@/modules/insights/schema';
+import { AiDashboardBuilderModal } from './ai-dashboard-builder-modal';
 
 interface DashboardTabsBarProps {
   dashboards: DashboardLayoutDTO[];
@@ -53,6 +54,7 @@ export function DashboardTabsBar({
   const deleteMutation = useDeleteDashboardMutation();
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [aiBuilderOpen, setAiBuilderOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [duplicateCurrent, setDuplicateCurrent] = useState(false);
 
@@ -173,6 +175,11 @@ export function DashboardTabsBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="secondary" size="sm" onClick={() => setAiBuilderOpen(true)}>
+            <Sparkles className="mr-1.5 h-3.5 w-3.5 text-accent" />
+            AI Build Dashboard
+          </Button>
+
           <Link href={ROUTES.INSIGHTS_NEW}>
             <Button variant="ghost" size="sm">
               <Sparkles className="mr-1.5 h-3.5 w-3.5 text-accent" />
@@ -212,6 +219,12 @@ export function DashboardTabsBar({
           ) : null}
         </div>
       </div>
+
+      <AiDashboardBuilderModal
+        open={aiBuilderOpen}
+        onClose={() => setAiBuilderOpen(false)}
+        onCreated={(id) => onSelectDashboard(id)}
+      />
 
       {/* Create Dashboard Modal */}
       <Modal

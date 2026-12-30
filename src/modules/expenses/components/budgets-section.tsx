@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
@@ -11,12 +11,10 @@ import { formatMoney } from '@/lib/money';
 import { stagger, staggerItem } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import type { CategoryTreeNode } from '@/modules/categories/schema';
+import { AiBudgetPlannerModal } from '@/modules/expenses/components/ai-budget-planner-modal';
 import { BudgetFormModal } from '@/modules/expenses/components/budget-form-modal';
 import { BudgetsGridSkeleton } from '@/modules/expenses/components/expenses-skeleton';
-import {
-  useBudgetsOverviewQuery,
-  useDeleteBudgetMutation,
-} from '@/modules/expenses/hooks';
+import { useBudgetsOverviewQuery, useDeleteBudgetMutation } from '@/modules/expenses/hooks';
 import type { BudgetWithProgressDTO } from '@/modules/expenses/schema';
 import { useCurrency } from '@/providers/currency-provider';
 
@@ -31,13 +29,11 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
   const deleteMutation = useDeleteBudgetMutation();
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [aiPlannerOpen, setAiPlannerOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<BudgetWithProgressDTO | null>(null);
   const [deletingBudget, setDeletingBudget] = useState<BudgetWithProgressDTO | null>(null);
 
-  const budgets = useMemo(
-    () => budgetsQuery.data?.budgets ?? [],
-    [budgetsQuery.data?.budgets],
-  );
+  const budgets = useMemo(() => budgetsQuery.data?.budgets ?? [], [budgetsQuery.data?.budgets]);
   const existingCategoryIds = useMemo(
     () => new Set<string | null>(budgets.map((b) => b.categoryId)),
     [budgets],
@@ -64,7 +60,7 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-fg">Monthly Spending Budgets</h2>
-          <p className="text-xs text-fg-muted mt-0.5 tabular-nums">
+          <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
             {budgetsQuery.data.monthKey} · Spent{' '}
             {formatMoney(budgetsQuery.data.totalSpentMinor, { currency })}
             {budgetsQuery.data.totalBudgetedMinor > 0
@@ -72,16 +68,26 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
               : ''}
           </p>
         </div>
-        <Button
-          size="sm"
-          onClick={() => {
-            setEditingBudget(null);
-            setModalOpen(true);
-          }}
-          leftIcon={<Plus className="h-4 w-4" />}
-        >
-          Add Budget
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setAiPlannerOpen(true)}
+            leftIcon={<Sparkles className="h-4 w-4 text-accent" />}
+          >
+            AI Create Budgets
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditingBudget(null);
+              setModalOpen(true);
+            }}
+            leftIcon={<Plus className="h-4 w-4" />}
+          >
+            Add Budget
+          </Button>
+        </div>
       </div>
 
       {budgets.length === 0 ? (
@@ -101,7 +107,7 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
           variants={stagger}
           initial="hidden"
           animate="visible"
-          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
         >
           {budgets.map((budget) => {
             const barWidth = Math.min(100, Math.max(0, budget.percentUsed));
@@ -123,14 +129,14 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
               <motion.div
                 key={budget.id}
                 variants={staggerItem}
-                className="glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4"
+                className="glass-panel flex flex-col justify-between gap-4 rounded-2xl p-5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-fg truncate">{budget.label}</h3>
+                    <h3 className="truncate text-sm font-semibold text-fg">{budget.label}</h3>
                     <p
                       className={cn(
-                        'inline-flex items-center gap-1 text-xs mt-1 font-medium',
+                        'mt-1 inline-flex items-center gap-1 text-xs font-medium',
                         budget.status === 'exceeded'
                           ? 'text-loss'
                           : budget.status === 'warning'
@@ -147,7 +153,7 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -155,7 +161,7 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
                         setModalOpen(true);
                       }}
                       aria-label={`Edit ${budget.label}`}
-                      className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg hover:bg-surface-subtle cursor-pointer"
+                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-surface-subtle hover:text-fg"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -163,7 +169,7 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
                       type="button"
                       onClick={() => setDeletingBudget(budget)}
                       aria-label={`Delete ${budget.label}`}
-                      className="h-8 w-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-loss hover:bg-loss-soft cursor-pointer"
+                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-loss-soft hover:text-loss"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -176,12 +182,13 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
                       {formatMoney(budget.spentMinor, { currency })}
                     </span>
                     <span className="text-fg-muted">
-                      of {formatMoney(budget.amount, { currency })} ({budget.percentUsed.toFixed(0)}%)
+                      of {formatMoney(budget.amount, { currency })} ({budget.percentUsed.toFixed(0)}
+                      %)
                     </span>
                   </div>
 
                   <div
-                    className="relative h-2.5 w-full rounded-full bg-surface-subtle overflow-hidden"
+                    className="relative h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle"
                     role="progressbar"
                     aria-valuenow={Math.min(100, Math.round(budget.percentUsed))}
                     aria-valuemin={0}
@@ -224,6 +231,13 @@ export function BudgetsSection({ expenseCategories, month }: BudgetsSectionProps
         expenseCategories={expenseCategories}
         existingCategoryIds={existingCategoryIds}
         currency={currency}
+      />
+
+      <AiBudgetPlannerModal
+        open={aiPlannerOpen}
+        onClose={() => setAiPlannerOpen(false)}
+        currency={currency}
+        month={month}
       />
 
       <ConfirmDialog

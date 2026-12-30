@@ -157,6 +157,7 @@ export const API_ROUTES = {
   CATEGORIES_SEED: '/api/categories/seed',
   TAGS: '/api/tags',
   BUDGETS: '/api/budgets',
+  BUDGETS_AI_PLAN: '/api/budgets/ai-plan',
   BILLS: '/api/bills',
   BILLS_INSIGHTS: '/api/bills/insights',
   CALENDAR: '/api/calendar',
@@ -266,4 +267,5 @@ export const API_ROUTES = {
   INSIGHTS_REPORTS: '/api/insights/reports',
   INSIGHTS_SHARE: '/api/insights/share',
   DASHBOARDS: '/api/dashboards',
+  DASHBOARDS_AI_GENERATE: '/api/dashboards/ai-generate',
 } as const;
