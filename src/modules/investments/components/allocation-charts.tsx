@@ -23,6 +23,13 @@ interface AllocationChartsProps {
   currency: CurrencyCode;
 }
 
+function formatHoldingTickLabel(rawLabel: string, maxLength = 20): string {
+  const cleaned = rawLabel.includes(' · ') ? rawLabel.split(' · ').slice(1).join(' · ') : rawLabel;
+  const trimmed = cleaned.trim() || rawLabel.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+  return `${trimmed.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
+}
+
 export function AllocationCharts({ byAssetType, byHolding, currency }: AllocationChartsProps) {
   if (byAssetType.length === 0) {
     return (
@@ -35,14 +42,17 @@ export function AllocationCharts({ byAssetType, byHolding, currency }: Allocatio
     );
   }
 
+  const topHoldings = byHolding.slice(0, 8);
+  const holdingsChartHeight = Math.max(256, topHoldings.length * 40 + 36);
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       <div className="lg:col-span-5">
         <ChartCard
           title="Allocation by Asset Class"
           description="Current value share across asset types"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+          <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-2">
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
@@ -68,7 +78,10 @@ export function AllocationCharts({ byAssetType, byHolding, currency }: Allocatio
                       borderColor: 'var(--border-line)',
                       borderRadius: '12px',
                       fontSize: '12px',
+                      color: 'var(--fg)',
                     }}
+                    itemStyle={{ color: 'var(--fg)' }}
+                    labelStyle={{ color: 'var(--fg)', fontWeight: 600 }}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -76,15 +89,15 @@ export function AllocationCharts({ byAssetType, byHolding, currency }: Allocatio
             <div className="space-y-2.5">
               {byAssetType.map((slice) => (
                 <div key={slice.key} className="flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
                     <span
-                      className="h-2.5 w-2.5 rounded-sm shrink-0"
+                      className="h-2.5 w-2.5 shrink-0 rounded-sm"
                       style={{ backgroundColor: slice.color }}
                       aria-hidden="true"
                     />
-                    <span className="text-fg truncate">{slice.label}</span>
+                    <span className="truncate text-fg">{slice.label}</span>
                   </div>
-                  <span className="font-mono tabular-nums text-fg-muted shrink-0">
+                  <span className="shrink-0 font-mono text-fg-muted tabular-nums">
                     {slice.sharePercent.toFixed(1)}%
                   </span>
                 </div>
@@ -95,13 +108,17 @@ export function AllocationCharts({ byAssetType, byHolding, currency }: Allocatio
       </div>
 
       <div className="lg:col-span-7">
-        <ChartCard title="Allocation by Holding" description="Top positions by current market value">
-          <div className="h-64">
+        <ChartCard
+          title="Allocation by Holding"
+          description="Top positions by current market value"
+        >
+          <div style={{ height: `${holdingsChartHeight}px` }} className="w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={byHolding.slice(0, 8)}
+                data={topHoldings}
                 layout="vertical"
-                margin={{ top: 4, right: 20, bottom: 4, left: 8 }}
+                margin={{ top: 6, right: 20, bottom: 6, left: 4 }}
+                barCategoryGap="24%"
               >
                 <XAxis
                   type="number"
@@ -113,24 +130,34 @@ export function AllocationCharts({ byAssetType, byHolding, currency }: Allocatio
                 <YAxis
                   type="category"
                   dataKey="label"
-                  width={130}
+                  width={156}
+                  interval={0}
+                  tickFormatter={(value: string) => formatHoldingTickLabel(value, 20)}
                   tick={{ fontSize: 11, fill: 'var(--fg-muted)' }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
-                  formatter={(val) =>
-                    formatMoney(typeof val === 'number' ? val : 0, { currency })
-                  }
+                  cursor={{ fill: 'var(--bg-surface-subtle)', opacity: 0.6 }}
+                  formatter={(val, _name, item) => {
+                    const share =
+                      item && typeof item.payload?.sharePercent === 'number'
+                        ? ` (${item.payload.sharePercent.toFixed(1)}%)`
+                        : '';
+                    return `${formatMoney(typeof val === 'number' ? val : 0, { currency })}${share}`;
+                  }}
                   contentStyle={{
                     backgroundColor: 'var(--bg-surface)',
                     borderColor: 'var(--border-line)',
                     borderRadius: '12px',
                     fontSize: '12px',
+                    color: 'var(--fg)',
                   }}
+                  itemStyle={{ color: 'var(--fg)' }}
+                  labelStyle={{ color: 'var(--fg)', fontWeight: 600, marginBottom: '2px' }}
                 />
-                <Bar dataKey="valueMinor" radius={[0, 6, 6, 0]}>
-                  {byHolding.slice(0, 8).map((entry) => (
+                <Bar dataKey="valueMinor" barSize={18} radius={[0, 6, 6, 0]}>
+                  {topHoldings.map((entry) => (
                     <Cell key={entry.key} fill={entry.color} />
                   ))}
                 </Bar>

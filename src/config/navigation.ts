@@ -4,13 +4,7 @@ import type { FeatureFlagKey } from '@/lib/feature-flags';
 import { can } from '@/lib/rbac';
 
 export type NavGroupId =
-  | 'overview'
-  | 'money'
-  | 'people'
-  | 'wealth'
-  | 'tools'
-  | 'advisor'
-  | 'system';
+  'overview' | 'money' | 'people' | 'wealth' | 'tools' | 'advisor' | 'system';
 
 export type NavIconKey =
   | 'layout-dashboard'
@@ -99,21 +93,11 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     matchPath: ROUTES.REPORTS,
     icon: 'bar-chart-3',
     group: 'overview',
-    keywords: 'analytics pdf export cash flow statement p&l',
+    keywords: 'analytics pdf export cash flow statement p&l tax helper 80c capital gains',
     permission: { action: 'read', resource: 'report' },
   },
 
   // Money
-  {
-    id: 'transactions',
-    label: 'Transactions',
-    href: ROUTES.TRANSACTIONS,
-    matchPath: ROUTES.TRANSACTIONS,
-    icon: 'arrow-left-right',
-    group: 'money',
-    keywords: 'ledger history all expenses income transfers',
-    permission: { action: 'read', resource: 'transaction' },
-  },
   {
     id: 'accounts',
     label: 'Accounts',
@@ -121,18 +105,8 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     matchPath: ROUTES.ACCOUNTS,
     icon: 'wallet',
     group: 'money',
-    keywords: 'bank cash wallet credit card balance',
+    keywords: 'bank cash wallet credit card balance transfers move funds',
     permission: { action: 'read', resource: 'account' },
-  },
-  {
-    id: 'transfers',
-    label: 'Transfers',
-    href: `${ROUTES.ACCOUNTS}?action=transfer`,
-    matchPath: ROUTES.ACCOUNTS,
-    icon: 'arrow-right-left',
-    group: 'money',
-    keywords: 'transfer move funds bank account self settlement',
-    permission: { action: 'read', resource: 'transfer' },
   },
   {
     id: 'expenses',
@@ -141,7 +115,7 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     matchPath: ROUTES.EXPENSES,
     icon: 'arrow-up-right',
     group: 'money',
-    keywords: 'spend debit transactions receipt bills payments',
+    keywords: 'spend debit transactions receipt scan ocr smart capture bills payments',
     permission: { action: 'read', resource: 'expense' },
   },
   {
@@ -228,76 +202,17 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     permission: { action: 'read', resource: 'investment' },
   },
   {
-    id: 'assets',
-    label: 'Assets',
-    href: `${ROUTES.NET_WORTH}?tab=assets`,
-    matchPath: ROUTES.NET_WORTH,
-    icon: 'landmark',
-    group: 'wealth',
-    keywords: 'property real estate vehicle gold fixed asset',
-    permission: { action: 'read', resource: 'net_worth' },
-  },
-  {
     id: 'net-worth',
     label: 'Net Worth',
     href: ROUTES.NET_WORTH,
     matchPath: ROUTES.NET_WORTH,
     icon: 'landmark',
     group: 'wealth',
-    keywords: 'assets liabilities wealth valuation snapshot',
+    keywords: 'assets liabilities property vehicle wealth valuation snapshot',
     permission: { action: 'read', resource: 'net_worth' },
-  },
-  {
-    id: 'goals',
-    label: 'Goals',
-    href: `${ROUTES.AI_ADVISOR}?tab=goals`,
-    matchPath: ROUTES.AI_ADVISOR,
-    icon: 'target',
-    group: 'wealth',
-    keywords: 'savings target emergency fund milestone retirement',
-    permission: { action: 'read', resource: 'goal' },
   },
 
   // Tools
-  {
-    id: 'smart-capture',
-    label: 'Smart Capture',
-    href: `${ROUTES.EXPENSES}?action=scan-receipt`,
-    matchPath: ROUTES.EXPENSES,
-    icon: 'scan-line',
-    group: 'tools',
-    keywords: 'receipt scan ocr parse photo bill',
-    featureFlag: 'smartCapture',
-  },
-  {
-    id: 'calculators',
-    label: 'Calculators',
-    href: `${ROUTES.AI_ADVISOR}?tab=simulator`,
-    matchPath: ROUTES.AI_ADVISOR,
-    icon: 'calculator',
-    group: 'tools',
-    keywords: 'sip emi loan payoff what-if simulator',
-  },
-  {
-    id: 'tax',
-    label: 'Tax',
-    href: `${ROUTES.REPORTS}?type=tax_helper`,
-    matchPath: ROUTES.REPORTS,
-    icon: 'shield-check',
-    group: 'tools',
-    keywords: 'tax deductible 80c capital gains summary',
-    permission: { action: 'read', resource: 'report' },
-  },
-  {
-    id: 'insurance',
-    label: 'Insurance',
-    href: `${ROUTES.DOCUMENTS}?category=insurance`,
-    matchPath: ROUTES.DOCUMENTS,
-    icon: 'shield-check',
-    group: 'tools',
-    keywords: 'policy term health life insurance expiry',
-    permission: { action: 'read', resource: 'document' },
-  },
   {
     id: 'documents',
     label: 'Documents',
@@ -305,7 +220,7 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     matchPath: ROUTES.DOCUMENTS,
     icon: 'folder-lock',
     group: 'tools',
-    keywords: 'vault receipts pdf policies warranty expiry',
+    keywords: 'vault receipts pdf policies insurance warranty expiry',
     permission: { action: 'read', resource: 'document' },
   },
   {
@@ -327,7 +242,7 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     matchPath: ROUTES.AI_ADVISOR,
     icon: 'sparkles',
     group: 'advisor',
-    keywords: 'ai chat coach insights simulate wealth advisor',
+    keywords: 'ai chat coach insights goals calculators simulator wealth advisor',
     featureFlag: 'aiEnabled',
     highlight: true,
   },
@@ -381,12 +296,15 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
   },
 ] as const;
 
+const findNavById = (id: string): NavItemConfig =>
+  NAV_ITEMS.find((item) => item.id === id) ?? NAV_ITEMS[0];
+
 export const MOBILE_LEFT_TABS: readonly NavItemConfig[] = [
-  NAV_ITEMS[0], // Home (/dashboard)
-  NAV_ITEMS[3], // Transactions (/transactions)
+  findNavById('dashboard'), // Home (/dashboard)
+  findNavById('expenses'), // Expenses (/expenses)
 ];
 
-export const MOBILE_RIGHT_INSIGHTS_TAB: NavItemConfig = NAV_ITEMS[1]; // Insights (/insights)
+export const MOBILE_RIGHT_INSIGHTS_TAB: NavItemConfig = findNavById('insights'); // Insights (/insights)
 
 export interface NavVisibilityContext {
   role?: WorkspaceRole;
