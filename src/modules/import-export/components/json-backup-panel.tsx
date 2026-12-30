@@ -394,16 +394,19 @@ export function JsonBackupPanel() {
     ? [
         ['Accounts', parsedBackup.envelope.data.accounts.length],
         ['Transfers', parsedBackup.envelope.data.transfers.length],
+        ['Balance Adj.', parsedBackup.envelope.data.balanceAdjustments.length],
         ['Categories', parsedBackup.envelope.data.categories.length],
         ['Tags', parsedBackup.envelope.data.tags.length],
         ['Income', parsedBackup.envelope.data.income.length],
         ['Expenses', parsedBackup.envelope.data.expenses.length],
         ['Budgets', parsedBackup.envelope.data.budgets.length],
         ['Bills', parsedBackup.envelope.data.bills.length],
+        ['Bill Payments', parsedBackup.envelope.data.billPayments.length],
         ['Loans', parsedBackup.envelope.data.loans.length],
         ['Loan Payments', parsedBackup.envelope.data.loanPayments.length],
         ['Investments', parsedBackup.envelope.data.holdings.length],
         ['Inv. Txns', parsedBackup.envelope.data.investmentTransactions.length],
+        ['Watchlist', parsedBackup.envelope.data.watchlist.length],
         ['Assets', parsedBackup.envelope.data.assets.length],
         ['Liabilities', parsedBackup.envelope.data.liabilities.length],
         ['Snapshots', parsedBackup.envelope.data.netWorthSnapshots.length],
@@ -420,9 +423,10 @@ export function JsonBackupPanel() {
             Download Full JSON Backup
           </CardTitle>
           <CardDescription>
-            Export a complete, portable snapshot of your workspace (accounts, transfers, categories,
-            tags, income, expenses, budgets, bills, loans, investments, assets, liabilities, net
-            worth snapshots, and goals) in versioned JSON format.
+            Export a complete, portable snapshot of your workspace (accounts, transfers, balance
+            adjustments, categories, tags, income, expenses, budgets, bills & payments, loans &
+            payments, investments, transactions & watchlist, assets, liabilities, net worth
+            snapshots, and goals) in versioned JSON format.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

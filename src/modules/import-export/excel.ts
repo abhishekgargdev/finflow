@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { CATEGORY_COLOR_KEYS, CATEGORY_ICON_KEYS } from '@/constants/categories';
 import {
   IMPORT_COLUMN_DEFINITIONS,
   IMPORT_ENTITY_META,
@@ -7,6 +8,7 @@ import {
   type ImportEntityType,
   type TemplateType,
 } from '@/constants/import-export';
+import { INVESTMENT_EXCHANGES } from '@/constants/investments';
 import { ValidationError } from '@/lib/errors';
 import { parseCsvText, sanitizeSpreadsheetCell } from './csv';
 import { autoMapColumns } from './mapper';
@@ -167,13 +169,16 @@ export async function parseUploadedSpreadsheet(
   ) as ArrayBuffer;
   await workbook.xlsx.load(arrayBuffer);
 
-  const visibleSheets = workbook.worksheets.filter(
-    (sheet) =>
+  const visibleSheets = workbook.worksheets.filter((sheet) => {
+    const lowerName = sheet.name.toLowerCase();
+    return (
       sheet.state !== 'hidden' &&
       sheet.state !== 'veryHidden' &&
       !sheet.name.startsWith('_') &&
-      sheet.name.toLowerCase() !== 'instructions',
-  );
+      lowerName !== 'instructions' &&
+      lowerName !== 'summary'
+    );
+  });
 
   if (visibleSheets.length === 0) {
     throw new ValidationError('Workbook contains no readable data worksheets');
@@ -283,22 +288,32 @@ export async function generateTemplateWorkbookBuffer(
     return formula;
   };
 
+  const defaultExpenseCats =
+    lookups.expenseCategories.length > 0
+      ? lookups.expenseCategories
+      : ['Food & Dining', 'Groceries', 'Transport', 'Utilities', 'Rent'];
+  const defaultIncomeCats =
+    lookups.incomeCategories.length > 0
+      ? lookups.incomeCategories
+      : ['Salary', 'Freelance', 'Dividends', 'Interest'];
   const accountsFormula = registerLookupList(
     'accounts',
     lookups.accounts.length > 0 ? lookups.accounts : ['HDFC Savings', 'Cash Wallet', 'Credit Card'],
   );
-  const incomeCategoriesFormula = registerLookupList(
-    'income_categories',
-    lookups.incomeCategories.length > 0
-      ? lookups.incomeCategories
-      : ['Salary', 'Freelance', 'Dividends', 'Interest'],
-  );
-  const expenseCategoriesFormula = registerLookupList(
-    'expense_categories',
-    lookups.expenseCategories.length > 0
-      ? lookups.expenseCategories
-      : ['Food & Dining', 'Groceries', 'Transport', 'Utilities', 'Rent'],
-  );
+  const incomeCategoriesFormula = registerLookupList('income_categories', defaultIncomeCats);
+  const expenseCategoriesFormula = registerLookupList('expense_categories', defaultExpenseCats);
+  const budgetCategoriesFormula = registerLookupList('budget_categories', [
+    'Overall',
+    ...defaultExpenseCats,
+  ]);
+  const allCategoriesFormula = registerLookupList('all_categories', [
+    ...defaultIncomeCats,
+    ...defaultExpenseCats,
+  ]);
+  const booleanFormula = registerLookupList('booleans', ['true', 'false']);
+  const iconFormula = registerLookupList('category_icons', CATEGORY_ICON_KEYS);
+  const colorFormula = registerLookupList('category_colors', CATEGORY_COLOR_KEYS);
+  const exchangeFormula = registerLookupList('investment_exchanges', INVESTMENT_EXCHANGES);
 
   // Build entity worksheets
   for (const entity of entityList) {
@@ -359,15 +374,30 @@ export async function generateTemplateWorkbookBuffer(
       } else if (def.lookupSource === 'income_categories') {
         listFormula = incomeCategoriesFormula;
       } else if (def.lookupSource === 'expense_categories') {
-        listFormula = expenseCategoriesFormula;
+        listFormula =
+          entity === 'budgets' && def.key === 'category'
+            ? budgetCategoriesFormula
+            : expenseCategoriesFormula;
+      } else if (entity === 'categories' && def.key === 'parentCategory') {
+        listFormula = allCategoriesFormula;
+      } else if (entity === 'categories' && def.key === 'icon') {
+        listFormula = iconFormula;
+      } else if (entity === 'categories' && def.key === 'color') {
+        listFormula = colorFormula;
+      } else if (entity === 'investments' && def.key === 'exchange') {
+        listFormula = exchangeFormula;
+      } else if (def.dataType === 'boolean') {
+        listFormula = booleanFormula;
       } else if (def.allowedValues && def.allowedValues.length > 0) {
         listFormula = registerLookupList(`${entity}_${def.key}`, def.allowedValues);
       }
 
-      for (let rowIdx = 2; rowIdx <= 200; rowIdx += 1) {
+      for (let rowIdx = 2; rowIdx <= 500; rowIdx += 1) {
         const cell = sheet.getCell(`${colLetter}${rowIdx}`);
         if (def.dataType === 'money') {
           cell.numFmt = '#,##0.00';
+        } else if (def.dataType === 'number') {
+          cell.numFmt = '#,##0.####';
         } else if (def.dataType === 'date') {
           cell.numFmt = 'yyyy-mm-dd';
         }
@@ -430,16 +460,29 @@ export async function generateTemplateWorkbookBuffer(
             ? lookups.incomeCategories.join(', ')
             : 'Your income categories';
       } else if (def.lookupSource === 'expense_categories') {
-        allowed =
+        const base =
           lookups.expenseCategories.length > 0
             ? lookups.expenseCategories.join(', ')
             : 'Your expense categories';
+        allowed = entity === 'budgets' && def.key === 'category' ? `Overall, ${base}` : base;
+      } else if (entity === 'categories' && def.key === 'parentCategory') {
+        allowed = 'Existing parent category name (matching Type)';
+      } else if (entity === 'categories' && def.key === 'icon') {
+        allowed = CATEGORY_ICON_KEYS.join(', ');
+      } else if (entity === 'categories' && def.key === 'color') {
+        allowed = CATEGORY_COLOR_KEYS.join(', ');
+      } else if (entity === 'investments' && def.key === 'exchange') {
+        allowed = INVESTMENT_EXCHANGES.join(', ');
+      } else if (def.dataType === 'boolean') {
+        allowed = 'true, false';
       } else if (def.allowedValues) {
         allowed = def.allowedValues.join(', ');
       } else if (def.dataType === 'date') {
         allowed = 'YYYY-MM-DD';
       } else if (def.dataType === 'money') {
         allowed = 'Numeric (e.g. 1250.50)';
+      } else if (def.dataType === 'number') {
+        allowed = 'Numeric';
       }
 
       instructions.addRow([
@@ -491,6 +534,8 @@ function buildTemplateExampleRows(
           status: 'received',
           tags: 'payroll, primary',
           notes: 'April salary credit',
+          isRecurring: 'true',
+          recurrenceFrequency: 'monthly',
         },
         {
           date: '2026-04-12',
@@ -502,6 +547,8 @@ function buildTemplateExampleRows(
           status: 'received',
           tags: 'freelance, invoice',
           notes: 'Q2 sprint milestone',
+          isRecurring: 'false',
+          recurrenceFrequency: '',
         },
       ];
     case 'expenses':
@@ -516,6 +563,9 @@ function buildTemplateExampleRows(
           paymentMethod: 'upi',
           tags: 'dinner, delivery',
           notes: 'Weekday dinner',
+          subCategory: '',
+          isRecurring: 'false',
+          recurrenceFrequency: '',
         },
         {
           date: '2026-04-05',
@@ -527,6 +577,9 @@ function buildTemplateExampleRows(
           paymentMethod: 'card',
           tags: 'groceries, household',
           notes: 'Weekly pantry restock',
+          subCategory: '',
+          isRecurring: 'true',
+          recurrenceFrequency: 'weekly',
         },
       ];
     case 'accounts':
@@ -539,6 +592,10 @@ function buildTemplateExampleRows(
           bankName: 'HDFC Bank',
           last4: '4821',
           creditLimit: '',
+          minimumBalance: 10000,
+          billingDay: '',
+          dueDay: '',
+          isArchived: 'false',
         },
         {
           name: 'ICICI Amazon Pay Card',
@@ -548,6 +605,10 @@ function buildTemplateExampleRows(
           bankName: 'ICICI Bank',
           last4: '9032',
           creditLimit: 250000,
+          minimumBalance: '',
+          billingDay: 15,
+          dueDay: 5,
+          isArchived: 'false',
         },
       ];
     case 'categories':
@@ -558,6 +619,8 @@ function buildTemplateExampleRows(
           budget: 15000,
           icon: 'shopping-cart',
           color: 'emerald',
+          parentCategory: '',
+          isArchived: 'false',
         },
         {
           name: 'Consulting',
@@ -565,6 +628,8 @@ function buildTemplateExampleRows(
           budget: '',
           icon: 'briefcase',
           color: 'sky',
+          parentCategory: '',
+          isArchived: 'false',
         },
       ];
     case 'budgets':
@@ -597,6 +662,10 @@ function buildTemplateExampleRows(
           counterpartyEmail: 'rohan@example.com',
           counterpartyPhone: '+91-9876543210',
           notes: 'Flight booking advance',
+          emiAmount: 5000,
+          emiFrequency: 'monthly',
+          totalInstallments: 4,
+          notifyCounterpartyOnOverdue: 'false',
         },
       ];
     case 'investments':
@@ -611,17 +680,39 @@ function buildTemplateExampleRows(
           currency: ccy,
           account: account1,
           notes: 'Core equity holding',
+          annualRatePercent: '',
+          startDate: '2026-01-10',
+          maturityDate: '',
+          compoundingFrequency: '',
+          monthlyInstallment: '',
+          sipAmount: '',
+          sipFrequency: '',
+          sipDayOfMonth: '',
+          sipActive: 'false',
+          lossAlertThresholdPercent: 15,
+          autoPostIncome: 'false',
         },
         {
-          assetType: 'etf',
-          symbol: 'NIFTYBEES',
-          name: 'Nippon India ETF Nifty 50 BeES',
-          exchange: 'NSE',
-          quantity: 150,
-          avgBuyPrice: 264.2,
+          assetType: 'fd',
+          symbol: 'HDFCFD2026',
+          name: 'HDFC Fixed Deposit 2026',
+          exchange: 'MANUAL',
+          quantity: 1,
+          avgBuyPrice: 100000,
           currency: ccy,
           account: account1,
-          notes: 'Monthly index SIP',
+          notes: '1-year term deposit',
+          annualRatePercent: 7.1,
+          startDate: '2026-01-01',
+          maturityDate: '2027-01-01',
+          compoundingFrequency: 'quarterly',
+          monthlyInstallment: '',
+          sipAmount: '',
+          sipFrequency: '',
+          sipDayOfMonth: '',
+          sipActive: 'false',
+          lossAlertThresholdPercent: '',
+          autoPostIncome: 'true',
         },
       ];
   }
