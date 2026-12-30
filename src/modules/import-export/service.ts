@@ -34,6 +34,7 @@ import {
   type IncomeStatus,
   type RecurrenceFrequency,
 } from '@/constants/income';
+import { INSIGHTS_DATA_SOURCES } from '@/constants/insights';
 import {
   ASSET_TYPES,
   COMPOUNDING_FREQUENCIES,
@@ -69,7 +70,7 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { fromMinor } from '@/lib/money';
 import { connectToDatabase, sanitizeMongoInput, withTransaction } from '@/lib/mongoose';
-import { cacheDelete } from '@/lib/redis';
+import { bumpCacheVersion, cacheDelete } from '@/lib/redis';
 import { AccountModel, BalanceAdjustmentModel, TransferModel } from '@/modules/accounts/model';
 import { auditService } from '@/modules/activity/service';
 import { GoalModel } from '@/modules/advisor/model';
@@ -283,6 +284,7 @@ function getMonthKey(date: Date): string {
 async function invalidateAllUserFinancialCaches(
   userId: string,
   dates: readonly Date[] = [],
+  accountIds: readonly string[] = [],
 ): Promise<void> {
   const monthKeys = new Set<string>([getMonthKey(new Date())]);
   for (const d of dates) {
@@ -300,7 +302,14 @@ async function invalidateAllUserFinancialCaches(
     CACHE_KEYS.LOANS_PEOPLE(userId),
     CACHE_KEYS.INVESTMENTS_PORTFOLIO(userId),
     CACHE_KEYS.AI_INSIGHTS_LIST(userId),
+    CACHE_KEYS.BILLS_SUMMARY(userId),
   ];
+
+  for (const accountId of new Set(accountIds)) {
+    if (accountId) {
+      keys.push(CACHE_KEYS.ACCOUNT_DETAIL(userId, accountId));
+    }
+  }
 
   for (const mk of monthKeys) {
     keys.push(
@@ -311,7 +320,13 @@ async function invalidateAllUserFinancialCaches(
     );
   }
 
-  await cacheDelete(...keys);
+  await Promise.all([
+    cacheDelete(...keys),
+    bumpCacheVersion(CACHE_KEYS.DASHBOARD_VERSION(userId)),
+    ...INSIGHTS_DATA_SOURCES.map((source) =>
+      bumpCacheVersion(CACHE_KEYS.INSIGHTS_SOURCE_VERSION(userId, source)),
+    ),
+  ]);
 }
 
 function toImportJobDTO(doc: ImportJobDocument): ImportJobDTO {
@@ -511,6 +526,7 @@ class ImportExportService {
     const createdAccountIds: string[] = [];
     const createdCategoryIds: string[] = [];
     const affectedDates: Date[] = [];
+    const affectedAccountIds = new Set<string>();
     const importedTags = new Set<string>();
 
     let importedCount = 0;
@@ -710,6 +726,7 @@ class ImportExportService {
       const ensureCategoryId = async (
         rawName: string,
         type: 'income' | 'expense',
+        parentId: string | null = null,
       ): Promise<string | null> => {
         const clean = rawName.trim();
         if (!clean) return null;
@@ -729,6 +746,7 @@ class ImportExportService {
                 type,
                 icon: 'folder',
                 color: type === 'income' ? 'emerald' : 'sky',
+                parentId,
                 isDefault: false,
                 isArchived: false,
               },
@@ -758,6 +776,50 @@ class ImportExportService {
           }
           return null;
         }
+      };
+
+      const syncBudgetForCategory = async (
+        categoryId: string,
+        budgetMinor: number,
+      ): Promise<void> => {
+        if (budgetMinor <= 0) return;
+        const existingBudget = await BudgetModel.findOne({
+          userId,
+          categoryId,
+          period: 'monthly',
+          deletedAt: null,
+        })
+          .session(session ?? null)
+          .lean()
+          .exec();
+        if (existingBudget) {
+          await BudgetModel.updateOne(
+            { _id: existingBudget._id, userId },
+            { $set: { amount: budgetMinor } },
+            { session },
+          ).exec();
+          return;
+        }
+        const [createdBudget] = await BudgetModel.create(
+          [
+            {
+              userId,
+              categoryId,
+              period: 'monthly',
+              amount: budgetMinor,
+              alertThreshold: 80,
+              thresholdAlertSentMonth: null,
+              exceededAlertSentMonth: null,
+            },
+          ],
+          { session },
+        );
+        importedRecords.push({
+          collection: 'budgets',
+          recordId: String(createdBudget._id),
+          accountId: null,
+          balanceDeltaMinor: 0,
+        });
       };
 
       const balanceDeltas = new Map<string, number>();
@@ -856,6 +918,7 @@ class ImportExportService {
                       existing.accountId,
                       (balanceDeltas.get(existing.accountId) ?? 0) - prevDelta,
                     );
+                    affectedAccountIds.add(existing.accountId);
                   }
                   await IncomeModel.updateOne(
                     { _id: existing._id, userId },
@@ -884,12 +947,14 @@ class ImportExportService {
                     },
                     { session },
                   ).exec();
+                  affectedAccountIds.add(accountId);
                   if (appliedDelta > 0) {
                     balanceDeltas.set(
                       accountId,
                       (balanceDeltas.get(accountId) ?? 0) + appliedDelta,
                     );
                   }
+                  for (const tag of inc.tags ?? []) importedTags.add(tag);
                   overwrittenCount += 1;
                   continue;
                 }
@@ -924,6 +989,7 @@ class ImportExportService {
                 { session },
               );
 
+              affectedAccountIds.add(accountId);
               if (appliedDelta !== 0) {
                 balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
               }
@@ -982,7 +1048,7 @@ class ImportExportService {
 
               const exp = norm as unknown as NormalizedExpenseRow;
               const subCategoryId = exp.subCategoryName
-                ? await ensureCategoryId(exp.subCategoryName, 'expense')
+                ? await ensureCategoryId(exp.subCategoryName, 'expense', categoryId)
                 : null;
               const expenseRecurrence = exp.isRecurring
                 ? {
@@ -1013,6 +1079,7 @@ class ImportExportService {
                     existing.accountId,
                     (balanceDeltas.get(existing.accountId) ?? 0) + existing.amount,
                   );
+                  affectedAccountIds.add(existing.accountId);
                   await ExpenseModel.updateOne(
                     { _id: existing._id, userId },
                     {
@@ -1034,7 +1101,9 @@ class ImportExportService {
                     },
                     { session },
                   ).exec();
+                  affectedAccountIds.add(accountId);
                   balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
+                  for (const tag of exp.tags ?? []) importedTags.add(tag);
                   overwrittenCount += 1;
                   continue;
                 }
@@ -1065,6 +1134,7 @@ class ImportExportService {
                 { session },
               );
 
+              affectedAccountIds.add(accountId);
               balanceDeltas.set(accountId, (balanceDeltas.get(accountId) ?? 0) + appliedDelta);
               for (const tag of exp.tags ?? []) importedTags.add(tag);
               importedRecords.push({
@@ -1077,11 +1147,21 @@ class ImportExportService {
             } else if (input.targetType === 'accounts') {
               const acc = norm as unknown as NormalizedAccountRow;
               const isCard = acc.type === 'credit_card';
+              const nextBalanceMinor = safeInt(acc.openingBalanceMinor);
               if (
                 row.isDuplicate &&
                 input.duplicateStrategy === 'overwrite' &&
                 row.duplicateMatchId
               ) {
+                const existingAcc = await AccountModel.findOne({
+                  _id: row.duplicateMatchId,
+                  userId,
+                  deletedAt: null,
+                })
+                  .session(session ?? null)
+                  .lean()
+                  .exec();
+
                 await AccountModel.updateOne(
                   { _id: row.duplicateMatchId, userId, deletedAt: null },
                   {
@@ -1089,8 +1169,8 @@ class ImportExportService {
                       name: acc.name,
                       type: acc.type,
                       currency: acc.currency,
-                      openingBalance: safeInt(acc.openingBalanceMinor),
-                      currentBalance: safeInt(acc.openingBalanceMinor),
+                      openingBalance: nextBalanceMinor,
+                      currentBalance: nextBalanceMinor,
                       minimumBalance: isCard
                         ? null
                         : acc.minimumBalanceMinor !== null
@@ -1109,6 +1189,29 @@ class ImportExportService {
                   },
                   { session },
                 ).exec();
+                affectedAccountIds.add(String(row.duplicateMatchId));
+                if (existingAcc && existingAcc.currentBalance !== nextBalanceMinor) {
+                  const [adjDoc] = await BalanceAdjustmentModel.create(
+                    [
+                      {
+                        userId,
+                        accountId: String(existingAcc._id),
+                        previousBalanceMinor: existingAcc.currentBalance,
+                        newBalanceMinor: nextBalanceMinor,
+                        deltaMinor: nextBalanceMinor - existingAcc.currentBalance,
+                        reason: `Import overwrite: ${input.fileName}`.slice(0, 240),
+                        performedAt: new Date(),
+                      },
+                    ],
+                    { session },
+                  );
+                  importedRecords.push({
+                    collection: 'balance_adjustments',
+                    recordId: String(adjDoc._id),
+                    accountId: null,
+                    balanceDeltaMinor: 0,
+                  });
+                }
                 overwrittenCount += 1;
                 continue;
               }
@@ -1120,8 +1223,8 @@ class ImportExportService {
                     name: acc.name,
                     type: acc.type,
                     currency: acc.currency,
-                    openingBalance: safeInt(acc.openingBalanceMinor),
-                    currentBalance: safeInt(acc.openingBalanceMinor),
+                    openingBalance: nextBalanceMinor,
+                    currentBalance: nextBalanceMinor,
                     minimumBalance: isCard
                       ? null
                       : acc.minimumBalanceMinor !== null
@@ -1150,9 +1253,12 @@ class ImportExportService {
                 ],
                 { session },
               );
+              const createdAccId = String(created._id);
+              accountIdByKey.set(normalizeLookupKey(acc.name), createdAccId);
+              affectedAccountIds.add(createdAccId);
               importedRecords.push({
                 collection: 'accounts',
-                recordId: String(created._id),
+                recordId: createdAccId,
                 accountId: null,
                 balanceDeltaMinor: 0,
               });
@@ -1164,6 +1270,7 @@ class ImportExportService {
                 cat.parentCategoryName && normalizeLookupKey(cat.parentCategoryName) !== normName
                   ? await ensureCategoryId(cat.parentCategoryName, cat.type)
                   : null;
+              const budgetMinor = cat.budgetMinor !== null ? safeInt(cat.budgetMinor) : null;
               if (
                 row.isDuplicate &&
                 input.duplicateStrategy === 'overwrite' &&
@@ -1175,7 +1282,7 @@ class ImportExportService {
                     $set: {
                       name: cat.name,
                       normalizedName: normName,
-                      budget: cat.budgetMinor !== null ? safeInt(cat.budgetMinor) : null,
+                      budget: budgetMinor,
                       icon: cat.icon,
                       color: cat.color,
                       parentId,
@@ -1184,6 +1291,10 @@ class ImportExportService {
                   },
                   { session },
                 ).exec();
+                categoryIdByKey.set(`${cat.type}:${normName}`, String(row.duplicateMatchId));
+                if (cat.type === 'expense' && budgetMinor !== null && budgetMinor > 0) {
+                  await syncBudgetForCategory(String(row.duplicateMatchId), budgetMinor);
+                }
                 overwrittenCount += 1;
                 continue;
               }
@@ -1201,7 +1312,7 @@ class ImportExportService {
                       name: cat.name,
                       normalizedName: normName,
                       type: cat.type,
-                      budget: cat.budgetMinor !== null ? safeInt(cat.budgetMinor) : null,
+                      budget: budgetMinor,
                       icon: cat.icon,
                       color: cat.color,
                       parentId,
@@ -1212,9 +1323,14 @@ class ImportExportService {
                   ],
                   { session },
                 );
+                const createdCatId = String(created._id);
+                categoryIdByKey.set(`${cat.type}:${normName}`, createdCatId);
+                if (cat.type === 'expense' && budgetMinor !== null && budgetMinor > 0) {
+                  await syncBudgetForCategory(createdCatId, budgetMinor);
+                }
                 importedRecords.push({
                   collection: 'categories',
-                  recordId: String(created._id),
+                  recordId: createdCatId,
                   accountId: null,
                   balanceDeltaMinor: 0,
                 });
@@ -1238,6 +1354,7 @@ class ImportExportService {
                 resolvedCatId = await ensureCategoryId(bud.categoryName, 'expense');
               }
 
+              const budgetAmountMinor = Math.abs(safeInt(bud.amountMinor));
               const existing = await BudgetModel.findOne({
                 userId,
                 categoryId: resolvedCatId,
@@ -1257,12 +1374,19 @@ class ImportExportService {
                   { _id: existing._id, userId },
                   {
                     $set: {
-                      amount: Math.abs(safeInt(bud.amountMinor)),
+                      amount: budgetAmountMinor,
                       alertThreshold: Math.min(99, Math.max(50, safeInt(bud.alertThreshold, 80))),
                     },
                   },
                   { session },
                 ).exec();
+                if (resolvedCatId) {
+                  await CategoryModel.updateOne(
+                    { _id: resolvedCatId, userId, deletedAt: null },
+                    { $set: { budget: budgetAmountMinor } },
+                    { session },
+                  ).exec();
+                }
                 overwrittenCount += 1;
                 continue;
               }
@@ -1273,7 +1397,7 @@ class ImportExportService {
                     userId,
                     categoryId: resolvedCatId,
                     period: 'monthly',
-                    amount: Math.abs(safeInt(bud.amountMinor)),
+                    amount: budgetAmountMinor,
                     alertThreshold: Math.min(99, Math.max(50, safeInt(bud.alertThreshold, 80))),
                     thresholdAlertSentMonth: null,
                     exceededAlertSentMonth: null,
@@ -1281,6 +1405,13 @@ class ImportExportService {
                 ],
                 { session },
               );
+              if (resolvedCatId) {
+                await CategoryModel.updateOne(
+                  { _id: resolvedCatId, userId, deletedAt: null },
+                  { $set: { budget: budgetAmountMinor } },
+                  { session },
+                ).exec();
+              }
               importedRecords.push({
                 collection: 'budgets',
                 recordId: String(created._id),
@@ -1388,13 +1519,20 @@ class ImportExportService {
               }
 
               const inv = norm as unknown as NormalizedInvestmentRow;
+              const qty = safeNumber(inv.quantity);
+              const avgBuyPriceMinor = Math.abs(safeInt(inv.avgBuyPriceMinor));
+              const initialTxDate = inv.startDate
+                ? safeDate(`${inv.startDate}T00:00:00.000Z`)
+                : new Date();
+              if (linkedAccountId) {
+                affectedAccountIds.add(linkedAccountId);
+              }
+              affectedDates.push(initialTxDate);
               const fixedReturnPayload =
                 inv.annualRatePercent !== null
                   ? {
                       annualRatePercent: safeNumber(inv.annualRatePercent),
-                      startDate: inv.startDate
-                        ? safeDate(`${inv.startDate}T00:00:00.000Z`)
-                        : new Date(),
+                      startDate: initialTxDate,
                       maturityDate: inv.maturityDate
                         ? safeDate(`${inv.maturityDate}T00:00:00.000Z`)
                         : null,
@@ -1430,8 +1568,8 @@ class ImportExportService {
                       symbol: inv.symbol,
                       name: inv.name,
                       exchange: inv.exchange,
-                      quantity: safeNumber(inv.quantity),
-                      avgBuyPrice: Math.abs(safeInt(inv.avgBuyPriceMinor)),
+                      quantity: qty,
+                      avgBuyPrice: avgBuyPriceMinor,
                       currency: inv.currency,
                       accountId: linkedAccountId,
                       notes: inv.notes,
@@ -1443,6 +1581,39 @@ class ImportExportService {
                   },
                   { session },
                 ).exec();
+                const existingTxCount = await InvestmentTransactionModel.countDocuments({
+                  userId,
+                  holdingId: String(row.duplicateMatchId),
+                  deletedAt: null,
+                })
+                  .session(session ?? null)
+                  .exec();
+                if (existingTxCount === 0 && qty > 0 && avgBuyPriceMinor > 0) {
+                  const [txDoc] = await InvestmentTransactionModel.create(
+                    [
+                      {
+                        userId,
+                        holdingId: String(row.duplicateMatchId),
+                        type: 'buy',
+                        quantity: qty,
+                        price: avgBuyPriceMinor,
+                        fees: 0,
+                        date: initialTxDate,
+                        accountId: linkedAccountId,
+                        notes: 'Initial position (imported)',
+                        linkedIncomeId: null,
+                        deletedAt: null,
+                      },
+                    ],
+                    { session },
+                  );
+                  importedRecords.push({
+                    collection: 'investment_transactions',
+                    recordId: String(txDoc._id),
+                    accountId: null,
+                    balanceDeltaMinor: 0,
+                  });
+                }
                 overwrittenCount += 1;
                 continue;
               }
@@ -1455,8 +1626,8 @@ class ImportExportService {
                     symbol: inv.symbol,
                     name: inv.name,
                     exchange: inv.exchange,
-                    quantity: safeNumber(inv.quantity),
-                    avgBuyPrice: Math.abs(safeInt(inv.avgBuyPriceMinor)),
+                    quantity: qty,
+                    avgBuyPrice: avgBuyPriceMinor,
                     currency: inv.currency,
                     accountId: linkedAccountId,
                     notes: inv.notes,
@@ -1470,12 +1641,39 @@ class ImportExportService {
                 ],
                 { session },
               );
+              const holdingId = String(created._id);
               importedRecords.push({
                 collection: 'investment_holdings',
-                recordId: String(created._id),
+                recordId: holdingId,
                 accountId: null,
                 balanceDeltaMinor: 0,
               });
+              if (qty > 0 && avgBuyPriceMinor > 0) {
+                const [txDoc] = await InvestmentTransactionModel.create(
+                  [
+                    {
+                      userId,
+                      holdingId,
+                      type: 'buy',
+                      quantity: qty,
+                      price: avgBuyPriceMinor,
+                      fees: 0,
+                      date: initialTxDate,
+                      accountId: linkedAccountId,
+                      notes: 'Initial position (imported)',
+                      linkedIncomeId: null,
+                      deletedAt: null,
+                    },
+                  ],
+                  { session },
+                );
+                importedRecords.push({
+                  collection: 'investment_transactions',
+                  recordId: String(txDoc._id),
+                  accountId: null,
+                  balanceDeltaMinor: 0,
+                });
+              }
               importedCount += 1;
             }
           } catch (rowError) {
@@ -1547,7 +1745,7 @@ class ImportExportService {
       );
     });
 
-    await invalidateAllUserFinancialCaches(userId, affectedDates);
+    await invalidateAllUserFinancialCaches(userId, affectedDates, Array.from(affectedAccountIds));
 
     await NotificationService.notify(userId, {
       type: 'import_done',
@@ -1708,7 +1906,15 @@ class ImportExportService {
       return marked;
     });
 
-    await invalidateAllUserFinancialCaches(userId);
+    const undoneAccountIds = new Set<string>(job.createdAccountIds ?? []);
+    for (const ref of job.importedRecords ?? []) {
+      if (ref.collection === 'accounts') {
+        undoneAccountIds.add(ref.recordId);
+      } else if (ref.accountId) {
+        undoneAccountIds.add(ref.accountId);
+      }
+    }
+    await invalidateAllUserFinancialCaches(userId, [], Array.from(undoneAccountIds));
     return toImportJobDTO(updatedJob);
   }
 
@@ -2477,6 +2683,8 @@ class ImportExportService {
     };
 
     const importedRecords: ImportedRecordRef[] = [];
+    const affectedDates: Date[] = [];
+    const affectedAccountIds = new Set<string>();
 
     const jobDoc = await runAtomic(async (session) => {
       const now = new Date();
@@ -2608,6 +2816,8 @@ class ImportExportService {
 
       const accountIdMap = new Map<string, string>();
       const categoryIdMap = new Map<string, string>();
+      const incomeIdMap = new Map<string, string>();
+      const expenseIdMap = new Map<string, string>();
       const billIdMap = new Map<string, string>();
       const loanIdMap = new Map<string, string>();
       const holdingIdMap = new Map<string, string>();
@@ -2868,6 +3078,7 @@ class ImportExportService {
           if (oldId) accountIdMap.set(oldId, newId);
           existingAccByKey.set(mergeKey, newId);
           existingAccByName.set(normalizeLookupKey(name), newId);
+          affectedAccountIds.add(newId);
           importedRecords.push({
             collection: 'accounts',
             recordId: newId,
@@ -2960,6 +3171,71 @@ class ImportExportService {
             { $set: { parentId } },
             { session },
           ).exec();
+        }
+      }
+
+      // 2a. Sync monthly BudgetModel rows for restored expense categories that specify a budget
+      // (unless the backup already includes an explicit budget entry for that category)
+      const explicitBudgetCatKeys = new Set<string>();
+      for (const rawBud of backup.data.budgets ?? []) {
+        const catRef = jsonValueToString(rawBud.categoryId ?? rawBud.category);
+        if (catRef) {
+          explicitBudgetCatKeys.add(normalizeLookupKey(catRef));
+        }
+      }
+      for (const rawCat of backup.data.categories) {
+        const catType =
+          normalizeCategoryType(jsonValueToString(rawCat.type)) === 'income' ? 'income' : 'expense';
+        if (catType !== 'expense') continue;
+        const budgetMinor =
+          rawCat.budget !== null && rawCat.budget !== undefined && rawCat.budget !== ''
+            ? toMinorSafe(rawCat.budget, defaultCurrency, false)
+            : 0;
+        if (budgetMinor <= 0) continue;
+        const oldCatId = jsonValueToString(rawCat.id);
+        const catNameNorm = normalizeLookupKey(jsonValueToString(rawCat.name));
+        if (
+          (oldCatId && explicitBudgetCatKeys.has(normalizeLookupKey(oldCatId))) ||
+          (catNameNorm && explicitBudgetCatKeys.has(catNameNorm))
+        ) {
+          continue;
+        }
+        const resolvedCatId =
+          (oldCatId && categoryIdMap.get(oldCatId)) ||
+          (catNameNorm && existingCatByKey.get(`expense:${catNameNorm}`)) ||
+          null;
+        if (!resolvedCatId) continue;
+        const existsBudget = await BudgetModel.findOne({
+          userId,
+          categoryId: resolvedCatId,
+          period: 'monthly',
+          deletedAt: null,
+        })
+          .session(session ?? null)
+          .lean()
+          .exec();
+        if (!existsBudget) {
+          const [createdBud] = await BudgetModel.create(
+            [
+              {
+                userId,
+                categoryId: resolvedCatId,
+                period: 'monthly',
+                amount: budgetMinor,
+                alertThreshold: 80,
+                thresholdAlertSentMonth: null,
+                exceededAlertSentMonth: null,
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'budgets',
+            recordId: String(createdBud._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.budgets += 1;
         }
       }
 
@@ -3073,6 +3349,9 @@ class ImportExportService {
               (restoreBalanceDeltas.get(toAccountId) ?? 0) + amountMinor,
             );
           }
+          affectedAccountIds.add(fromAccountId);
+          affectedAccountIds.add(toAccountId);
+          affectedDates.push(safeDate(raw.occurredAt ?? raw.date));
           importedRecords.push({
             collection: 'transfers',
             recordId: String(created._id),
@@ -3117,6 +3396,7 @@ class ImportExportService {
             ],
             { session },
           );
+          affectedAccountIds.add(accountId);
           importedRecords.push({
             collection: 'balance_adjustments',
             recordId: String(created._id),
@@ -3169,7 +3449,10 @@ class ImportExportService {
             INCOME_STATUSES,
             'received',
           );
+          const oldId = jsonValueToString(raw.id);
           const incomeDate = safeDate(raw.date);
+          affectedDates.push(incomeDate);
+          affectedAccountIds.add(accountId);
           const incomeIsRecurring = Boolean(raw.isRecurring) || Boolean(raw.recurrenceRule);
           const incomeRecurrence = incomeIsRecurring
             ? buildRecurrenceRulePayload(
@@ -3200,6 +3483,8 @@ class ImportExportService {
             ],
             { session },
           );
+          const newIncomeId = String(created._id);
+          if (oldId) incomeIdMap.set(oldId, newIncomeId);
           const incomeDelta = shouldApplyBalanceDeltas && incomeStatus === 'received' ? amount : 0;
           if (incomeDelta !== 0) {
             restoreBalanceDeltas.set(
@@ -3210,7 +3495,7 @@ class ImportExportService {
           for (const tag of tags) restoreImportedTags.add(tag);
           importedRecords.push({
             collection: 'incomes',
-            recordId: String(created._id),
+            recordId: newIncomeId,
             accountId: incomeDelta !== 0 ? accountId : null,
             balanceDeltaMinor: incomeDelta,
           });
@@ -3258,7 +3543,10 @@ class ImportExportService {
                   .filter(Boolean)
                   .slice(0, 10)
               : [];
+          const oldId = jsonValueToString(raw.id);
           const expenseDate = safeDate(raw.date);
+          affectedDates.push(expenseDate);
+          affectedAccountIds.add(accountId);
           const subCategoryId =
             raw.subCategoryId || raw.subCategory
               ? await resolveOrCreateCategory(raw.subCategoryId ?? raw.subCategory, 'expense')
@@ -3298,6 +3586,8 @@ class ImportExportService {
             ],
             { session },
           );
+          const newExpenseId = String(created._id);
+          if (oldId) expenseIdMap.set(oldId, newExpenseId);
           const expenseDelta = shouldApplyBalanceDeltas ? -amount : 0;
           if (expenseDelta !== 0) {
             restoreBalanceDeltas.set(
@@ -3308,7 +3598,7 @@ class ImportExportService {
           for (const tag of tags) restoreImportedTags.add(tag);
           importedRecords.push({
             collection: 'expenses',
-            recordId: String(created._id),
+            recordId: newExpenseId,
             accountId: expenseDelta !== 0 ? accountId : null,
             balanceDeltaMinor: expenseDelta,
           });
@@ -3360,6 +3650,13 @@ class ImportExportService {
             ],
             { session },
           );
+          if (mappedCatId) {
+            await CategoryModel.updateOne(
+              { _id: mappedCatId, userId, deletedAt: null },
+              { $set: { budget: amount } },
+              { session },
+            ).exec();
+          }
           importedRecords.push({
             collection: 'budgets',
             recordId: String(created._id),
@@ -3475,6 +3772,8 @@ class ImportExportService {
             counts.skipped += 1;
             continue;
           }
+          const rawExpenseId = jsonValueToString(raw.expenseId);
+          const remappedExpenseId = rawExpenseId ? (expenseIdMap.get(rawExpenseId) ?? null) : null;
           const [created] = await BillPaymentModel.create(
             [
               {
@@ -3485,7 +3784,7 @@ class ImportExportService {
                 paidDate: raw.paidDate ? safeDate(raw.paidDate) : null,
                 amount,
                 currency,
-                expenseId: null,
+                expenseId: remappedExpenseId,
                 status: pickEnum<BillPaymentStatus>(raw.status, BILL_PAYMENT_STATUSES, 'upcoming'),
                 snoozedUntil: raw.snoozedUntil ? safeDate(raw.snoozedUntil) : null,
                 notes: jsonValueToString(raw.notes).slice(0, 500),
@@ -3599,6 +3898,14 @@ class ImportExportService {
             raw.accountId || raw.account
               ? await resolveOrCreateAccount(raw.accountId ?? raw.account)
               : null;
+          const rawLinkedKind = jsonValueToString(raw.linkedTransactionKind);
+          const rawLinkedTxId = jsonValueToString(raw.linkedTransactionId);
+          const remappedLinkedTxId =
+            rawLinkedKind === 'income' && rawLinkedTxId
+              ? (incomeIdMap.get(rawLinkedTxId) ?? null)
+              : rawLinkedKind === 'expense' && rawLinkedTxId
+                ? (expenseIdMap.get(rawLinkedTxId) ?? null)
+                : null;
           const [created] = await LoanPaymentModel.create(
             [
               {
@@ -3609,6 +3916,10 @@ class ImportExportService {
                 accountId: linkedAccountId,
                 type: pickEnum<LoanPaymentType>(raw.type, LOAN_PAYMENT_TYPES, 'full'),
                 notes: jsonValueToString(raw.notes),
+                linkedTransactionKind: remappedLinkedTxId
+                  ? (rawLinkedKind as 'income' | 'expense')
+                  : null,
+                linkedTransactionId: remappedLinkedTxId,
               },
             ],
             { session },
@@ -3629,6 +3940,15 @@ class ImportExportService {
       }
 
       // 7. Investments, Investment Transactions & Watchlist
+      const txHoldingRefs = new Set<string>();
+      const txHoldingSymbols = new Set<string>();
+      for (const txRaw of backup.data.investmentTransactions ?? []) {
+        const ref = jsonValueToString(txRaw.holdingId);
+        if (ref) txHoldingRefs.add(ref);
+        const sym = jsonValueToString(txRaw._holdingSymbol ?? txRaw.symbol).toUpperCase();
+        if (sym) txHoldingSymbols.add(sym);
+      }
+
       for (const raw of backup.data.holdings) {
         try {
           const oldId = jsonValueToString(raw.id);
@@ -3723,6 +4043,35 @@ class ImportExportService {
             accountId: null,
             balanceDeltaMinor: 0,
           });
+          const hasBackupTx = (oldId && txHoldingRefs.has(oldId)) || txHoldingSymbols.has(symbol);
+          const restoredQty = Math.max(0, safeNumber(raw.quantity, 0));
+          if (!hasBackupTx && restoredQty > 0 && avgBuyPrice > 0) {
+            const [initTx] = await InvestmentTransactionModel.create(
+              [
+                {
+                  userId,
+                  holdingId: newId,
+                  type: 'buy',
+                  quantity: restoredQty,
+                  price: avgBuyPrice,
+                  fees: 0,
+                  date: fixedReturnObj?.startDate ?? safeDate(raw.createdAt),
+                  accountId: linkedAccId,
+                  notes: 'Initial position (restored)',
+                  linkedIncomeId: null,
+                  deletedAt: null,
+                },
+              ],
+              { session },
+            );
+            importedRecords.push({
+              collection: 'investment_transactions',
+              recordId: String(initTx._id),
+              accountId: null,
+              balanceDeltaMinor: 0,
+            });
+            counts.investmentTransactions += 1;
+          }
           counts.holdings += 1;
         } catch (err) {
           counts.skipped += 1;
@@ -3742,6 +4091,10 @@ class ImportExportService {
             raw.accountId || raw.account
               ? await resolveOrCreateAccount(raw.accountId ?? raw.account)
               : null;
+          const rawLinkedIncomeId = jsonValueToString(raw.linkedIncomeId);
+          const remappedLinkedIncomeId = rawLinkedIncomeId
+            ? (incomeIdMap.get(rawLinkedIncomeId) ?? null)
+            : null;
           const [created] = await InvestmentTransactionModel.create(
             [
               {
@@ -3758,6 +4111,7 @@ class ImportExportService {
                 date: safeDate(raw.date),
                 accountId: linkedAccountId,
                 notes: jsonValueToString(raw.notes),
+                linkedIncomeId: remappedLinkedIncomeId,
               },
             ],
             { session },
@@ -4108,7 +4462,7 @@ class ImportExportService {
       );
     });
 
-    await invalidateAllUserFinancialCaches(userId);
+    await invalidateAllUserFinancialCaches(userId, affectedDates, Array.from(affectedAccountIds));
 
     return {
       jobId: String(jobDoc._id),
