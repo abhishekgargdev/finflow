@@ -1,4 +1,8 @@
-import type { CurrencyCode } from '@/constants/currencies';
+import {
+  DEFAULT_CURRENCY,
+  SUPPORTED_CURRENCY_CODES,
+  type CurrencyCode,
+} from '@/constants/currencies';
 import { apiSuccess } from '@/lib/api-response';
 import { connectToDatabase } from '@/lib/mongoose';
 import { withApi } from '@/lib/with-api';
@@ -6,6 +10,13 @@ import { CategoryModel } from '@/modules/categories/model';
 import { aiReviewRequestSchema, runImportAiReview } from '@/modules/import-export/server';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
+
+function resolveCurrencyCode(raw: string | undefined): CurrencyCode {
+  return raw && (SUPPORTED_CURRENCY_CODES as readonly string[]).includes(raw)
+    ? (raw as CurrencyCode)
+    : DEFAULT_CURRENCY;
+}
 
 export const POST = withApi(
   async (_req, ctx) => {
@@ -22,7 +33,7 @@ export const POST = withApi(
       rows: ctx.body.rows,
       mapping: ctx.body.mapping,
       existingCategories: categories.map((c) => ({ name: c.name, type: c.type })),
-      defaultCurrency: ctx.user!.currency as CurrencyCode,
+      defaultCurrency: resolveCurrencyCode(ctx.user!.currency),
       useAi: ctx.body.useAi,
     });
 
@@ -33,6 +44,7 @@ export const POST = withApi(
   },
   {
     requireAuth: true,
+    rateLimit: 'AI_STRICT',
     bodySchema: aiReviewRequestSchema,
   },
 );

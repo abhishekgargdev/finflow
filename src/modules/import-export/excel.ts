@@ -96,17 +96,23 @@ export function validateUploadedSpreadsheetFile(
 function cellValueToString(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return '';
   if (value instanceof Date) {
-    return value.toISOString().slice(0, 10);
+    return Number.isNaN(value.getTime()) ? '' : value.toISOString().slice(0, 10);
   }
   if (typeof value === 'object') {
+    if ('error' in value) {
+      return '';
+    }
     if ('result' in value && value.result !== undefined) {
       return cellValueToString(value.result);
     }
     if ('richText' in value && Array.isArray(value.richText)) {
       return value.richText.map((part) => part.text).join('');
     }
-    if ('text' in value && typeof value.text === 'string') {
-      return value.text;
+    if ('text' in value) {
+      if (typeof value.text === 'string') return value.text;
+      if (value.text && typeof value.text === 'object') {
+        return cellValueToString(value.text);
+      }
     }
     if ('hyperlink' in value && typeof value.hyperlink === 'string') {
       return value.hyperlink;
@@ -114,6 +120,71 @@ function cellValueToString(value: ExcelJS.CellValue): string {
     return '';
   }
   return String(value);
+}
+
+function deduplicateHeaders(rawHeaders: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return rawHeaders.map((raw, idx) => {
+    const base = raw.trim() || `Column ${idx + 1}`;
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return count === 0 ? base : `${base} (${count + 1})`;
+  });
+}
+
+function countHeaderCandidateLabels(row: ExcelJS.Row): {
+  nonEmptyCount: number;
+  textLabelCount: number;
+  lastCol: number;
+} {
+  let nonEmptyCount = 0;
+  let textLabelCount = 0;
+  let lastCol = 0;
+  const seenMergedMasters = new Set<string>();
+
+  row.eachCell({ includeEmpty: false }, (cell, colNumber) => {
+    if (cell.isMerged && cell.master && cell.master !== cell) {
+      if (seenMergedMasters.has(cell.master.address)) return;
+      seenMergedMasters.add(cell.master.address);
+    }
+    const text = cellValueToString(cell.value).trim();
+    if (!text) return;
+    nonEmptyCount += 1;
+    if (colNumber > lastCol) lastCol = colNumber;
+    // Distinguish column labels from pure numbers/dates
+    if (!/^[+-]?[\d.,/%₹$€£¥\s-]+$/.test(text) && !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+      textLabelCount += 1;
+    }
+  });
+
+  return { nonEmptyCount, textLabelCount, lastCol };
+}
+
+function detectWorksheetHeaderRow(sheet: ExcelJS.Worksheet): {
+  headerRowNumber: number;
+  lastCol: number;
+} {
+  const maxScan = Math.min(Math.max(sheet.rowCount, 1), 10);
+  let bestRowNumber = 1;
+  let bestScore = { nonEmptyCount: 0, textLabelCount: 0, lastCol: 0 };
+  const row1Score = countHeaderCandidateLabels(sheet.getRow(1));
+
+  bestScore = row1Score;
+  for (let r = 2; r <= maxScan; r += 1) {
+    const candidate = countHeaderCandidateLabels(sheet.getRow(r));
+    if (candidate.nonEmptyCount > bestScore.nonEmptyCount) {
+      const hasMuchBetterHeaderShape =
+        bestScore.nonEmptyCount === 0 ||
+        candidate.textLabelCount >= bestScore.textLabelCount + 2 ||
+        (bestScore.nonEmptyCount <= 1 && candidate.nonEmptyCount >= 2);
+      if (hasMuchBetterHeaderShape) {
+        bestRowNumber = r;
+        bestScore = candidate;
+      }
+    }
+  }
+
+  return { headerRowNumber: bestRowNumber, lastCol: bestScore.lastCol };
 }
 
 /**
@@ -135,7 +206,7 @@ export async function parseUploadedSpreadsheet(
       throw new ValidationError('CSV file must include a header row and at least one data row');
     }
 
-    const rawHeaders = matrix[0].map((h, i) => h.trim() || `Column ${i + 1}`);
+    const rawHeaders = deduplicateHeaders(matrix[0]);
     const dataRows = matrix.slice(1);
     const truncated = dataRows.length > IMPORT_LIMITS.MAX_ROWS;
     const bounded = dataRows.slice(0, IMPORT_LIMITS.MAX_ROWS);
@@ -190,25 +261,35 @@ export async function parseUploadedSpreadsheet(
       ? visibleSheets.find((s) => s.name === requestedSheet)
       : visibleSheets.find((s) => s.name.toLowerCase() === expectedSheetName)) ?? visibleSheets[0];
 
-  const headers: string[] = [];
-  const headerRow = selected.getRow(1);
-  headerRow.eachCell({ includeEmpty: false }, (cell, colNumber) => {
-    const label = cellValueToString(cell.value).trim();
-    if (label) {
-      headers[colNumber - 1] = label;
-    }
-  });
+  const { headerRowNumber, lastCol } = detectWorksheetHeaderRow(selected);
+  const headerRow = selected.getRow(headerRowNumber);
+  const maxCol = Math.max(lastCol, headerRow.cellCount);
 
-  const cleanHeaders = headers.map((h, idx) => h || `Column ${idx + 1}`);
-  if (cleanHeaders.length === 0) {
+  if (maxCol === 0) {
     throw new ValidationError(`Sheet "${selected.name}" has an empty header row`);
   }
 
+  // Build a dense array so blank leading or intermediate header columns never leave undefined holes
+  const rawHeaderList: string[] = [];
+  let lastNonEmptyHeaderIdx = -1;
+  for (let colNumber = 1; colNumber <= maxCol; colNumber += 1) {
+    const label = cellValueToString(headerRow.getCell(colNumber).value).trim();
+    rawHeaderList.push(label);
+    if (label) {
+      lastNonEmptyHeaderIdx = colNumber - 1;
+    }
+  }
+
+  if (lastNonEmptyHeaderIdx < 0) {
+    throw new ValidationError(`Sheet "${selected.name}" has an empty header row`);
+  }
+
+  const cleanHeaders = deduplicateHeaders(rawHeaderList.slice(0, lastNonEmptyHeaderIdx + 1));
   const rows: RawImportRow[] = [];
   let truncated = false;
 
   selected.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber === 1) return;
+    if (rowNumber <= headerRowNumber) return;
     if (rows.length >= IMPORT_LIMITS.MAX_ROWS) {
       truncated = true;
       return;
@@ -217,11 +298,12 @@ export async function parseUploadedSpreadsheet(
     const cells: Record<string, string> = {};
     let hasContent = false;
 
-    cleanHeaders.forEach((header, idx) => {
+    for (let idx = 0; idx < cleanHeaders.length; idx += 1) {
+      const header = cleanHeaders[idx];
       const text = cellValueToString(row.getCell(idx + 1).value).trim();
       if (text) hasContent = true;
       cells[header] = text;
-    });
+    }
 
     // Skip summary/totals footer rows when re-importing an exported sheet
     const firstCell = (cells[cleanHeaders[0]] ?? '').toLowerCase();

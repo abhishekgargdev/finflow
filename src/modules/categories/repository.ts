@@ -35,7 +35,11 @@ export class CategoryRepository extends BaseRepository<CategoryDocument> {
       deletedAt: null,
       ...(excludeId ? { _id: { $ne: excludeId } } : {}),
     };
-    return this.model.findOne(filter).session(session ?? null).lean<CategoryDocument>().exec();
+    return this.model
+      .findOne(filter)
+      .session(session ?? null)
+      .lean<CategoryDocument>()
+      .exec();
   }
 
   async findAllForTree(
@@ -59,11 +63,7 @@ export class CategoryRepository extends BaseRepository<CategoryDocument> {
       .exec();
   }
 
-  async countChildren(
-    userId: string,
-    parentId: string,
-    session?: ClientSession,
-  ): Promise<number> {
+  async countChildren(userId: string, parentId: string, session?: ClientSession): Promise<number> {
     await connectToDatabase();
     return this.model
       .countDocuments({
@@ -109,10 +109,7 @@ export class CategoryRepository extends BaseRepository<CategoryDocument> {
     return typeof last?.sortOrder === 'number' ? last.sortOrder + 1 : 1;
   }
 
-  async findExistingNormalizedKeys(
-    userId: string,
-    session?: ClientSession,
-  ): Promise<Set<string>> {
+  async findExistingNormalizedKeys(userId: string, session?: ClientSession): Promise<Set<string>> {
     await connectToDatabase();
     const existing = await this.model
       .find({ userId, deletedAt: null })
@@ -138,7 +135,7 @@ export class CategoryRepository extends BaseRepository<CategoryDocument> {
   }
 
   /**
-   * Counts active transactions referencing a category in the shared transactions collection.
+   * Counts active records referencing a category across expenses, incomes, and legacy transactions.
    */
   async countTransactionsForCategory(
     userId: string,
@@ -146,15 +143,29 @@ export class CategoryRepository extends BaseRepository<CategoryDocument> {
     session?: ClientSession,
   ): Promise<number> {
     await connectToDatabase();
-    const collection = mongoose.connection.collection('transactions');
-    return collection.countDocuments(
-      { userId, categoryId, deletedAt: null },
-      session ? { session } : undefined,
-    );
+    const opts = session ? { session } : undefined;
+    const txCollection = mongoose.connection.collection('transactions');
+    const expenseCollection = mongoose.connection.collection('expenses');
+    const incomeCollection = mongoose.connection.collection('incomes');
+
+    const [txCount, expenseCount, incomeCount] = await Promise.all([
+      txCollection.countDocuments({ userId, categoryId, deletedAt: null }, opts),
+      expenseCollection.countDocuments(
+        {
+          userId,
+          deletedAt: null,
+          $or: [{ categoryId }, { subCategoryId: categoryId }],
+        },
+        opts,
+      ),
+      incomeCollection.countDocuments({ userId, categoryId, deletedAt: null }, opts),
+    ]);
+
+    return txCount + expenseCount + incomeCount;
   }
 
   /**
-   * Re-assigns all active transactions from sourceCategoryId to targetCategoryId atomically.
+   * Re-assigns all active expenses, incomes, and legacy transactions from sourceCategoryId to targetCategoryId atomically.
    */
   async reassignTransactions(
     userId: string,
@@ -163,17 +174,46 @@ export class CategoryRepository extends BaseRepository<CategoryDocument> {
     session?: ClientSession,
   ): Promise<number> {
     await connectToDatabase();
-    const collection = mongoose.connection.collection('transactions');
-    const result = await collection.updateMany(
-      { userId, categoryId: sourceCategoryId, deletedAt: null },
-      { $set: { categoryId: targetCategoryId, updatedAt: new Date() } },
-      session ? { session } : undefined,
+    const opts = session ? { session } : undefined;
+    const now = new Date();
+    const txCollection = mongoose.connection.collection('transactions');
+    const expenseCollection = mongoose.connection.collection('expenses');
+    const incomeCollection = mongoose.connection.collection('incomes');
+
+    const [txRes, expCatRes, expSubRes, incRes] = await Promise.all([
+      txCollection.updateMany(
+        { userId, categoryId: sourceCategoryId, deletedAt: null },
+        { $set: { categoryId: targetCategoryId, updatedAt: now } },
+        opts,
+      ),
+      expenseCollection.updateMany(
+        { userId, categoryId: sourceCategoryId, deletedAt: null },
+        { $set: { categoryId: targetCategoryId, updatedAt: now } },
+        opts,
+      ),
+      expenseCollection.updateMany(
+        { userId, subCategoryId: sourceCategoryId, deletedAt: null },
+        { $set: { subCategoryId: targetCategoryId, updatedAt: now } },
+        opts,
+      ),
+      incomeCollection.updateMany(
+        { userId, categoryId: sourceCategoryId, deletedAt: null },
+        { $set: { categoryId: targetCategoryId, updatedAt: now } },
+        opts,
+      ),
+    ]);
+
+    return (
+      (txRes.modifiedCount ?? 0) +
+      (expCatRes.modifiedCount ?? 0) +
+      (expSubRes.modifiedCount ?? 0) +
+      (incRes.modifiedCount ?? 0)
     );
-    return result.modifiedCount ?? 0;
   }
 
   /**
-   * Aggregates current-month transaction totals per categoryId from real DB records.
+   * Aggregates current-month totals per categoryId across expenses, incomes, and legacy transactions.
+   * Attributes expenses with a subCategoryId to the child category so parent rollups never double-count.
    */
   async aggregateMonthlySpend(
     userId: string,
@@ -181,38 +221,81 @@ export class CategoryRepository extends BaseRepository<CategoryDocument> {
     endUtc: Date,
   ): Promise<Map<string, MonthlyCategoryAggregate>> {
     await connectToDatabase();
-    const collection = mongoose.connection.collection('transactions');
-    const rows = await collection
-      .aggregate<{ _id: string; spentMinor: number; transactionCount: number }>([
-        {
-          $match: {
-            userId,
-            deletedAt: null,
-            occurredAt: { $gte: startUtc, $lt: endUtc },
+    const txCollection = mongoose.connection.collection('transactions');
+    const expenseCollection = mongoose.connection.collection('expenses');
+    const incomeCollection = mongoose.connection.collection('incomes');
+
+    const [txRows, expenseRows, incomeRows] = await Promise.all([
+      txCollection
+        .aggregate<{ _id: string; spentMinor: number; transactionCount: number }>([
+          {
+            $match: {
+              userId,
+              deletedAt: null,
+              occurredAt: { $gte: startUtc, $lt: endUtc },
+            },
           },
-        },
-        {
-          $group: {
-            _id: '$categoryId',
-            spentMinor: {
-              $sum: {
-                $abs: {
-                  $ifNull: ['$amountMinor', { $ifNull: ['$amount', 0] }],
+          {
+            $group: {
+              _id: '$categoryId',
+              spentMinor: {
+                $sum: {
+                  $abs: {
+                    $ifNull: ['$amountMinor', { $ifNull: ['$amount', 0] }],
+                  },
                 },
               },
+              transactionCount: { $sum: 1 },
             },
-            transactionCount: { $sum: 1 },
           },
-        },
-      ])
-      .toArray();
+        ])
+        .toArray(),
+      expenseCollection
+        .aggregate<{ _id: string; spentMinor: number; transactionCount: number }>([
+          {
+            $match: {
+              userId,
+              deletedAt: null,
+              date: { $gte: startUtc, $lt: endUtc },
+            },
+          },
+          {
+            $group: {
+              _id: { $ifNull: ['$subCategoryId', '$categoryId'] },
+              spentMinor: { $sum: { $abs: '$amount' } },
+              transactionCount: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray(),
+      incomeCollection
+        .aggregate<{ _id: string; spentMinor: number; transactionCount: number }>([
+          {
+            $match: {
+              userId,
+              deletedAt: null,
+              status: { $in: ['received', null] },
+              date: { $gte: startUtc, $lt: endUtc },
+            },
+          },
+          {
+            $group: {
+              _id: '$categoryId',
+              spentMinor: { $sum: { $abs: '$amount' } },
+              transactionCount: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray(),
+    ]);
 
     const totals = new Map<string, MonthlyCategoryAggregate>();
-    for (const row of rows) {
+    for (const row of [...txRows, ...expenseRows, ...incomeRows]) {
       if (typeof row._id === 'string' && row._id.length > 0) {
+        const existing = totals.get(row._id) ?? { spentMinor: 0, transactionCount: 0 };
         totals.set(row._id, {
-          spentMinor: Math.trunc(row.spentMinor ?? 0),
-          transactionCount: Math.trunc(row.transactionCount ?? 0),
+          spentMinor: existing.spentMinor + Math.trunc(row.spentMinor ?? 0),
+          transactionCount: existing.transactionCount + Math.trunc(row.transactionCount ?? 0),
         });
       }
     }
@@ -241,7 +324,11 @@ export class TagRepository extends BaseRepository<TagDocument> {
       deletedAt: null,
       ...(excludeId ? { _id: { $ne: excludeId } } : {}),
     };
-    return this.model.findOne(filter).session(session ?? null).lean<TagDocument>().exec();
+    return this.model
+      .findOne(filter)
+      .session(session ?? null)
+      .lean<TagDocument>()
+      .exec();
   }
 
   async detachTagFromTransactions(

@@ -1,16 +1,27 @@
-import type { CurrencyCode } from '@/constants/currencies';
+import {
+  DEFAULT_CURRENCY,
+  SUPPORTED_CURRENCY_CODES,
+  type CurrencyCode,
+} from '@/constants/currencies';
 import { apiSuccess } from '@/lib/api-response';
 import { withApi } from '@/lib/with-api';
 import { importExportService, validateImportSchema } from '@/modules/import-export/server';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
+
+function resolveCurrencyCode(raw: string | undefined): CurrencyCode {
+  return raw && (SUPPORTED_CURRENCY_CODES as readonly string[]).includes(raw)
+    ? (raw as CurrencyCode)
+    : DEFAULT_CURRENCY;
+}
 
 export const POST = withApi(
   async (_req, ctx) => {
     const result = await importExportService.validateImport(
       ctx.user!.id,
       ctx.body,
-      ctx.user!.currency as CurrencyCode,
+      resolveCurrencyCode(ctx.user!.currency),
     );
 
     return apiSuccess(result, {

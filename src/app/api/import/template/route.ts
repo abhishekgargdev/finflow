@@ -1,16 +1,26 @@
 import { NextResponse } from 'next/server';
-import type { CurrencyCode } from '@/constants/currencies';
+import {
+  DEFAULT_CURRENCY,
+  SUPPORTED_CURRENCY_CODES,
+  type CurrencyCode,
+} from '@/constants/currencies';
 import { withApi } from '@/lib/with-api';
 import { importExportService, templateQuerySchema } from '@/modules/import-export/server';
 
 export const runtime = 'nodejs';
+
+function resolveCurrencyCode(raw: string | undefined): CurrencyCode {
+  return raw && (SUPPORTED_CURRENCY_CODES as readonly string[]).includes(raw)
+    ? (raw as CurrencyCode)
+    : DEFAULT_CURRENCY;
+}
 
 export const GET = withApi(
   async (_req, ctx) => {
     const { buffer, filename } = await importExportService.generateTemplate(
       ctx.user!.id,
       ctx.query.type,
-      ctx.user!.currency as CurrencyCode,
+      resolveCurrencyCode(ctx.user!.currency),
     );
 
     return new NextResponse(new Uint8Array(buffer), {

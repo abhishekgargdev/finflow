@@ -40,7 +40,7 @@ class ImportJobRepository extends BaseRepository<ImportJobDocument> {
       .findOneAndUpdate(
         { _id: jobId, userId, deletedAt: null, status: { $ne: 'undone' } },
         { $set: { status: 'undone', undoneAt: new Date() } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .lean<ImportJobDocument>()
       .exec();

@@ -27,6 +27,7 @@ import {
 } from '@/constants/import-export';
 import { cn } from '@/lib/utils';
 import {
+  invalidateAllFinanceQueries,
   useAiReviewImportMutation,
   useCommitImportMutation,
   useDownloadErrorReportMutation,
@@ -334,17 +335,7 @@ export function ImportWizard({
         failedRows: aggFailedRows,
         batchCount: totalBatches,
       });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['import-export'] }),
-        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
-        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
-        queryClient.invalidateQueries({ queryKey: ['categories'] }),
-        queryClient.invalidateQueries({ queryKey: ['income'] }),
-        queryClient.invalidateQueries({ queryKey: ['expenses'] }),
-        queryClient.invalidateQueries({ queryKey: ['budgets'] }),
-        queryClient.invalidateQueries({ queryKey: ['loans'] }),
-        queryClient.invalidateQueries({ queryKey: ['investments'] }),
-      ]);
+      await invalidateAllFinanceQueries(queryClient);
       toast({
         title: 'Import completed',
         description: `${aggCounts.imported} imported, ${aggCounts.overwritten} overwritten, ${aggCounts.skipped} skipped across ${totalBatches} batch${totalBatches === 1 ? '' : 'es'}.`,

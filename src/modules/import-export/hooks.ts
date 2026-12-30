@@ -56,17 +56,24 @@ export function triggerBrowserDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function invalidateAllFinanceQueries(queryClient: ReturnType<typeof useQueryClient>) {
+export function invalidateAllFinanceQueries(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: importExportQueryKeys.all }),
     queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
     queryClient.invalidateQueries({ queryKey: ['accounts'] }),
     queryClient.invalidateQueries({ queryKey: ['categories'] }),
+    queryClient.invalidateQueries({ queryKey: ['tags'] }),
     queryClient.invalidateQueries({ queryKey: ['income'] }),
     queryClient.invalidateQueries({ queryKey: ['expenses'] }),
     queryClient.invalidateQueries({ queryKey: ['budgets'] }),
+    queryClient.invalidateQueries({ queryKey: ['bills'] }),
+    queryClient.invalidateQueries({ queryKey: ['calendar'] }),
     queryClient.invalidateQueries({ queryKey: ['loans'] }),
     queryClient.invalidateQueries({ queryKey: ['investments'] }),
+    queryClient.invalidateQueries({ queryKey: ['networth'] }),
+    queryClient.invalidateQueries({ queryKey: ['reports'] }),
+    queryClient.invalidateQueries({ queryKey: ['insights'] }),
+    queryClient.invalidateQueries({ queryKey: ['activity'] }),
     queryClient.invalidateQueries({ queryKey: ['advisor'] }),
   ]);
 }

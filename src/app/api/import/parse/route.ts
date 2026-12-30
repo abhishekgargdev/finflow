@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import type { CurrencyCode } from '@/constants/currencies';
+import {
+  DEFAULT_CURRENCY,
+  SUPPORTED_CURRENCY_CODES,
+  type CurrencyCode,
+} from '@/constants/currencies';
 import { IMPORT_LIMITS } from '@/constants/import-export';
 import { apiSuccess } from '@/lib/api-response';
 import { ValidationError } from '@/lib/errors';
@@ -8,6 +12,13 @@ import { importEntityTypeSchema, importExportService } from '@/modules/import-ex
 import { mediaService } from '@/modules/media/service';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
+
+function resolveCurrencyCode(raw: string | undefined): CurrencyCode {
+  return raw && (SUPPORTED_CURRENCY_CODES as readonly string[]).includes(raw)
+    ? (raw as CurrencyCode)
+    : DEFAULT_CURRENCY;
+}
 
 const jsonParseBodySchema = z.object({
   mediaId: z.string().trim().min(1).max(120),
@@ -25,7 +36,17 @@ async function loadBufferFromDataOrUrl(deliveryUrl: string): Promise<Buffer> {
     return Buffer.from(base64, 'base64');
   }
 
-  const res = await fetch(deliveryUrl);
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(deliveryUrl);
+  } catch {
+    throw new ValidationError('Invalid uploaded import file URL');
+  }
+  if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+    throw new ValidationError('Unsupported upload file protocol');
+  }
+
+  const res = await fetch(parsedUrl.toString());
   if (!res.ok) {
     throw new ValidationError('Could not retrieve uploaded import file for parsing');
   }
@@ -61,7 +82,7 @@ export const POST = withApi(
           asset.originalName,
           parsedBody.targetType,
           parsedBody.sheetName,
-          ctx.user!.currency as CurrencyCode,
+          resolveCurrencyCode(ctx.user!.currency),
         );
         return apiSuccess(result, {
           requestId: ctx.requestId,
@@ -113,7 +134,7 @@ export const POST = withApi(
       fileEntry.name,
       targetType,
       sheetName,
-      ctx.user!.currency as CurrencyCode,
+      resolveCurrencyCode(ctx.user!.currency),
     );
 
     return apiSuccess(result, {

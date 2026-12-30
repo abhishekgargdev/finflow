@@ -230,7 +230,7 @@ async function upsertImportedTags(
   for (const raw of tags) {
     const clean = raw.trim().slice(0, 32);
     if (!clean) continue;
-    const norm = clean.toLowerCase();
+    const norm = normalizeLookupKey(clean);
     if (!unique.has(norm)) {
       unique.set(norm, clean);
     }
@@ -4392,7 +4392,7 @@ class ImportExportService {
             const doc = await WatchlistModel.findOneAndUpdate(
               { userId },
               { $set: { userId, symbols: finalSymbols, deletedAt: null } },
-              { upsert: true, new: true, session },
+              { upsert: true, returnDocument: 'after', session },
             ).exec();
             importedRecords.push({
               collection: 'investment_watchlists',
@@ -4564,7 +4564,7 @@ class ImportExportService {
                 deletedAt: null,
               },
             },
-            { upsert: true, new: true, session },
+            { upsert: true, returnDocument: 'after', session },
           ).exec();
           importedRecords.push({
             collection: 'net_worth_snapshots',

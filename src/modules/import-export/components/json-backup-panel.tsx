@@ -10,7 +10,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { useToast } from '@/components/ui/toast';
 import { IMPORT_LIMITS, type RestoreMode } from '@/constants/import-export';
 import { cn } from '@/lib/utils';
-import { useExportDataMutation, useRestoreBackupMutation } from '../hooks';
+import {
+  invalidateAllFinanceQueries,
+  useExportDataMutation,
+  useRestoreBackupMutation,
+} from '../hooks';
 import { normalizeFlexibleJsonToBackupEnvelope } from '../json';
 import type { JsonBackupEnvelope } from '../schema';
 
@@ -355,20 +359,7 @@ export function JsonBackupPanel() {
       }
 
       setLastWarnings(warnings.slice(0, 25));
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['import-export'] }),
-        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
-        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
-        queryClient.invalidateQueries({ queryKey: ['categories'] }),
-        queryClient.invalidateQueries({ queryKey: ['income'] }),
-        queryClient.invalidateQueries({ queryKey: ['expenses'] }),
-        queryClient.invalidateQueries({ queryKey: ['budgets'] }),
-        queryClient.invalidateQueries({ queryKey: ['loans'] }),
-        queryClient.invalidateQueries({ queryKey: ['investments'] }),
-        queryClient.invalidateQueries({ queryKey: ['bills'] }),
-        queryClient.invalidateQueries({ queryKey: ['net-worth'] }),
-        queryClient.invalidateQueries({ queryKey: ['advisor'] }),
-      ]);
+      await invalidateAllFinanceQueries(queryClient);
       toast({
         title: 'Backup restored',
         description: `${totalImported} records restored across ${totalChunks} batch${totalChunks === 1 ? '' : 'es'}${totalSkipped > 0 ? ` · ${totalSkipped} skipped` : ''}.`,
