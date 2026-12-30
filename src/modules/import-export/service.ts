@@ -79,12 +79,15 @@ import { CategoryModel, TagModel } from '@/modules/categories/model';
 import { normalizeMerchantKey } from '@/modules/expenses/calculations';
 import { BudgetModel, ExpenseModel } from '@/modules/expenses/model';
 import { GroupExpenseModel, GroupModel, GroupSettlementModel } from '@/modules/groups/model';
+import { computeNextRecurrenceDate } from '@/modules/income/calculations';
 import { IncomeModel } from '@/modules/income/model';
+import { advanceSipDate } from '@/modules/investments/calculations';
 import {
   HoldingModel,
   InvestmentTransactionModel,
   WatchlistModel,
 } from '@/modules/investments/model';
+import { calculateEmiMinor } from '@/modules/loans/calculations';
 import { LoanModel, LoanPaymentModel } from '@/modules/loans/model';
 import { AssetModel, LiabilityModel, NetWorthSnapshotModel } from '@/modules/networth/model';
 import { NotificationService } from '@/modules/notifications/service';
@@ -191,12 +194,20 @@ function buildRecurrenceRulePayload(
     'monthly',
   );
   const interval = Math.min(365, Math.max(1, safeInt(rawRule.interval, 1)));
+  const startDate = rawRule.startDate ? safeDate(rawRule.startDate, fallbackStart) : fallbackStart;
+  const endDate = rawRule.endDate ? safeDate(rawRule.endDate) : null;
+  let nextRunAt: Date | null = rawRule.nextRunAt
+    ? safeDate(rawRule.nextRunAt)
+    : computeNextRecurrenceDate(startDate, frequency, interval);
+  if (endDate && nextRunAt && nextRunAt.getTime() > endDate.getTime()) {
+    nextRunAt = null;
+  }
   return {
     frequency,
     interval,
-    startDate: rawRule.startDate ? safeDate(rawRule.startDate, fallbackStart) : fallbackStart,
-    endDate: rawRule.endDate ? safeDate(rawRule.endDate) : null,
-    nextRunAt: rawRule.nextRunAt ? safeDate(rawRule.nextRunAt) : fallbackStart,
+    startDate,
+    endDate,
+    nextRunAt,
   };
 }
 
@@ -677,6 +688,9 @@ class ImportExportService {
         }
       }
 
+      const createdAccountIdSet = new Set<string>(createdAccountIds);
+      const createdCategoryIdSet = new Set<string>(createdCategoryIds);
+
       const ensureAccountId = async (rawName: string): Promise<string | null> => {
         const clean = rawName.trim();
         if (!clean) return null;
@@ -706,6 +720,7 @@ class ImportExportService {
           const id = String(created._id);
           accountIdByKey.set(key, id);
           createdAccountIds.push(id);
+          createdAccountIdSet.add(id);
           return id;
         } catch (error) {
           if (isDuplicateKeyError(error)) {
@@ -756,6 +771,7 @@ class ImportExportService {
           const id = String(created._id);
           categoryIdByKey.set(compKey, id);
           createdCategoryIds.push(id);
+          createdCategoryIdSet.add(id);
           return id;
         } catch (error) {
           if (isDuplicateKeyError(error)) {
@@ -935,13 +951,14 @@ class ImportExportService {
                         notes: inc.notes,
                         isRecurring: Boolean(inc.isRecurring),
                         recurrenceRule: inc.isRecurring
-                          ? {
-                              frequency: inc.recurrenceFrequency ?? 'monthly',
-                              interval: 1,
-                              startDate: dateObj,
-                              endDate: null,
-                              nextRunAt: dateObj,
-                            }
+                          ? buildRecurrenceRulePayload(
+                              {
+                                frequency: inc.recurrenceFrequency ?? 'monthly',
+                                interval: 1,
+                                startDate: dateObj,
+                              },
+                              dateObj,
+                            )
                           : null,
                       },
                     },
@@ -976,13 +993,14 @@ class ImportExportService {
                     attachments: [],
                     isRecurring: Boolean(inc.isRecurring),
                     recurrenceRule: inc.isRecurring
-                      ? {
-                          frequency: inc.recurrenceFrequency ?? 'monthly',
-                          interval: 1,
-                          startDate: dateObj,
-                          endDate: null,
-                          nextRunAt: dateObj,
-                        }
+                      ? buildRecurrenceRulePayload(
+                          {
+                            frequency: inc.recurrenceFrequency ?? 'monthly',
+                            interval: 1,
+                            startDate: dateObj,
+                          },
+                          dateObj,
+                        )
                       : null,
                   },
                 ],
@@ -1051,13 +1069,14 @@ class ImportExportService {
                 ? await ensureCategoryId(exp.subCategoryName, 'expense', categoryId)
                 : null;
               const expenseRecurrence = exp.isRecurring
-                ? {
-                    frequency: exp.recurrenceFrequency ?? 'monthly',
-                    interval: 1,
-                    startDate: dateObj,
-                    endDate: null,
-                    nextRunAt: dateObj,
-                  }
+                ? buildRecurrenceRulePayload(
+                    {
+                      frequency: exp.recurrenceFrequency ?? 'monthly',
+                      interval: 1,
+                      startDate: dateObj,
+                    },
+                    dateObj,
+                  )
                 : null;
 
               if (
@@ -1304,6 +1323,34 @@ class ImportExportService {
                 continue;
               }
 
+              // If an earlier row in this same file referenced this category as a parent,
+              // ensureCategoryId auto-created a stub with default icon/color/budget.
+              // Hydrate that stub instead of hitting E11000 and dropping the explicit row fields.
+              const autoCreatedStubId = categoryIdByKey.get(`${cat.type}:${normName}`);
+              if (autoCreatedStubId && createdCategoryIdSet.has(autoCreatedStubId)) {
+                await CategoryModel.updateOne(
+                  { _id: autoCreatedStubId, userId, deletedAt: null },
+                  {
+                    $set: {
+                      name: cat.name,
+                      normalizedName: normName,
+                      budget: budgetMinor,
+                      icon: cat.icon,
+                      color: cat.color,
+                      parentId: parentId === autoCreatedStubId ? null : parentId,
+                      isArchived: Boolean(cat.isArchived),
+                    },
+                  },
+                  { session },
+                ).exec();
+                if (cat.type === 'expense' && budgetMinor !== null && budgetMinor > 0) {
+                  await syncBudgetForCategory(autoCreatedStubId, budgetMinor);
+                }
+                createdCategoryIdSet.delete(autoCreatedStubId);
+                importedCount += 1;
+                continue;
+              }
+
               try {
                 const [created] = await CategoryModel.create(
                   [
@@ -1428,11 +1475,23 @@ class ImportExportService {
               affectedDates.push(startDate);
 
               const loanRow = norm as unknown as NormalizedLoanRow;
+              const principalMinor = Math.abs(safeInt(loanRow.principalMinor));
+              const interestRate =
+                loanRow.interestType === 'none' ? 0 : safeNumber(loanRow.interestRate);
+              const emiFrequency = loanRow.emiFrequency ?? 'monthly';
               const emiPayload =
-                loanRow.emiAmountMinor !== null && loanRow.totalInstallments !== null
+                loanRow.totalInstallments !== null && loanRow.totalInstallments > 0
                   ? {
-                      amount: Math.abs(safeInt(loanRow.emiAmountMinor)),
-                      frequency: loanRow.emiFrequency ?? 'monthly',
+                      amount:
+                        loanRow.emiAmountMinor !== null && loanRow.emiAmountMinor > 0
+                          ? Math.abs(safeInt(loanRow.emiAmountMinor))
+                          : calculateEmiMinor({
+                              principalMinor,
+                              annualRatePercent: interestRate,
+                              totalInstallments: safeInt(loanRow.totalInstallments, 1),
+                              frequency: emiFrequency,
+                            }),
+                      frequency: emiFrequency,
                       totalInstallments: safeInt(loanRow.totalInstallments, 1),
                     }
                   : null;
@@ -1453,10 +1512,10 @@ class ImportExportService {
                         email: loanRow.counterpartyEmail,
                         phone: loanRow.counterpartyPhone,
                       },
-                      principal: Math.abs(safeInt(loanRow.principalMinor)),
+                      principal: principalMinor,
                       currency: loanRow.currency,
                       interestType: loanRow.interestType,
-                      interestRate: safeNumber(loanRow.interestRate),
+                      interestRate,
                       startDate,
                       dueDate,
                       status: loanRow.status,
@@ -1482,10 +1541,10 @@ class ImportExportService {
                       email: loanRow.counterpartyEmail,
                       phone: loanRow.counterpartyPhone,
                     },
-                    principal: Math.abs(safeInt(loanRow.principalMinor)),
+                    principal: principalMinor,
                     currency: loanRow.currency,
                     interestType: loanRow.interestType,
-                    interestRate: safeNumber(loanRow.interestRate),
+                    interestRate,
                     startDate,
                     dueDate,
                     status: loanRow.status,
@@ -1543,13 +1602,17 @@ class ImportExportService {
                           : null,
                     }
                   : null;
+              const sipFrequency = inv.sipFrequency ?? 'monthly';
+              const sipDayOfMonth = inv.sipDayOfMonth ?? 5;
+              const sipSeedDate = new Date();
+              sipSeedDate.setUTCDate(Math.min(28, Math.max(1, sipDayOfMonth)));
               const sipPayload =
                 inv.sipAmountMinor !== null && inv.sipAmountMinor > 0
                   ? {
                       amountMinor: Math.abs(safeInt(inv.sipAmountMinor)),
-                      frequency: inv.sipFrequency ?? 'monthly',
-                      dayOfMonth: inv.sipDayOfMonth ?? 5,
-                      nextRunAt: new Date(),
+                      frequency: sipFrequency,
+                      dayOfMonth: sipDayOfMonth,
+                      nextRunAt: advanceSipDate(sipSeedDate, sipFrequency, sipDayOfMonth),
                       active: Boolean(inv.sipActive),
                       autoPostAccountId: linkedAccountId,
                     }
@@ -2819,8 +2882,11 @@ class ImportExportService {
       const incomeIdMap = new Map<string, string>();
       const expenseIdMap = new Map<string, string>();
       const billIdMap = new Map<string, string>();
+      const billCurrencyById = new Map<string, CurrencyCode>();
       const loanIdMap = new Map<string, string>();
+      const loanCurrencyById = new Map<string, CurrencyCode>();
       const holdingIdMap = new Map<string, string>();
+      const holdingCurrencyById = new Map<string, CurrencyCode>();
 
       const resolveBillId = async (raw: Record<string, unknown>): Promise<string | null> => {
         const ref = jsonValueToString(raw.billId);
@@ -3042,7 +3108,9 @@ class ImportExportService {
               ? toMinorSafe(raw.creditLimit, accountCurrency, false)
               : null;
           const last4Clean = jsonValueToString(raw.last4).replace(/\D/g, '').slice(-4);
+          const isCard = accountType === 'credit_card';
           const minBal =
+            !isCard &&
             raw.minimumBalance !== null &&
             raw.minimumBalance !== undefined &&
             raw.minimumBalance !== ''
@@ -3065,11 +3133,13 @@ class ImportExportService {
                 isDefault: Boolean(raw.isDefault),
                 isArchived: Boolean(raw.isArchived),
                 sortOrder: raw.sortOrder ? Math.max(0, safeInt(raw.sortOrder, 0)) : counts.accounts,
-                creditLimit: creditLim,
-                billingDay: raw.billingDay
-                  ? Math.min(31, Math.max(1, safeInt(raw.billingDay, 1)))
-                  : null,
-                dueDay: raw.dueDay ? Math.min(31, Math.max(1, safeInt(raw.dueDay, 1))) : null,
+                creditLimit: isCard ? creditLim : null,
+                billingDay:
+                  isCard && raw.billingDay
+                    ? Math.min(31, Math.max(1, safeInt(raw.billingDay, 1)))
+                    : null,
+                dueDay:
+                  isCard && raw.dueDay ? Math.min(31, Math.max(1, safeInt(raw.dueDay, 1))) : null,
               },
             ],
             { session },
@@ -3348,16 +3418,31 @@ class ImportExportService {
               toAccountId,
               (restoreBalanceDeltas.get(toAccountId) ?? 0) + amountMinor,
             );
+            importedRecords.push(
+              {
+                collection: 'transfers',
+                recordId: String(created._id),
+                accountId: fromAccountId,
+                balanceDeltaMinor: -(amountMinor + feeMinor),
+              },
+              {
+                collection: 'transfers',
+                recordId: String(created._id),
+                accountId: toAccountId,
+                balanceDeltaMinor: amountMinor,
+              },
+            );
+          } else {
+            importedRecords.push({
+              collection: 'transfers',
+              recordId: String(created._id),
+              accountId: null,
+              balanceDeltaMinor: 0,
+            });
           }
           affectedAccountIds.add(fromAccountId);
           affectedAccountIds.add(toAccountId);
           affectedDates.push(safeDate(raw.occurredAt ?? raw.date));
-          importedRecords.push({
-            collection: 'transfers',
-            recordId: String(created._id),
-            accountId: null,
-            balanceDeltaMinor: 0,
-          });
           counts.transfers += 1;
         } catch (err) {
           counts.skipped += 1;
@@ -3699,6 +3784,28 @@ class ImportExportService {
                 .filter((d) => d >= 0 && d <= 60)
                 .slice(0, 6)
             : [3, 1];
+          const priceHistory = Array.isArray(raw.priceHistory)
+            ? raw.priceHistory
+                .filter(isPlainObject)
+                .map((p) => ({
+                  previousAmount: Math.max(1, toMinorSafe(p.previousAmount, currency, false)),
+                  newAmount: Math.max(1, toMinorSafe(p.newAmount, currency, false)),
+                  changedAt: safeDate(p.changedAt),
+                  note: jsonValueToString(p.note).slice(0, 240),
+                }))
+                .filter((p) => p.previousAmount > 0 && p.newAmount > 0)
+            : [];
+          const dueDateOverrides = Array.isArray(raw.dueDateOverrides)
+            ? raw.dueDateOverrides
+                .filter(isPlainObject)
+                .map((o) => ({
+                  originalDueDateKey: jsonValueToString(o.originalDueDateKey).slice(0, 16),
+                  rescheduledDate: safeDate(o.rescheduledDate),
+                  updatedAt: safeDate(o.updatedAt),
+                  note: jsonValueToString(o.note).slice(0, 240),
+                }))
+                .filter((o) => o.originalDueDateKey.length > 0)
+            : [];
           const [created] = await BillModel.create(
             [
               {
@@ -3725,12 +3832,15 @@ class ImportExportService {
                 provider: jsonValueToString(raw.provider).slice(0, 100),
                 notes: jsonValueToString(raw.notes).slice(0, 1000),
                 url: jsonValueToString(raw.url).slice(0, 500),
+                priceHistory,
+                dueDateOverrides,
               },
             ],
             { session },
           );
           const newId = String(created._id);
           if (oldId) billIdMap.set(oldId, newId);
+          billCurrencyById.set(newId, currency);
           importedRecords.push({
             collection: 'bills',
             recordId: newId,
@@ -3747,10 +3857,11 @@ class ImportExportService {
       for (const raw of backup.data.billPayments ?? []) {
         try {
           const billId = await resolveBillId(raw);
+          const parentBillCurrency = billId ? billCurrencyById.get(billId) : undefined;
           const currency = pickEnum<CurrencyCode>(
             jsonValueToString(raw.currency).toUpperCase(),
             SUPPORTED_CURRENCY_CODES,
-            defaultCurrency,
+            parentBillCurrency ?? defaultCurrency,
           );
           const amount = toMinorSafe(raw.amount, currency, false);
           const dueDate = safeDate(raw.dueDate);
@@ -3827,16 +3938,47 @@ class ImportExportService {
             normalizeLoanDirection(jsonValueToString(raw.direction)) === 'borrowed'
               ? 'borrowed'
               : 'lent';
-          const emiObj = isPlainObject(raw.emi)
-            ? {
-                amount: Math.max(0, toMinorSafe(raw.emi.amount, currency, false)),
-                frequency: pickEnum<LoanEmiFrequency>(
-                  raw.emi.frequency,
+          const interestType = pickEnum<LoanInterestType>(
+            normalizeLoanInterestType(jsonValueToString(raw.interestType)),
+            LOAN_INTEREST_TYPES,
+            'none',
+          );
+          const interestRate =
+            interestType === 'none'
+              ? 0
+              : Math.min(200, Math.max(0, safeNumber(raw.interestRate, 0)));
+          const emiSource = isPlainObject(raw.emi)
+            ? raw.emi
+            : raw.totalInstallments || raw.emiAmount
+              ? {
+                  amount: raw.emiAmount,
+                  frequency: raw.emiFrequency,
+                  totalInstallments: raw.totalInstallments,
+                }
+              : null;
+          const emiObj = emiSource
+            ? (() => {
+                const frequency = pickEnum<LoanEmiFrequency>(
+                  emiSource.frequency,
                   LOAN_EMI_FREQUENCIES,
                   'monthly',
-                ),
-                totalInstallments: Math.max(1, safeInt(raw.emi.totalInstallments, 1)),
-              }
+                );
+                const totalInstallments = Math.max(1, safeInt(emiSource.totalInstallments, 1));
+                const explicitAmt = Math.max(0, toMinorSafe(emiSource.amount, currency, false));
+                return {
+                  amount:
+                    explicitAmt > 0
+                      ? explicitAmt
+                      : calculateEmiMinor({
+                          principalMinor: principal,
+                          annualRatePercent: interestRate,
+                          totalInstallments,
+                          frequency,
+                        }),
+                  frequency,
+                  totalInstallments,
+                };
+              })()
             : null;
           const [created] = await LoanModel.create(
             [
@@ -3851,12 +3993,8 @@ class ImportExportService {
                 },
                 principal,
                 currency,
-                interestType: pickEnum<LoanInterestType>(
-                  normalizeLoanInterestType(jsonValueToString(raw.interestType)),
-                  LOAN_INTEREST_TYPES,
-                  'none',
-                ),
-                interestRate: Math.min(200, Math.max(0, safeNumber(raw.interestRate, 0))),
+                interestType,
+                interestRate,
                 startDate: safeDate(raw.startDate),
                 dueDate: raw.dueDate ? safeDate(raw.dueDate) : null,
                 status: pickEnum<LoanStatus>(
@@ -3866,6 +4004,9 @@ class ImportExportService {
                 ),
                 emi: emiObj,
                 notifyCounterpartyOnOverdue: Boolean(raw.notifyCounterpartyOnOverdue),
+                lastOverdueNotifiedAt: raw.lastOverdueNotifiedAt
+                  ? safeDate(raw.lastOverdueNotifiedAt)
+                  : null,
                 notes: jsonValueToString(raw.notes),
               },
             ],
@@ -3873,6 +4014,7 @@ class ImportExportService {
           );
           const newId = String(created._id);
           if (oldId) loanIdMap.set(oldId, newId);
+          loanCurrencyById.set(newId, currency);
           importedRecords.push({
             collection: 'loans',
             recordId: newId,
@@ -3889,7 +4031,24 @@ class ImportExportService {
       for (const raw of backup.data.loanPayments) {
         try {
           const loanId = await resolveLoanId(raw);
-          const amount = toMinorSafe(raw.amount, defaultCurrency, false);
+          let parentLoanCurrency = loanId ? loanCurrencyById.get(loanId) : undefined;
+          if (loanId && !parentLoanCurrency) {
+            const parentLoan = await LoanModel.findOne({ _id: loanId, userId })
+              .select('currency')
+              .session(session ?? null)
+              .lean()
+              .exec();
+            if (parentLoan?.currency) {
+              parentLoanCurrency = parentLoan.currency;
+              loanCurrencyById.set(loanId, parentLoan.currency);
+            }
+          }
+          const paymentCurrency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            parentLoanCurrency ?? defaultCurrency,
+          );
+          const amount = toMinorSafe(raw.amount, paymentCurrency, false);
           if (!loanId || amount <= 0) {
             counts.skipped += 1;
             continue;
@@ -3968,40 +4127,76 @@ class ImportExportService {
             raw.accountId || raw.account
               ? await resolveOrCreateAccount(raw.accountId ?? raw.account)
               : null;
-          const fixedReturnObj = isPlainObject(raw.fixedReturn)
+          const fixedReturnSource = isPlainObject(raw.fixedReturn)
+            ? raw.fixedReturn
+            : raw.annualRatePercent !== undefined && raw.annualRatePercent !== ''
+              ? {
+                  annualRatePercent: raw.annualRatePercent,
+                  startDate: raw.startDate,
+                  maturityDate: raw.maturityDate,
+                  compoundingFrequency: raw.compoundingFrequency,
+                  monthlyInstallmentMinor: raw.monthlyInstallment,
+                }
+              : null;
+          const fixedReturnObj = fixedReturnSource
             ? {
                 annualRatePercent: Math.min(
                   50,
-                  Math.max(0, safeNumber(raw.fixedReturn.annualRatePercent, 0)),
+                  Math.max(0, safeNumber(fixedReturnSource.annualRatePercent, 0)),
                 ),
-                startDate: safeDate(raw.fixedReturn.startDate),
-                maturityDate: raw.fixedReturn.maturityDate
-                  ? safeDate(raw.fixedReturn.maturityDate)
+                startDate: safeDate(fixedReturnSource.startDate),
+                maturityDate: fixedReturnSource.maturityDate
+                  ? safeDate(fixedReturnSource.maturityDate)
                   : null,
                 compoundingFrequency: pickEnum<CompoundingFrequency>(
-                  raw.fixedReturn.compoundingFrequency,
+                  fixedReturnSource.compoundingFrequency,
                   COMPOUNDING_FREQUENCIES,
                   'quarterly',
                 ),
                 monthlyInstallmentMinor:
-                  raw.fixedReturn.monthlyInstallmentMinor !== null &&
-                  raw.fixedReturn.monthlyInstallmentMinor !== undefined
-                    ? toMinorSafe(raw.fixedReturn.monthlyInstallmentMinor, currency, false)
+                  fixedReturnSource.monthlyInstallmentMinor !== null &&
+                  fixedReturnSource.monthlyInstallmentMinor !== undefined &&
+                  fixedReturnSource.monthlyInstallmentMinor !== ''
+                    ? toMinorSafe(fixedReturnSource.monthlyInstallmentMinor, currency, false)
                     : null,
               }
             : null;
-          const sipAutoPostAcc =
-            isPlainObject(raw.sip) && (raw.sip.autoPostAccountId || raw.sip.autoPostAccount)
-              ? await resolveOrCreateAccount(raw.sip.autoPostAccountId ?? raw.sip.autoPostAccount)
-              : null;
-          const sipObj =
-            isPlainObject(raw.sip) && toMinorSafe(raw.sip.amountMinor, currency, false) > 0
+          const sipSource = isPlainObject(raw.sip)
+            ? raw.sip
+            : raw.sipAmount !== undefined && raw.sipAmount !== ''
               ? {
-                  amountMinor: toMinorSafe(raw.sip.amountMinor, currency, false),
-                  frequency: pickEnum<SipFrequency>(raw.sip.frequency, SIP_FREQUENCIES, 'monthly'),
-                  dayOfMonth: Math.min(28, Math.max(1, safeInt(raw.sip.dayOfMonth, 5))),
-                  nextRunAt: safeDate(raw.sip.nextRunAt),
-                  active: raw.sip.active !== false,
+                  amountMinor: raw.sipAmount,
+                  frequency: raw.sipFrequency,
+                  dayOfMonth: raw.sipDayOfMonth,
+                  active: raw.sipActive,
+                  autoPostAccount: raw.account,
+                }
+              : null;
+          const sipAutoPostAcc =
+            sipSource && (sipSource.autoPostAccountId || sipSource.autoPostAccount)
+              ? await resolveOrCreateAccount(
+                  sipSource.autoPostAccountId ?? sipSource.autoPostAccount,
+                )
+              : null;
+          const sipAmtMinor = sipSource ? toMinorSafe(sipSource.amountMinor, currency, false) : 0;
+          const sipFreq = sipSource
+            ? pickEnum<SipFrequency>(sipSource.frequency, SIP_FREQUENCIES, 'monthly')
+            : 'monthly';
+          const sipDay = sipSource
+            ? Math.min(28, Math.max(1, safeInt(sipSource.dayOfMonth, 5)))
+            : 5;
+          const sipSeedDate = new Date();
+          sipSeedDate.setUTCDate(sipDay);
+          const sipObj =
+            sipSource && sipAmtMinor > 0
+              ? {
+                  amountMinor: sipAmtMinor,
+                  frequency: sipFreq,
+                  dayOfMonth: sipDay,
+                  nextRunAt: sipSource.nextRunAt
+                    ? safeDate(sipSource.nextRunAt)
+                    : advanceSipDate(sipSeedDate, sipFreq, sipDay),
+                  active: sipSource.active !== false && sipSource.active !== 'false',
                   autoPostAccountId: sipAutoPostAcc,
                 }
               : null;
@@ -4037,6 +4232,7 @@ class ImportExportService {
           );
           const newId = String(created._id);
           if (oldId) holdingIdMap.set(oldId, newId);
+          holdingCurrencyById.set(newId, currency);
           importedRecords.push({
             collection: 'investment_holdings',
             recordId: newId,
@@ -4082,7 +4278,24 @@ class ImportExportService {
       for (const raw of backup.data.investmentTransactions) {
         try {
           const holdingId = await resolveHoldingId(raw);
-          const price = toMinorSafe(raw.price, defaultCurrency, false);
+          let parentHoldingCurrency = holdingId ? holdingCurrencyById.get(holdingId) : undefined;
+          if (holdingId && !parentHoldingCurrency) {
+            const parentHolding = await HoldingModel.findOne({ _id: holdingId, userId })
+              .select('currency')
+              .session(session ?? null)
+              .lean()
+              .exec();
+            if (parentHolding?.currency) {
+              parentHoldingCurrency = parentHolding.currency;
+              holdingCurrencyById.set(holdingId, parentHolding.currency);
+            }
+          }
+          const txCurrency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            parentHoldingCurrency ?? defaultCurrency,
+          );
+          const price = toMinorSafe(raw.price, txCurrency, false);
           if (!holdingId || price <= 0) {
             counts.skipped += 1;
             continue;
@@ -4107,7 +4320,7 @@ class ImportExportService {
                 ),
                 quantity: Math.max(0, safeNumber(raw.quantity, 0)),
                 price,
-                fees: toMinorSafe(raw.fees, defaultCurrency, false),
+                fees: toMinorSafe(raw.fees, txCurrency, false),
                 date: safeDate(raw.date),
                 accountId: linkedAccountId,
                 notes: jsonValueToString(raw.notes),
@@ -4157,9 +4370,28 @@ class ImportExportService {
             .filter((s) => s.symbol && s.name);
 
           if (symbols.length > 0) {
+            let finalSymbols = symbols;
+            if (mode === 'merge') {
+              const existingWatch = await WatchlistModel.findOne({ userId, deletedAt: null })
+                .session(session ?? null)
+                .lean()
+                .exec();
+              const merged = new Map<string, (typeof symbols)[number]>();
+              for (const s of existingWatch?.symbols ?? []) {
+                merged.set(
+                  `${s.assetType}:${s.symbol.toUpperCase()}:${s.exchange.toUpperCase()}`,
+                  s,
+                );
+              }
+              for (const s of symbols) {
+                const key = `${s.assetType}:${s.symbol}:${s.exchange}`;
+                if (!merged.has(key)) merged.set(key, s);
+              }
+              finalSymbols = Array.from(merged.values()).slice(0, 50);
+            }
             const doc = await WatchlistModel.findOneAndUpdate(
               { userId },
-              { $set: { userId, symbols, deletedAt: null } },
+              { $set: { userId, symbols: finalSymbols, deletedAt: null } },
               { upsert: true, new: true, session },
             ).exec();
             importedRecords.push({
@@ -4197,6 +4429,7 @@ class ImportExportService {
                 notes: jsonValueToString(v.notes).slice(0, 300),
               }))
             : [];
+          const assetPurchaseDate = safeDate(raw.purchaseDate);
           const [created] = await AssetModel.create(
             [
               {
@@ -4204,7 +4437,7 @@ class ImportExportService {
                 name,
                 type: pickEnum<PhysicalAssetType>(raw.type, PHYSICAL_ASSET_TYPES, 'other'),
                 currency,
-                purchaseDate: safeDate(raw.purchaseDate),
+                purchaseDate: assetPurchaseDate,
                 purchaseValue: toMinorSafe(raw.purchaseValue, currency, false),
                 currentValue: toMinorSafe(raw.currentValue, currency, false),
                 depreciationRate:
@@ -4222,8 +4455,11 @@ class ImportExportService {
                 notes: jsonValueToString(raw.notes).slice(0, 1000),
                 documents: [],
                 valuationHistory,
-                lastValuedAt: safeDate(raw.lastValuedAt),
+                lastValuedAt: raw.lastValuedAt ? safeDate(raw.lastValuedAt) : assetPurchaseDate,
                 aiValuationReminderEnabled: raw.aiValuationReminderEnabled !== false,
+                lastValuationReminderAt: raw.lastValuationReminderAt
+                  ? safeDate(raw.lastValuationReminderAt)
+                  : null,
               },
             ],
             { session },
@@ -4363,6 +4599,35 @@ class ImportExportService {
             raw.linkedAccountId || raw.linkedAccount
               ? await resolveOrCreateAccount(raw.linkedAccountId ?? raw.linkedAccount)
               : null;
+          const aiPlan =
+            isPlainObject(raw.aiPlan) && typeof raw.aiPlan.summary === 'string'
+              ? {
+                  summary: raw.aiPlan.summary,
+                  monthlyRequiredMinor: toMinorSafe(
+                    raw.aiPlan.monthlyRequiredMinor,
+                    currency,
+                    false,
+                  ),
+                  feasibility: pickEnum(
+                    raw.aiPlan.feasibility,
+                    ['comfortable', 'stretch', 'aggressive'] as const,
+                    'stretch',
+                  ),
+                  milestones: Array.isArray(raw.aiPlan.milestones)
+                    ? raw.aiPlan.milestones.filter(isPlainObject).map((m) => ({
+                        label: jsonValueToString(m.label),
+                        targetMinor: toMinorSafe(m.targetMinor, currency, false),
+                        targetDate: jsonValueToString(m.targetDate),
+                      }))
+                    : [],
+                  tips: Array.isArray(raw.aiPlan.tips)
+                    ? raw.aiPlan.tips.map(jsonValueToString).filter(Boolean)
+                    : [],
+                  disclaimer: jsonValueToString(raw.aiPlan.disclaimer),
+                  generatedAt:
+                    jsonValueToString(raw.aiPlan.generatedAt) || new Date().toISOString(),
+                }
+              : null;
           const [created] = await GoalModel.create(
             [
               {
@@ -4380,6 +4645,7 @@ class ImportExportService {
                 ),
                 status: pickEnum<GoalStatus>(raw.status, GOAL_STATUSES, 'active'),
                 notes: jsonValueToString(raw.notes).slice(0, 500) || null,
+                aiPlan,
               },
             ],
             { session },
