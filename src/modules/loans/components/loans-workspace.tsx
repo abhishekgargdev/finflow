@@ -133,6 +133,189 @@ function QuickRemindButton({ loan }: { loan: LoanDTO }) {
   );
 }
 
+const ENTRIES_PER_PAGE = 8;
+
+function PersonLoanEntriesPanel({
+  entries,
+  onPay,
+}: {
+  entries: readonly LoanDTO[];
+  onPay: (entry: LoanDTO) => void;
+}) {
+  const [entryFilter, setEntryFilter] = useState<'all' | 'open' | 'closed'>('all');
+  const [entrySearch, setEntrySearch] = useState('');
+  const [entryPage, setEntryPage] = useState(1);
+
+  const openCount = useMemo(() => entries.filter((e) => e.status !== 'closed').length, [entries]);
+  const closedCount = entries.length - openCount;
+
+  const filtered = useMemo(() => {
+    const q = entrySearch.trim().toLowerCase();
+    return entries.filter((entry) => {
+      if (entryFilter === 'open' && entry.status === 'closed') return false;
+      if (entryFilter === 'closed' && entry.status !== 'closed') return false;
+      if (!q) return true;
+      return (
+        entry.startDate.slice(0, 10).includes(q) ||
+        (entry.notes ?? '').toLowerCase().includes(q) ||
+        String(entry.principal / 100).includes(q)
+      );
+    });
+  }, [entries, entryFilter, entrySearch]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / ENTRIES_PER_PAGE));
+  const safePage = Math.min(entryPage, totalPages);
+  const startIdx = (safePage - 1) * ENTRIES_PER_PAGE;
+  const pageItems = filtered.slice(startIdx, startIdx + ENTRIES_PER_PAGE);
+
+  const showControls = entries.length > ENTRIES_PER_PAGE || (openCount > 0 && closedCount > 0);
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-surface-subtle/40">
+      {showControls ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2">
+          <div className="inline-flex items-center gap-1">
+            {(
+              [
+                ['all', `All (${entries.length})`],
+                ['open', `Open (${openCount})`],
+                ['closed', `Settled (${closedCount})`],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setEntryFilter(id);
+                  setEntryPage(1);
+                }}
+                className={cn(
+                  'cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors',
+                  entryFilter === id
+                    ? 'bg-accent/15 text-accent'
+                    : 'text-fg-muted hover:bg-surface-subtle hover:text-fg',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {entries.length > ENTRIES_PER_PAGE ? (
+            <div className="relative w-full sm:w-44">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-fg-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={entrySearch}
+                onChange={(e) => {
+                  setEntrySearch(e.target.value);
+                  setEntryPage(1);
+                }}
+                placeholder="Filter notes or date..."
+                aria-label="Filter entries"
+                className="h-7 w-full rounded-md border border-line bg-surface-subtle/60 pr-2.5 pl-7 text-[11px] text-fg placeholder:text-fg-muted focus:border-accent focus:outline-none"
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {pageItems.length === 0 ? (
+        <p className="px-3 py-4 text-center text-xs text-fg-muted">
+          No entries match the current filter.
+        </p>
+      ) : (
+        <div className="max-h-[360px] divide-y divide-line overflow-y-auto">
+          {pageItems.map((entry) => {
+            const metaText = `Paid ${formatMoney(entry.totalPaidMinor, {
+              currency: entry.currency,
+            })} · Left ${formatMoney(entry.outstandingMinor, {
+              currency: entry.currency,
+            })}${entry.notes ? ` · ${entry.notes}` : ''}`;
+
+            return (
+              <div
+                key={entry.id}
+                className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs transition-colors hover:bg-surface/60"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                      {entry.startDate.slice(0, 10)}
+                    </span>
+                    <span className="font-semibold text-fg tabular-nums">
+                      {formatMoney(entry.principal, { currency: entry.currency })}
+                    </span>
+                    <LoanStatusChip status={entry.status} daysOverdue={entry.daysOverdue} />
+                  </div>
+                  <p className="truncate text-[11px] text-fg-muted tabular-nums" title={metaText}>
+                    {metaText}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {entry.status !== 'closed' ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-7 px-2.5 text-[11px] whitespace-nowrap"
+                      onClick={() => onPay(entry)}
+                    >
+                      Pay
+                    </Button>
+                  ) : null}
+                  <Link
+                    href={`${ROUTES.LOANS}/${entry.id}`}
+                    className="inline-flex h-7 items-center rounded-lg px-2 text-[11px] font-medium whitespace-nowrap text-accent transition-colors hover:bg-surface"
+                  >
+                    Details
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {filtered.length > ENTRIES_PER_PAGE ? (
+        <div className="flex items-center justify-between gap-2 border-t border-line bg-surface px-3 py-2 text-[11px] text-fg-muted tabular-nums">
+          <span>
+            Showing {startIdx + 1}–{Math.min(startIdx + ENTRIES_PER_PAGE, filtered.length)} of{' '}
+            {filtered.length}
+          </span>
+          <div className="inline-flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2.5 text-[11px]"
+              disabled={safePage <= 1}
+              onClick={() => setEntryPage((p) => Math.max(1, p - 1))}
+            >
+              Prev
+            </Button>
+            <span className="px-1 font-medium text-fg-secondary">
+              {safePage} / {totalPages}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2.5 text-[11px]"
+              disabled={safePage >= totalPages}
+              onClick={() => setEntryPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function LoansWorkspace() {
   const reduceMotion = useReducedMotion();
   const searchParams = useSearchParams();
@@ -608,7 +791,7 @@ export function LoansWorkspace() {
             />
           ) : activeTab === 'lent' ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
                 {pagedLentCards.map((group, idx) => {
                   const isExpanded = expandedGroupKeys.has(group.key);
                   const hasMultiple = group.loans.length > 1;
@@ -733,6 +916,7 @@ export function LoansWorkspace() {
                                 type="button"
                                 variant="secondary"
                                 size="sm"
+                                className="whitespace-nowrap"
                                 onClick={() => setPayingLoan(group.primaryOpenLoan)}
                               >
                                 Record Payment
@@ -742,6 +926,7 @@ export function LoansWorkspace() {
                               type="button"
                               variant="ghost"
                               size="sm"
+                              className="whitespace-nowrap"
                               onClick={() => {
                                 setCalcPreset(null);
                                 setCreateCounterparty({
@@ -760,7 +945,7 @@ export function LoansWorkspace() {
                               <button
                                 type="button"
                                 onClick={() => toggleGroupExpanded(group.key)}
-                                className="hover:bg-surface-muted inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-fg-secondary transition-colors hover:text-fg"
+                                className="hover:bg-surface-muted inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap text-fg-secondary transition-colors hover:text-fg"
                               >
                                 <span>
                                   {isExpanded ? 'Hide entries' : `Entries (${group.loans.length})`}
@@ -774,7 +959,7 @@ export function LoansWorkspace() {
                             ) : (
                               <Link
                                 href={`${ROUTES.LOANS}/${primaryLoan.id}`}
-                                className="hover:bg-surface-muted inline-flex min-h-[36px] items-center justify-center rounded-xl px-3 text-xs font-medium text-fg-secondary transition-colors hover:text-fg"
+                                className="hover:bg-surface-muted inline-flex min-h-[36px] items-center justify-center rounded-xl px-3 text-xs font-medium whitespace-nowrap text-fg-secondary transition-colors hover:text-fg"
                               >
                                 Timeline & EMI
                               </Link>
@@ -782,12 +967,12 @@ export function LoansWorkspace() {
                           </div>
 
                           {group.primaryOpenLoan ? (
-                            <div className="flex items-center gap-1">
+                            <div className="flex shrink-0 items-center gap-1">
                               <a
                                 href={whatsAppUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-gain transition-colors hover:bg-gain/10"
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap text-gain transition-colors hover:bg-gain/10"
                                 title="Share total balance reminder on WhatsApp"
                               >
                                 <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -800,58 +985,7 @@ export function LoansWorkspace() {
 
                         {/* Expandable per-entry breakdown inside the merged card */}
                         {hasMultiple && isExpanded ? (
-                          <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-subtle/40">
-                            {group.loans.map((entry) => (
-                              <div
-                                key={entry.id}
-                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                              >
-                                <div className="min-w-0 space-y-0.5">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-mono text-[11px] text-fg-muted tabular-nums">
-                                      {entry.startDate.slice(0, 10)}
-                                    </span>
-                                    <span className="font-semibold text-fg tabular-nums">
-                                      {formatMoney(entry.principal, { currency: entry.currency })}
-                                    </span>
-                                    <LoanStatusChip
-                                      status={entry.status}
-                                      daysOverdue={entry.daysOverdue}
-                                    />
-                                  </div>
-                                  <p className="truncate text-[11px] text-fg-muted tabular-nums">
-                                    Paid{' '}
-                                    {formatMoney(entry.totalPaidMinor, {
-                                      currency: entry.currency,
-                                    })}{' '}
-                                    · Left{' '}
-                                    {formatMoney(entry.outstandingMinor, {
-                                      currency: entry.currency,
-                                    })}
-                                    {entry.notes ? ` · ${entry.notes}` : ''}
-                                  </p>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-1.5">
-                                  {entry.status !== 'closed' ? (
-                                    <Button
-                                      type="button"
-                                      variant="secondary"
-                                      size="sm"
-                                      onClick={() => setPayingLoan(entry)}
-                                    >
-                                      Pay
-                                    </Button>
-                                  ) : null}
-                                  <Link
-                                    href={`${ROUTES.LOANS}/${entry.id}`}
-                                    className="inline-flex h-8 items-center rounded-lg px-2 text-xs font-medium text-accent transition-colors hover:bg-surface"
-                                  >
-                                    Details
-                                  </Link>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
+                          <PersonLoanEntriesPanel entries={group.loans} onPay={setPayingLoan} />
                         ) : null}
                       </Card>
                     </motion.div>
@@ -874,7 +1008,7 @@ export function LoansWorkspace() {
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
                 {pagedBorrowedLoans.map((loan, idx) => {
                   const whatsAppUrl = buildWhatsAppReminderUrl({
                     phone: loan.counterparty.phone,
