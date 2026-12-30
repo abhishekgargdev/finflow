@@ -37,6 +37,12 @@ export interface LoanFormModalProps {
   open: boolean;
   onClose: () => void;
   defaultDirection?: LoanDirection;
+  defaultCounterparty?: {
+    name: string;
+    phone?: string | null;
+    email?: string | null;
+    currency?: CurrencyCode;
+  } | null;
   editingLoan?: LoanDTO | null;
   calculatorPreset?: EmiCalculatorPreset | null;
   submitting: boolean;
@@ -62,6 +68,7 @@ export function LoanFormModal({
   open,
   onClose,
   defaultDirection = 'lent',
+  defaultCounterparty,
   editingLoan,
   calculatorPreset,
   submitting,
@@ -70,14 +77,20 @@ export function LoanFormModal({
   const [direction, setDirection] = useState<LoanDirection>(
     editingLoan?.direction ?? defaultDirection,
   );
-  const [name, setName] = useState(editingLoan?.counterparty.name ?? '');
-  const [phone, setPhone] = useState(editingLoan?.counterparty.phone ?? '');
-  const [email, setEmail] = useState(editingLoan?.counterparty.email ?? '');
+  const [name, setName] = useState(
+    editingLoan?.counterparty.name ?? defaultCounterparty?.name ?? '',
+  );
+  const [phone, setPhone] = useState(
+    editingLoan?.counterparty.phone ?? defaultCounterparty?.phone ?? '',
+  );
+  const [email, setEmail] = useState(
+    editingLoan?.counterparty.email ?? defaultCounterparty?.email ?? '',
+  );
   const [principal, setPrincipal] = useState(
     editingLoan?.principal ?? calculatorPreset?.principalMinor ?? 0,
   );
   const [currency, setCurrency] = useState<CurrencyCode>(
-    editingLoan?.currency ?? DEFAULT_CURRENCY,
+    editingLoan?.currency ?? defaultCounterparty?.currency ?? DEFAULT_CURRENCY,
   );
   const [interestType, setInterestType] = useState<LoanInterestType>(
     editingLoan?.interestType ??
@@ -103,9 +116,7 @@ export function LoanFormModal({
   const [emiInstallments, setEmiInstallments] = useState(
     String(editingLoan?.emi?.totalInstallments ?? calculatorPreset?.totalInstallments ?? 12),
   );
-  const [emiAmountOverride, setEmiAmountOverride] = useState<number>(
-    editingLoan?.emi?.amount ?? 0,
-  );
+  const [emiAmountOverride, setEmiAmountOverride] = useState<number>(editingLoan?.emi?.amount ?? 0);
   const [notes, setNotes] = useState(editingLoan?.notes ?? '');
   const [notifyCounterparty, setNotifyCounterparty] = useState(
     Boolean(editingLoan?.notifyCounterpartyOnOverdue),
@@ -116,7 +127,8 @@ export function LoanFormModal({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const parsedRate = interestType === 'none' ? 0 : Math.max(0, Number.parseFloat(interestRate) || 0);
+  const parsedRate =
+    interestType === 'none' ? 0 : Math.max(0, Number.parseFloat(interestRate) || 0);
   const parsedInstallments = Math.max(1, Math.min(600, Math.trunc(Number(emiInstallments) || 12)));
 
   const autoEmiMinor = useMemo(() => {
@@ -172,7 +184,11 @@ export function LoanFormModal({
       setError('Enter a principal amount greater than zero.');
       return;
     }
-    if (dueDate && new Date(`${dueDate}T00:00:00.000Z`).getTime() < new Date(`${startDate}T00:00:00.000Z`).getTime()) {
+    if (
+      dueDate &&
+      new Date(`${dueDate}T00:00:00.000Z`).getTime() <
+        new Date(`${startDate}T00:00:00.000Z`).getTime()
+    ) {
       setError('Due date cannot be earlier than start date.');
       return;
     }
@@ -223,7 +239,7 @@ export function LoanFormModal({
     >
       <form id="loan-form" onSubmit={handleSubmit} className="space-y-4">
         {/* Direction Switcher */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-surface-muted border border-line">
+        <div className="bg-surface-muted grid grid-cols-2 gap-2 rounded-xl border border-line p-1">
           {LOAN_DIRECTIONS.map((dir) => {
             const active = direction === dir;
             return (
@@ -233,7 +249,7 @@ export function LoanFormModal({
                 onClick={() => setDirection(dir)}
                 className={`min-h-[40px] rounded-lg text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-surface text-fg shadow-sm border border-line'
+                    ? 'border border-line bg-surface text-fg shadow-sm'
                     : 'text-fg-muted hover:text-fg'
                 }`}
               >
@@ -244,7 +260,7 @@ export function LoanFormModal({
         </div>
 
         {/* Counterparty */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <FieldWrapper
             label={direction === 'lent' ? 'Borrower Name' : 'Lender / Bank Name'}
             htmlFor="loan-cp-name"
@@ -282,7 +298,7 @@ export function LoanFormModal({
         </div>
 
         {/* Principal, Currency, Interest */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="sm:col-span-2">
             <FieldWrapper label="Principal Amount" htmlFor="loan-principal" required>
               <MoneyInput
@@ -319,7 +335,7 @@ export function LoanFormModal({
           </FieldWrapper>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <FieldWrapper label="Interest Type" htmlFor="loan-interest-type">
             <Select
               id="loan-interest-type"
@@ -356,10 +372,10 @@ export function LoanFormModal({
         </div>
 
         {/* Optional EMI Schedule */}
-        <div className="rounded-xl border border-line bg-surface-muted/30 p-3.5 space-y-3">
-          <label className="flex items-center justify-between gap-3 cursor-pointer">
+        <div className="bg-surface-muted/30 space-y-3 rounded-xl border border-line p-3.5">
+          <label className="flex cursor-pointer items-center justify-between gap-3">
             <div>
-              <span className="text-xs font-semibold text-fg block">Enable EMI Schedule</span>
+              <span className="block text-xs font-semibold text-fg">Enable EMI Schedule</span>
               <span className="text-[11px] text-fg-muted">
                 Auto-calculates installment amount & full amortization table
               </span>
@@ -373,7 +389,7 @@ export function LoanFormModal({
           </label>
 
           {hasEmi ? (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-line">
+            <div className="grid grid-cols-1 gap-3 border-t border-line pt-2 sm:grid-cols-3">
               <FieldWrapper label="Frequency" htmlFor="loan-emi-freq">
                 <Select
                   id="loan-emi-freq"
@@ -418,7 +434,7 @@ export function LoanFormModal({
         </div>
 
         {/* Notes, Counterparty Overdue Reminder & Attachment */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FieldWrapper label="Notes (optional)" htmlFor="loan-notes">
             <Input
               id="loan-notes"
@@ -430,10 +446,10 @@ export function LoanFormModal({
           </FieldWrapper>
 
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-fg-secondary block">
+            <span className="block text-xs font-medium text-fg-secondary">
               Document / Receipt (optional)
             </span>
-            <label className="flex items-center justify-center gap-2 h-11 rounded-xl border border-dashed border-line bg-surface px-3 text-xs text-fg-muted hover:text-fg hover:border-accent/50 cursor-pointer transition-colors">
+            <label className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-surface px-3 text-xs text-fg-muted transition-colors hover:border-accent/50 hover:text-fg">
               <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{uploading ? 'Uploading...' : 'Attach receipt image (<=500KB)'}</span>
               <input
@@ -452,7 +468,7 @@ export function LoanFormModal({
             {attachments.map((att, idx) => (
               <div
                 key={`${att.name}-${idx}`}
-                className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface-muted px-2.5 py-1 text-xs text-fg-secondary"
+                className="bg-surface-muted inline-flex items-center gap-2 rounded-lg border border-line px-2.5 py-1 text-xs text-fg-secondary"
               >
                 <span className="max-w-[160px] truncate">{att.name}</span>
                 <button
@@ -469,7 +485,7 @@ export function LoanFormModal({
         ) : null}
 
         {direction === 'lent' ? (
-          <label className="flex items-center gap-2.5 text-xs text-fg-secondary cursor-pointer">
+          <label className="flex cursor-pointer items-center gap-2.5 text-xs text-fg-secondary">
             <input
               type="checkbox"
               checked={notifyCounterparty}

@@ -10,6 +10,8 @@ import {
   Calculator,
   CalendarClock,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
   HandCoins,
   History,
   Mail,
@@ -23,7 +25,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AmountText } from '@/components/common/amount-text';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
@@ -67,6 +69,7 @@ import { LoanFormModal } from '@/modules/loans/components/loan-form-modal';
 import { LoanPaymentModal } from '@/modules/loans/components/loan-payment-modal';
 import { LoanStatusChip } from '@/modules/loans/components/loan-status-chip';
 import { PeopleLedgerView } from '@/modules/loans/components/people-ledger-view';
+import { groupLoansByPerson } from '@/modules/loans/grouping';
 import {
   useCreateLoanMutation,
   useLoansListQuery,
@@ -138,6 +141,13 @@ export function LoansWorkspace() {
   const [search, setSearch] = useState('');
 
   const [createOpen, setCreateOpen] = useState(() => searchParams.get('add') === 'true');
+  const [createCounterparty, setCreateCounterparty] = useState<{
+    name: string;
+    phone?: string | null;
+    email?: string | null;
+    currency?: CurrencyCode;
+  } | null>(null);
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<Set<string>>(new Set());
   const [calcPreset, setCalcPreset] = useState<EmiCalculatorPreset | null>(null);
   const [payingLoan, setPayingLoan] = useState<LoanDTO | null>(null);
 
@@ -168,7 +178,20 @@ export function LoansWorkspace() {
   const summary = summaryQuery.data;
   const currency = summary?.currency ?? DEFAULT_CURRENCY;
   const unreadNotifications = summary?.unreadNotifications ?? [];
-  const loans = listQuery.data?.items ?? [];
+  const loans = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
+  const groupedLentCards = useMemo(
+    () => (activeTab === 'lent' ? groupLoansByPerson(loans) : []),
+    [activeTab, loans],
+  );
+
+  const toggleGroupExpanded = (key: string) => {
+    setExpandedGroupKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const handleOpenCreateFromPreset = (preset: EmiCalculatorPreset) => {
     setCalcPreset(preset);
@@ -530,9 +553,259 @@ export function LoansWorkspace() {
               actionLabel={activeTab === 'lent' ? 'Record Money Lent' : 'Add Borrowed Loan / EMI'}
               onAction={() => {
                 setCalcPreset(null);
+                setCreateCounterparty(null);
                 setCreateOpen(true);
               }}
             />
+          ) : activeTab === 'lent' ? (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {groupedLentCards.map((group, idx) => {
+                const isExpanded = expandedGroupKeys.has(group.key);
+                const hasMultiple = group.loans.length > 1;
+                const primaryLoan = group.primaryOpenLoan ?? group.loans[0];
+                const whatsAppUrl = buildWhatsAppReminderUrl({
+                  phone: group.phone,
+                  counterpartyName: group.name,
+                  direction: 'lent',
+                  formattedOutstanding: formatMoney(group.totalOutstandingMinor, {
+                    currency: group.currency,
+                  }),
+                  dueDateLabel: group.earliestNextDueDate?.slice(0, 10) ?? null,
+                });
+
+                return (
+                  <motion.div
+                    key={group.key}
+                    initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.2, delay: Math.min(idx * 0.04, 0.25) }}
+                  >
+                    <Card className="space-y-4 p-5 transition-colors hover:border-accent/40">
+                      {/* Header */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {hasMultiple ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleGroupExpanded(group.key)}
+                                className="cursor-pointer truncate text-left text-base font-semibold text-fg transition-colors hover:text-accent"
+                              >
+                                {group.name}
+                              </button>
+                            ) : (
+                              <Link
+                                href={`${ROUTES.LOANS}/${primaryLoan.id}`}
+                                className="block truncate text-base font-semibold text-fg transition-colors hover:text-accent"
+                              >
+                                {group.name}
+                              </Link>
+                            )}
+                            {hasMultiple ? (
+                              <span className="shrink-0 rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-fg-secondary tabular-nums">
+                                {group.loans.length} entries
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-fg-muted">
+                            {hasMultiple
+                              ? `${group.openCount} open${group.closedCount > 0 ? ` · ${group.closedCount} settled` : ''}${group.phone ? ` · ${group.phone}` : ''}`
+                              : `${LOAN_INTEREST_TYPE_LABELS[primaryLoan.interestType]}${primaryLoan.interestRate > 0 ? ` · ${primaryLoan.interestRate}% p.a.` : ''}${primaryLoan.emi ? ` · ${formatMoney(primaryLoan.emi.amount, { currency: group.currency })} / ${LOAN_EMI_FREQUENCY_LABELS[primaryLoan.emi.frequency]}` : ''}`}
+                          </p>
+                        </div>
+                        <LoanStatusChip
+                          status={group.overallStatus}
+                          daysOverdue={group.maxDaysOverdue}
+                        />
+                      </div>
+
+                      {/* Combined Numbers */}
+                      <div className="grid grid-cols-1 gap-2.5 text-xs tabular-nums min-[380px]:grid-cols-3 sm:gap-3">
+                        <div className="min-w-0">
+                          <p className="text-fg-muted">Total Lent</p>
+                          <p className="mt-0.5 truncate font-semibold text-fg">
+                            {formatMoney(group.totalPrincipalMinor, { currency: group.currency })}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-fg-muted">Returned</p>
+                          <p className="mt-0.5 truncate font-semibold text-gain">
+                            {formatMoney(group.totalPaidMinor, { currency: group.currency })}
+                          </p>
+                        </div>
+                        <div className="min-w-0 min-[380px]:text-right">
+                          <p className="text-fg-muted">Outstanding</p>
+                          <AmountText
+                            minorUnits={group.totalOutstandingMinor}
+                            currency={group.currency}
+                            className="mt-0.5 block font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-fg-muted tabular-nums">
+                          <span>{group.repaidPercent}% repaid</span>
+                          {group.earliestNextDueDate ? (
+                            <span className="inline-flex items-center gap-1">
+                              <CalendarClock className="h-3 w-3" aria-hidden="true" />
+                              Due {group.earliestNextDueDate.slice(0, 10)}
+                            </span>
+                          ) : group.overallStatus === 'closed' ? (
+                            <span className="text-gain">Fully settled</span>
+                          ) : (
+                            <span>No fixed due date</span>
+                          )}
+                        </div>
+                        <div className="bg-surface-muted h-2 w-full overflow-hidden rounded-full">
+                          <div
+                            className={cn(
+                              'h-full rounded-full transition-all duration-300',
+                              group.overallStatus === 'closed'
+                                ? 'bg-gain'
+                                : group.overallStatus === 'overdue'
+                                  ? 'bg-loss'
+                                  : 'bg-accent',
+                            )}
+                            style={{
+                              width: `${Math.min(100, Math.max(0, group.repaidPercent))}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {group.primaryOpenLoan ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setPayingLoan(group.primaryOpenLoan)}
+                            >
+                              Record Payment
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setCalcPreset(null);
+                              setCreateCounterparty({
+                                name: group.name,
+                                phone: group.phone,
+                                email: group.email,
+                                currency: group.currency,
+                              });
+                              setCreateOpen(true);
+                            }}
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Lend More</span>
+                          </Button>
+                          {hasMultiple ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleGroupExpanded(group.key)}
+                              className="hover:bg-surface-muted inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-fg-secondary transition-colors hover:text-fg"
+                            >
+                              <span>
+                                {isExpanded ? 'Hide entries' : `Entries (${group.loans.length})`}
+                              </span>
+                              {isExpanded ? (
+                                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          ) : (
+                            <Link
+                              href={`${ROUTES.LOANS}/${primaryLoan.id}`}
+                              className="hover:bg-surface-muted inline-flex min-h-[36px] items-center justify-center rounded-xl px-3 text-xs font-medium text-fg-secondary transition-colors hover:text-fg"
+                            >
+                              Timeline & EMI
+                            </Link>
+                          )}
+                        </div>
+
+                        {group.primaryOpenLoan ? (
+                          <div className="flex items-center gap-1">
+                            <a
+                              href={whatsAppUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-gain transition-colors hover:bg-gain/10"
+                              title="Share total balance reminder on WhatsApp"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span className="hidden sm:inline">WhatsApp</span>
+                            </a>
+                            <QuickRemindButton loan={group.primaryOpenLoan} />
+                          </div>
+                        ) : null}
+                      </div>
+
+                      {/* Expandable per-entry breakdown inside the merged card */}
+                      {hasMultiple && isExpanded ? (
+                        <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-subtle/40">
+                          {group.loans.map((entry) => (
+                            <div
+                              key={entry.id}
+                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                                    {entry.startDate.slice(0, 10)}
+                                  </span>
+                                  <span className="font-semibold text-fg tabular-nums">
+                                    {formatMoney(entry.principal, { currency: entry.currency })}
+                                  </span>
+                                  <LoanStatusChip
+                                    status={entry.status}
+                                    daysOverdue={entry.daysOverdue}
+                                  />
+                                </div>
+                                <p className="truncate text-[11px] text-fg-muted tabular-nums">
+                                  Paid{' '}
+                                  {formatMoney(entry.totalPaidMinor, { currency: entry.currency })}{' '}
+                                  · Left{' '}
+                                  {formatMoney(entry.outstandingMinor, {
+                                    currency: entry.currency,
+                                  })}
+                                  {entry.notes ? ` · ${entry.notes}` : ''}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {entry.status !== 'closed' ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => setPayingLoan(entry)}
+                                  >
+                                    Pay
+                                  </Button>
+                                ) : null}
+                                <Link
+                                  href={`${ROUTES.LOANS}/${entry.id}`}
+                                  className="inline-flex h-8 items-center rounded-lg px-2 text-xs font-medium text-accent transition-colors hover:bg-surface"
+                                >
+                                  Details
+                                </Link>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </Card>
+                  </motion.div>
+                );
+              })}
+            </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {loans.map((loan, idx) => {
@@ -682,13 +955,18 @@ export function LoansWorkspace() {
       {createOpen ? (
         <LoanFormModal
           open={createOpen}
-          onClose={() => setCreateOpen(false)}
+          onClose={() => {
+            setCreateOpen(false);
+            setCreateCounterparty(null);
+          }}
           defaultDirection={activeTab === 'borrowed' ? 'borrowed' : 'lent'}
+          defaultCounterparty={createCounterparty}
           calculatorPreset={calcPreset}
           submitting={createMutation.isPending}
           onSubmit={async (input) => {
             await createMutation.mutateAsync(input);
             setCreateOpen(false);
+            setCreateCounterparty(null);
           }}
         />
       ) : null}
