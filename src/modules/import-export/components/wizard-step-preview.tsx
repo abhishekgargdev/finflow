@@ -94,13 +94,7 @@ export function WizardStepPreview({
     });
   };
 
-  const visibleColumns = useMemo(
-    () =>
-      IMPORT_COLUMN_DEFINITIONS[targetType].filter(
-        (def) => def.required || Boolean(mapping[def.key]),
-      ),
-    [targetType, mapping],
-  );
+  const visibleColumns = IMPORT_COLUMN_DEFINITIONS[targetType];
 
   const filteredRows = useMemo(() => {
     if (filter === 'all') return rows;
@@ -328,15 +322,28 @@ export function WizardStepPreview({
               <tr>
                 <th className="w-14 px-3 py-2.5 font-medium text-fg-muted">Row</th>
                 <th className="w-24 px-3 py-2.5 font-medium text-fg-muted">Status</th>
-                {visibleColumns.map((col) => (
-                  <th
-                    key={col.key}
-                    className="px-3 py-2.5 font-medium whitespace-nowrap text-fg-muted"
-                  >
-                    {col.label}
-                    {col.required ? <span className="ml-0.5 text-loss">*</span> : null}
-                  </th>
-                ))}
+                {visibleColumns.map((col) => {
+                  const isMapped = Boolean(mapping[col.key]);
+                  return (
+                    <th
+                      key={col.key}
+                      className="px-3 py-2.5 font-medium whitespace-nowrap text-fg-muted"
+                      title={
+                        isMapped
+                          ? `Mapped from column "${mapping[col.key]}"`
+                          : 'Not mapped in Step 2 — click any cell below to enter a value inline'
+                      }
+                    >
+                      <span>{col.label}</span>
+                      {col.required ? <span className="ml-0.5 text-loss">*</span> : null}
+                      {!isMapped && !col.required ? (
+                        <span className="ml-1.5 rounded bg-surface px-1.5 py-0.5 text-[10px] font-normal text-fg-muted/80">
+                          unmapped
+                        </span>
+                      ) : null}
+                    </th>
+                  );
+                })}
                 <th className="w-24 px-3 py-2.5 text-right font-medium text-fg-muted">Action</th>
               </tr>
             </thead>

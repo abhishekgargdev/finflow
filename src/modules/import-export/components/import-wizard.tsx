@@ -558,6 +558,14 @@ export function ImportWizard({
                         value={mapping[col.key] ?? ''}
                         options={[
                           { value: '', label: '— Do not map —' },
+                          ...(mapping[col.key] && !parsed.headers.includes(mapping[col.key]!)
+                            ? [
+                                {
+                                  value: mapping[col.key]!,
+                                  label: `${mapping[col.key]!} (inline edited)`,
+                                },
+                              ]
+                            : []),
                           ...parsed.headers.map((h) => ({ value: h, label: h })),
                         ]}
                         onChange={(e) =>
