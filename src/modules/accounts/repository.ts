@@ -22,6 +22,13 @@ export interface ExternalTransactionRecord {
   occurredAt: Date;
 }
 
+function buildAccountIdFilter(accountId: string): string | { $in: Array<string | mongoose.Types.ObjectId> } {
+  if (mongoose.Types.ObjectId.isValid(accountId)) {
+    return { $in: [accountId, new mongoose.Types.ObjectId(accountId)] };
+  }
+  return accountId;
+}
+
 export class AccountRepository extends BaseRepository<AccountDocument> {
   constructor() {
     super(AccountModel, {
@@ -138,17 +145,18 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
     const txCollection = mongoose.connection.collection('transactions');
     const incomeCollection = mongoose.connection.collection('incomes');
     const expenseCollection = mongoose.connection.collection('expenses');
+    const accountIdFilter = buildAccountIdFilter(accountId);
     const [txCount, incomeCount, expenseCount] = await Promise.all([
       txCollection.countDocuments(
-        { userId, accountId, deletedAt: null },
+        { userId, accountId: accountIdFilter, deletedAt: null },
         session ? { session } : undefined,
       ),
       incomeCollection.countDocuments(
-        { userId, accountId, deletedAt: null },
+        { userId, accountId: accountIdFilter, deletedAt: null },
         session ? { session } : undefined,
       ),
       expenseCollection.countDocuments(
-        { userId, accountId, deletedAt: null },
+        { userId, accountId: accountIdFilter, deletedAt: null },
         session ? { session } : undefined,
       ),
     ]);
@@ -164,6 +172,7 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
     const txCollection = mongoose.connection.collection('transactions');
     const incomeCollection = mongoose.connection.collection('incomes');
     const expenseCollection = mongoose.connection.collection('expenses');
+    const accountIdFilter = buildAccountIdFilter(accountId);
     const [rows, incomeRows, expenseRows] = await Promise.all([
       txCollection
         .aggregate<{ _id: string; totalMinor: number }>(
@@ -171,7 +180,7 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
             {
               $match: {
                 userId,
-                accountId,
+                accountId: accountIdFilter,
                 deletedAt: null,
                 type: { $in: ['income', 'expense'] },
               },
@@ -196,9 +205,9 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
             {
               $match: {
                 userId,
-                accountId,
+                accountId: accountIdFilter,
                 deletedAt: null,
-                status: 'received',
+                status: { $in: ['received', null] },
               },
             },
             {
@@ -217,7 +226,7 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
             {
               $match: {
                 userId,
-                accountId,
+                accountId: accountIdFilter,
                 deletedAt: null,
               },
             },
@@ -245,21 +254,22 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
   async findTransactionsInRange(
     userId: string,
     accountId: string,
-    startUtc: Date,
+    startUtc?: Date | null,
     limit = 200,
   ): Promise<ExternalTransactionRecord[]> {
     await connectToDatabase();
     const txCollection = mongoose.connection.collection('transactions');
     const incomeCollection = mongoose.connection.collection('incomes');
     const expenseCollection = mongoose.connection.collection('expenses');
+    const accountIdFilter = buildAccountIdFilter(accountId);
 
     const [txRows, incomeRows, expenseRows] = await Promise.all([
       txCollection
         .find<ExternalTransactionRecord>({
           userId,
-          accountId,
+          accountId: accountIdFilter,
           deletedAt: null,
-          occurredAt: { $gte: startUtc },
+          ...(startUtc ? { occurredAt: { $gte: startUtc } } : {}),
         })
         .sort({ occurredAt: -1 })
         .limit(limit)
@@ -274,10 +284,10 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
           date: Date;
         }>({
           userId,
-          accountId,
+          accountId: accountIdFilter,
           deletedAt: null,
-          status: 'received',
-          date: { $gte: startUtc },
+          status: { $in: ['received', null] },
+          ...(startUtc ? { date: { $gte: startUtc } } : {}),
         })
         .sort({ date: -1 })
         .limit(limit)
@@ -292,9 +302,9 @@ export class AccountRepository extends BaseRepository<AccountDocument> {
           date: Date;
         }>({
           userId,
-          accountId,
+          accountId: accountIdFilter,
           deletedAt: null,
-          date: { $gte: startUtc },
+          ...(startUtc ? { date: { $gte: startUtc } } : {}),
         })
         .sort({ date: -1 })
         .limit(limit)
@@ -354,7 +364,7 @@ export class TransferRepository extends BaseRepository<TransferDocument> {
   async findForAccountSince(
     userId: string,
     accountId: string,
-    startUtc: Date,
+    startUtc?: Date | null,
     limit = 100,
   ): Promise<TransferDocument[]> {
     await connectToDatabase();
@@ -362,7 +372,7 @@ export class TransferRepository extends BaseRepository<TransferDocument> {
       .find({
         userId,
         deletedAt: null,
-        occurredAt: { $gte: startUtc },
+        ...(startUtc ? { occurredAt: { $gte: startUtc } } : {}),
         $or: [{ fromAccountId: accountId }, { toAccountId: accountId }],
       })
       .sort({ occurredAt: -1 })
@@ -419,7 +429,7 @@ export class BalanceAdjustmentRepository extends BaseRepository<BalanceAdjustmen
   async findForAccountSince(
     userId: string,
     accountId: string,
-    startUtc: Date,
+    startUtc?: Date | null,
     limit = 100,
   ): Promise<BalanceAdjustmentDocument[]> {
     await connectToDatabase();
@@ -428,7 +438,7 @@ export class BalanceAdjustmentRepository extends BaseRepository<BalanceAdjustmen
         userId,
         accountId,
         deletedAt: null,
-        performedAt: { $gte: startUtc },
+        ...(startUtc ? { performedAt: { $gte: startUtc } } : {}),
       })
       .sort({ performedAt: -1 })
       .limit(limit)

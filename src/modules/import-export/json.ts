@@ -15,40 +15,70 @@ import type { JsonBackupEnvelope, ParseImportResponseDTO, RawImportRow } from '.
 
 export type MultiModuleBackupKey =
   | 'accounts'
+  | 'transfers'
+  | 'balanceAdjustments'
   | 'categories'
+  | 'tags'
   | 'income'
   | 'expenses'
   | 'budgets'
+  | 'bills'
+  | 'billPayments'
   | 'loans'
   | 'loanPayments'
   | 'holdings'
   | 'investmentTransactions'
+  | 'watchlist'
+  | 'assets'
+  | 'liabilities'
+  | 'netWorthSnapshots'
   | 'goals';
 
 export const BACKUP_MODULE_KEYS: readonly MultiModuleBackupKey[] = [
   'accounts',
+  'transfers',
+  'balanceAdjustments',
   'categories',
+  'tags',
   'income',
   'expenses',
   'budgets',
+  'bills',
+  'billPayments',
   'loans',
   'loanPayments',
   'holdings',
   'investmentTransactions',
+  'watchlist',
+  'assets',
+  'liabilities',
+  'netWorthSnapshots',
   'goals',
 ] as const;
 
 const MODULE_KEY_ALIASES: Record<string, MultiModuleBackupKey> = {
   account: 'accounts',
   accounts: 'accounts',
+  transfer: 'transfers',
+  transfers: 'transfers',
+  balanceadjustment: 'balanceAdjustments',
+  balanceadjustments: 'balanceAdjustments',
+  balance_adjustments: 'balanceAdjustments',
   category: 'categories',
   categories: 'categories',
+  tag: 'tags',
+  tags: 'tags',
   income: 'income',
   incomes: 'income',
   expense: 'expenses',
   expenses: 'expenses',
   budget: 'budgets',
   budgets: 'budgets',
+  bill: 'bills',
+  bills: 'bills',
+  billpayment: 'billPayments',
+  billpayments: 'billPayments',
+  bill_payments: 'billPayments',
   loan: 'loans',
   loans: 'loans',
   loanpayment: 'loanPayments',
@@ -61,6 +91,16 @@ const MODULE_KEY_ALIASES: Record<string, MultiModuleBackupKey> = {
   investmenttransaction: 'investmentTransactions',
   investmenttransactions: 'investmentTransactions',
   investment_transactions: 'investmentTransactions',
+  watchlist: 'watchlist',
+  watchlists: 'watchlist',
+  investment_watchlists: 'watchlist',
+  asset: 'assets',
+  assets: 'assets',
+  liability: 'liabilities',
+  liabilities: 'liabilities',
+  networthsnapshot: 'netWorthSnapshots',
+  networthsnapshots: 'netWorthSnapshots',
+  net_worth_snapshots: 'netWorthSnapshots',
   goal: 'goals',
   goals: 'goals',
   financialgoals: 'goals',
@@ -143,14 +183,34 @@ function normalizeImportEntityAlias(raw: string | undefined): ImportEntityType |
  */
 const MINOR_MONEY_FIELDS = new Set<string>([
   'amount',
+  'amountMinor',
+  'feeMinor',
   'openingBalance',
   'currentBalance',
+  'minimumBalance',
   'creditLimit',
+  'previousBalanceMinor',
+  'newBalanceMinor',
+  'deltaMinor',
   'budget',
   'principal',
   'avgBuyPrice',
   'price',
   'fees',
+  'monthlyInstallmentMinor',
+  'purchaseValue',
+  'currentValue',
+  'outstanding',
+  'emi',
+  'accountsMinor',
+  'creditCardDebtMinor',
+  'investmentsMinor',
+  'assetsMinor',
+  'liabilitiesMinor',
+  'borrowedLoansMinor',
+  'totalAssetsMinor',
+  'totalLiabilitiesMinor',
+  'netWorthMinor',
   'targetMinor',
   'currentMinor',
   'monthlyContributionMinor',
@@ -158,8 +218,8 @@ const MINOR_MONEY_FIELDS = new Set<string>([
 
 /**
  * Flattens a single JSON record into string cell pairs suitable for the Import Wizard.
- * Handles nested `counterparty`, arrays (like `tags`), ISO dates, and minor-to-major
- * conversion when `unitMode === 'minor'`.
+ * Handles nested `counterparty`, `recurrenceRule`, `emi`, `fixedReturn`, `sip`, arrays (like `tags`),
+ * ISO dates, and minor-to-major conversion when `unitMode === 'minor'`.
  */
 function flattenJsonRecord(
   record: Record<string, unknown>,
@@ -168,6 +228,18 @@ function flattenJsonRecord(
 ): Record<string, string> {
   const currency = pickCurrency(record.currency, defaultCurrency);
   const out: Record<string, string> = {};
+
+  const formatMoney = (val: unknown): string => {
+    if (unitMode === 'minor' && typeof val === 'number' && Number.isFinite(val)) {
+      return String(fromMinor(Math.trunc(val), currency));
+    }
+    return jsonValueToString(val);
+  };
+
+  const formatDate = (val: unknown): string => {
+    const text = jsonValueToString(val);
+    return /^\d{4}-\d{2}-\d{2}T/.test(text) ? text.slice(0, 10) : text;
+  };
 
   for (const [rawKey, rawValue] of Object.entries(record)) {
     if (
@@ -181,14 +253,16 @@ function flattenJsonRecord(
       rawKey === 'normalizedMerchant' ||
       rawKey === 'normalizedName' ||
       rawKey === 'attachments' ||
-      rawKey === 'recurrenceRule' ||
       rawKey === 'recurrenceParentId' ||
       rawKey === 'recurrenceOccurrenceKey' ||
-      rawKey === 'subCategoryId' ||
       rawKey === 'groupExpenseId' ||
       rawKey === 'isDemo' ||
       rawKey === 'isSplit' ||
-      rawKey === 'isRecurring'
+      rawKey === 'lastLossAlertAt' ||
+      rawKey === 'lastSipRemindedAt' ||
+      rawKey === 'lastOverdueNotifiedAt' ||
+      rawKey === 'thresholdAlertSentMonth' ||
+      rawKey === 'exceededAlertSentMonth'
     ) {
       continue;
     }
@@ -200,14 +274,66 @@ function flattenJsonRecord(
       continue;
     }
 
+    if (rawKey === 'recurrenceRule' && isPlainObject(rawValue)) {
+      if (rawValue.frequency !== undefined) {
+        out.recurrenceFrequency = jsonValueToString(rawValue.frequency);
+      }
+      continue;
+    }
+
+    if (rawKey === 'emi' && isPlainObject(rawValue)) {
+      if (rawValue.amount !== undefined) out.emiAmount = formatMoney(rawValue.amount);
+      if (rawValue.frequency !== undefined)
+        out.emiFrequency = jsonValueToString(rawValue.frequency);
+      if (rawValue.totalInstallments !== undefined) {
+        out.totalInstallments = jsonValueToString(rawValue.totalInstallments);
+      }
+      continue;
+    }
+
+    if (rawKey === 'fixedReturn' && isPlainObject(rawValue)) {
+      if (rawValue.annualRatePercent !== undefined) {
+        out.annualRatePercent = jsonValueToString(rawValue.annualRatePercent);
+      }
+      if (rawValue.startDate !== undefined) out.startDate = formatDate(rawValue.startDate);
+      if (rawValue.maturityDate !== undefined && rawValue.maturityDate !== null) {
+        out.maturityDate = formatDate(rawValue.maturityDate);
+      }
+      if (rawValue.compoundingFrequency !== undefined) {
+        out.compoundingFrequency = jsonValueToString(rawValue.compoundingFrequency);
+      }
+      if (
+        rawValue.monthlyInstallmentMinor !== undefined &&
+        rawValue.monthlyInstallmentMinor !== null
+      ) {
+        out.monthlyInstallment = formatMoney(rawValue.monthlyInstallmentMinor);
+      }
+      continue;
+    }
+
+    if (rawKey === 'sip' && isPlainObject(rawValue)) {
+      if (rawValue.amountMinor !== undefined) out.sipAmount = formatMoney(rawValue.amountMinor);
+      if (rawValue.frequency !== undefined)
+        out.sipFrequency = jsonValueToString(rawValue.frequency);
+      if (rawValue.dayOfMonth !== undefined) {
+        out.sipDayOfMonth = jsonValueToString(rawValue.dayOfMonth);
+      }
+      if (rawValue.active !== undefined) out.sipActive = jsonValueToString(rawValue.active);
+      continue;
+    }
+
     if (
       rawKey === 'date' ||
       rawKey === 'startDate' ||
       rawKey === 'dueDate' ||
-      rawKey === 'deadline'
+      rawKey === 'maturityDate' ||
+      rawKey === 'deadline' ||
+      rawKey === 'occurredAt' ||
+      rawKey === 'performedAt' ||
+      rawKey === 'purchaseDate' ||
+      rawKey === 'snapshotDate'
     ) {
-      const text = jsonValueToString(rawValue);
-      out[rawKey] = /^\d{4}-\d{2}-\d{2}T/.test(text) ? text.slice(0, 10) : text;
+      out[rawKey] = formatDate(rawValue);
       continue;
     }
 
@@ -385,14 +511,23 @@ export function normalizeFlexibleJsonToBackupEnvelope(
 
   const data: JsonBackupEnvelope['data'] = {
     accounts: inspected.modules.accounts ?? [],
+    transfers: inspected.modules.transfers ?? [],
+    balanceAdjustments: inspected.modules.balanceAdjustments ?? [],
     categories: inspected.modules.categories ?? [],
+    tags: inspected.modules.tags ?? [],
     income: inspected.modules.income ?? [],
     expenses: inspected.modules.expenses ?? [],
     budgets: inspected.modules.budgets ?? [],
+    bills: inspected.modules.bills ?? [],
+    billPayments: inspected.modules.billPayments ?? [],
     loans: inspected.modules.loans ?? [],
     loanPayments: inspected.modules.loanPayments ?? [],
     holdings: inspected.modules.holdings ?? [],
     investmentTransactions: inspected.modules.investmentTransactions ?? [],
+    watchlist: inspected.modules.watchlist ?? [],
+    assets: inspected.modules.assets ?? [],
+    liabilities: inspected.modules.liabilities ?? [],
+    netWorthSnapshots: inspected.modules.netWorthSnapshots ?? [],
     goals: inspected.modules.goals ?? [],
   };
 

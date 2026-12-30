@@ -79,7 +79,7 @@ export function JsonBackupPanel() {
     const hasFullAccountsSnapshot = envelope.data.accounts.length > 0;
     const CHUNK_SIZE = 150;
 
-    // Build client-side ID -> Name maps so cross-batch foreign keys (accountId / categoryId)
+    // Build client-side ID -> Name / natural-key maps so cross-batch foreign keys
     // always resolve cleanly to the exact created/existing records across separate HTTP requests.
     const accountNameByOldId = new Map<string, string>();
     for (const acc of envelope.data.accounts) {
@@ -93,20 +93,79 @@ export function JsonBackupPanel() {
       const name = typeof cat.name === 'string' ? cat.name.trim() : '';
       if (id && name) categoryNameByOldId.set(id, name);
     }
+    const billNameByOldId = new Map<string, string>();
+    for (const bill of envelope.data.bills ?? []) {
+      const id = typeof bill.id === 'string' ? bill.id : '';
+      const name = typeof bill.name === 'string' ? bill.name.trim() : '';
+      if (id && name) billNameByOldId.set(id, name);
+    }
+    const loanHintByOldId = new Map<
+      string,
+      { counterpartyName: string; direction?: string; startDate?: string }
+    >();
+    for (const loan of envelope.data.loans) {
+      const id = typeof loan.id === 'string' ? loan.id : '';
+      const cp =
+        loan.counterparty && typeof loan.counterparty === 'object'
+          ? (loan.counterparty as Record<string, unknown>)
+          : null;
+      const cpName =
+        typeof cp?.name === 'string'
+          ? cp.name.trim()
+          : typeof loan.counterpartyName === 'string'
+            ? loan.counterpartyName.trim()
+            : '';
+      if (id && cpName) {
+        loanHintByOldId.set(id, {
+          counterpartyName: cpName,
+          direction: typeof loan.direction === 'string' ? loan.direction : undefined,
+          startDate: typeof loan.startDate === 'string' ? loan.startDate : undefined,
+        });
+      }
+    }
+    const holdingHintByOldId = new Map<string, { symbol: string; assetType?: string }>();
+    for (const holding of envelope.data.holdings) {
+      const id = typeof holding.id === 'string' ? holding.id : '';
+      const symbol = typeof holding.symbol === 'string' ? holding.symbol.trim().toUpperCase() : '';
+      if (id && symbol) {
+        holdingHintByOldId.set(id, {
+          symbol,
+          assetType: typeof holding.assetType === 'string' ? holding.assetType : undefined,
+        });
+      }
+    }
 
     const enrichForeignKeyNames = (
       key: keyof JsonBackupEnvelope['data'],
       row: Record<string, unknown>,
     ): Record<string, unknown> => {
-      if (key !== 'income' && key !== 'expenses' && key !== 'budgets' && key !== 'holdings') {
-        return row;
-      }
       const next = { ...row };
       if (typeof row.accountId === 'string' && !next.account) {
         const mapped = accountNameByOldId.get(row.accountId);
         if (mapped) {
           next.account = mapped;
           delete next.accountId;
+        }
+      }
+      if (typeof row.fromAccountId === 'string' && !next.fromAccount) {
+        const mapped = accountNameByOldId.get(row.fromAccountId);
+        if (mapped) {
+          next.fromAccount = mapped;
+          delete next.fromAccountId;
+        }
+      }
+      if (typeof row.toAccountId === 'string' && !next.toAccount) {
+        const mapped = accountNameByOldId.get(row.toAccountId);
+        if (mapped) {
+          next.toAccount = mapped;
+          delete next.toAccountId;
+        }
+      }
+      if (typeof row.linkedAccountId === 'string' && !next.linkedAccount) {
+        const mapped = accountNameByOldId.get(row.linkedAccountId);
+        if (mapped) {
+          next.linkedAccount = mapped;
+          delete next.linkedAccountId;
         }
       }
       if (typeof row.categoryId === 'string' && !next.category) {
@@ -116,6 +175,59 @@ export function JsonBackupPanel() {
           delete next.categoryId;
         }
       }
+      if (typeof row.subCategoryId === 'string' && !next.subCategory) {
+        const mapped = categoryNameByOldId.get(row.subCategoryId);
+        if (mapped) {
+          next.subCategory = mapped;
+          delete next.subCategoryId;
+        }
+      }
+      if (typeof row.parentId === 'string' && !next.parentCategory) {
+        const mapped = categoryNameByOldId.get(row.parentId);
+        if (mapped) {
+          next.parentCategory = mapped;
+          delete next.parentId;
+        }
+      }
+      if (key === 'billPayments' && typeof row.billId === 'string' && !next._billName) {
+        const mapped = billNameByOldId.get(row.billId);
+        if (mapped) next._billName = mapped;
+      }
+      if (
+        (key === 'loanPayments' || key === 'liabilities') &&
+        typeof (row.loanId ?? row.linkedLoanId) === 'string' &&
+        !next._loanCounterpartyName
+      ) {
+        const refId = String(row.loanId ?? row.linkedLoanId);
+        const hint = loanHintByOldId.get(refId);
+        if (hint) {
+          next._loanCounterpartyName = hint.counterpartyName;
+          if (hint.direction) next._loanDirection = hint.direction;
+          if (hint.startDate) next._loanStartDate = hint.startDate;
+        }
+      }
+      if (
+        key === 'investmentTransactions' &&
+        typeof row.holdingId === 'string' &&
+        !next._holdingSymbol
+      ) {
+        const hint = holdingHintByOldId.get(row.holdingId);
+        if (hint) {
+          next._holdingSymbol = hint.symbol;
+          if (hint.assetType) next._holdingAssetType = hint.assetType;
+        }
+      }
+      if (key === 'holdings' && row.sip && typeof row.sip === 'object' && !Array.isArray(row.sip)) {
+        const sip = { ...(row.sip as Record<string, unknown>) };
+        if (typeof sip.autoPostAccountId === 'string' && !sip.autoPostAccount) {
+          const mapped = accountNameByOldId.get(sip.autoPostAccountId);
+          if (mapped) {
+            sip.autoPostAccount = mapped;
+            delete sip.autoPostAccountId;
+          }
+        }
+        next.sip = sip;
+      }
       return next;
     };
 
@@ -123,13 +235,22 @@ export function JsonBackupPanel() {
     const orderedKeys: Array<keyof JsonBackupEnvelope['data']> = [
       'accounts',
       'categories',
+      'tags',
+      'transfers',
+      'balanceAdjustments',
       'budgets',
       'income',
       'expenses',
+      'bills',
+      'billPayments',
       'loans',
       'loanPayments',
       'holdings',
       'investmentTransactions',
+      'watchlist',
+      'assets',
+      'liabilities',
+      'netWorthSnapshots',
       'goals',
     ];
 
@@ -170,14 +291,23 @@ export function JsonBackupPanel() {
 
         const chunkData: JsonBackupEnvelope['data'] = {
           accounts: [],
+          transfers: [],
+          balanceAdjustments: [],
           categories: [],
+          tags: [],
           income: [],
           expenses: [],
           budgets: [],
+          bills: [],
+          billPayments: [],
           loans: [],
           loanPayments: [],
           holdings: [],
           investmentTransactions: [],
+          watchlist: [],
+          assets: [],
+          liabilities: [],
+          netWorthSnapshots: [],
           goals: [],
           [task.key]: task.rows,
         };
@@ -196,14 +326,23 @@ export function JsonBackupPanel() {
 
         totalImported +=
           res.counts.accounts +
+          res.counts.transfers +
+          res.counts.balanceAdjustments +
           res.counts.categories +
+          res.counts.tags +
           res.counts.income +
           res.counts.expenses +
           res.counts.budgets +
+          res.counts.bills +
+          res.counts.billPayments +
           res.counts.loans +
           res.counts.loanPayments +
           res.counts.holdings +
           res.counts.investmentTransactions +
+          res.counts.watchlist +
+          res.counts.assets +
+          res.counts.liabilities +
+          res.counts.netWorthSnapshots +
           res.counts.goals;
         totalSkipped += res.counts.skipped;
         if (res.warnings?.length) warnings.push(...res.warnings);
@@ -226,6 +365,9 @@ export function JsonBackupPanel() {
         queryClient.invalidateQueries({ queryKey: ['budgets'] }),
         queryClient.invalidateQueries({ queryKey: ['loans'] }),
         queryClient.invalidateQueries({ queryKey: ['investments'] }),
+        queryClient.invalidateQueries({ queryKey: ['bills'] }),
+        queryClient.invalidateQueries({ queryKey: ['net-worth'] }),
+        queryClient.invalidateQueries({ queryKey: ['advisor'] }),
       ]);
       toast({
         title: 'Backup restored',
@@ -251,12 +393,20 @@ export function JsonBackupPanel() {
   const counts = parsedBackup?.envelope.data
     ? [
         ['Accounts', parsedBackup.envelope.data.accounts.length],
+        ['Transfers', parsedBackup.envelope.data.transfers.length],
         ['Categories', parsedBackup.envelope.data.categories.length],
+        ['Tags', parsedBackup.envelope.data.tags.length],
         ['Income', parsedBackup.envelope.data.income.length],
         ['Expenses', parsedBackup.envelope.data.expenses.length],
         ['Budgets', parsedBackup.envelope.data.budgets.length],
+        ['Bills', parsedBackup.envelope.data.bills.length],
         ['Loans', parsedBackup.envelope.data.loans.length],
+        ['Loan Payments', parsedBackup.envelope.data.loanPayments.length],
         ['Investments', parsedBackup.envelope.data.holdings.length],
+        ['Inv. Txns', parsedBackup.envelope.data.investmentTransactions.length],
+        ['Assets', parsedBackup.envelope.data.assets.length],
+        ['Liabilities', parsedBackup.envelope.data.liabilities.length],
+        ['Snapshots', parsedBackup.envelope.data.netWorthSnapshots.length],
         ['Goals', parsedBackup.envelope.data.goals.length],
       ]
     : [];
@@ -270,8 +420,9 @@ export function JsonBackupPanel() {
             Download Full JSON Backup
           </CardTitle>
           <CardDescription>
-            Export a complete, portable snapshot of your workspace (accounts, categories, income,
-            expenses, budgets, loans, investments, and goals) in versioned JSON format.
+            Export a complete, portable snapshot of your workspace (accounts, transfers, categories,
+            tags, income, expenses, budgets, bills, loans, investments, assets, liabilities, net
+            worth snapshots, and goals) in versioned JSON format.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

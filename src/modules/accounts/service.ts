@@ -41,6 +41,7 @@ import type {
   UpdateAccountInput,
 } from '@/modules/accounts/schema';
 import { auditService } from '@/modules/activity/service';
+import { CategoryModel } from '@/modules/categories/model';
 
 function toIso(date: Date | string): string {
   return date instanceof Date ? date.toISOString() : String(date);
@@ -594,18 +595,23 @@ export const accountsService = {
     const sixMonthsAgoUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
     const currentMonthKey = toMonthKeyUtc(now);
 
-    const [allAccounts, transactions, transfers, adjustments, reconciliation] = await Promise.all([
-      accountRepository.findAllForUser(userId, { includeArchived: true }),
-      accountRepository.findTransactionsInRange(userId, accountId, sixMonthsAgoUtc, 200),
-      transferRepository.findForAccountSince(userId, accountId, sixMonthsAgoUtc, 100),
-      balanceAdjustmentRepository.findForAccountSince(userId, accountId, sixMonthsAgoUtc, 100),
-      this.reconcileAccount(userId, accountId, { applyFix: false }),
-    ]);
+    const [allAccounts, categories, transactions, transfers, adjustments, reconciliation] =
+      await Promise.all([
+        accountRepository.findAllForUser(userId, { includeArchived: true }),
+        CategoryModel.find({ userId, deletedAt: null }).select('_id name').lean().exec(),
+        // Load most recent entries across all dates so historical Excel imports always appear
+        accountRepository.findTransactionsInRange(userId, accountId, null, 200),
+        transferRepository.findForAccountSince(userId, accountId, null, 100),
+        balanceAdjustmentRepository.findForAccountSince(userId, accountId, null, 100),
+        this.reconcileAccount(userId, accountId, { applyFix: false }),
+      ]);
 
     const accountNameById = new Map(allAccounts.map((acc) => [String(acc._id), acc.name]));
+    const categoryNameById = new Map(categories.map((cat) => [String(cat._id), cat.name]));
     const monthlyFlows = new Map<string, MonthlyNetFlowEntry>();
 
     const addFlow = (date: Date, inflow: number, outflow: number, netDelta: number) => {
+      if (date < sixMonthsAgoUtc) return;
       const key = toMonthKeyUtc(date);
       const current = monthlyFlows.get(key) ?? {
         inflowMinor: 0,
@@ -626,12 +632,17 @@ export const accountsService = {
       const isIncome = tx.type === 'income';
       addFlow(occurredAt, isIncome ? amt : 0, isIncome ? 0 : amt, isIncome ? amt : -amt);
 
+      const categoryLabel = tx.categoryId ? categoryNameById.get(String(tx.categoryId)) : undefined;
+      const subtitleParts = [categoryLabel, tx.description?.trim() || undefined].filter(
+        (v): v is string => Boolean(v),
+      );
+
       activity.push({
         id: `tx-${String(tx._id)}`,
         kind: 'transaction',
         title:
           tx.title ?? tx.description ?? (isIncome ? 'Income Transaction' : 'Expense Transaction'),
-        subtitle: tx.categoryId ? `Category · ${tx.categoryId}` : 'Ledger transaction',
+        subtitle: subtitleParts.length > 0 ? subtitleParts.join(' · ') : 'Ledger transaction',
         direction: isIncome ? 'in' : 'out',
         amountMinor: amt,
         occurredAt: occurredAt.toISOString(),
@@ -711,7 +722,7 @@ export const accountsService = {
       monthlyOutflowMinor: currentMonthFlow.outflowMinor,
       netMonthlyMinor: currentMonthFlow.inflowMinor - currentMonthFlow.outflowMinor,
       balanceTrend,
-      recentActivity: activity.slice(0, 50),
+      recentActivity: activity.slice(0, 200),
       reconciliation,
     };
   },

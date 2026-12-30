@@ -121,6 +121,133 @@ describe('JSON import parser (single-module & multi-module)', () => {
     expect(normalized.envelope.data.budgets).toHaveLength(1);
   });
 
+  it('preserves v1.1.0 nested module fields (recurrenceRule, emi, fixedReturn, sip) and extended backup keys', () => {
+    const backup = {
+      schemaVersion: '1.1.0',
+      app: 'FinFlow',
+      unitMode: 'minor',
+      exportedAt: '2026-12-30T00:00:00.000Z',
+      currency: 'INR',
+      data: {
+        transfers: [
+          {
+            id: 't1',
+            fromAccountId: 'a1',
+            toAccountId: 'a2',
+            amountMinor: 500000,
+            feeMinor: 1000,
+            currency: 'INR',
+            occurredAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+        bills: [{ id: 'b1', name: 'Fiber Internet', amount: 99900, frequency: 'monthly' }],
+        billPayments: [{ id: 'bp1', billId: 'b1', amount: 99900, status: 'paid' }],
+        assets: [{ id: 'as1', name: 'Gold Coin', type: 'gold', currentValue: 7500000 }],
+        liabilities: [{ id: 'li1', name: 'Car Loan', type: 'auto_loan', outstanding: 45000000 }],
+        netWorthSnapshots: [{ id: 'ns1', monthKey: '2026-12', netWorthMinor: 120000000 }],
+        watchlist: [{ id: 'w1', symbols: [{ symbol: 'TCS', name: 'TCS Ltd' }] }],
+        tags: [{ id: 'tg1', name: 'payroll', color: 'emerald' }],
+        expenses: [
+          {
+            id: 'e1',
+            date: '2026-12-01T00:00:00.000Z',
+            merchant: 'Netflix',
+            amount: 64900,
+            currency: 'INR',
+            isRecurring: true,
+            recurrenceRule: { frequency: 'monthly', interval: 1 },
+          },
+        ],
+        loans: [
+          {
+            id: 'l1',
+            direction: 'borrowed',
+            counterparty: { name: 'Bank Loan' },
+            principal: 10000000,
+            startDate: '2026-01-01T00:00:00.000Z',
+            emi: { amount: 500000, frequency: 'monthly', totalInstallments: 24 },
+          },
+        ],
+        holdings: [
+          {
+            id: 'h1',
+            assetType: 'fd',
+            symbol: 'HDFCFD1',
+            name: 'HDFC 5Y FD',
+            quantity: 1,
+            avgBuyPrice: 10000000,
+            currency: 'INR',
+            fixedReturn: {
+              annualRatePercent: 7.25,
+              startDate: '2026-01-01T00:00:00.000Z',
+              maturityDate: '2031-01-01T00:00:00.000Z',
+              compoundingFrequency: 'quarterly',
+              monthlyInstallmentMinor: 500000,
+            },
+            sip: {
+              amountMinor: 1000000,
+              frequency: 'monthly',
+              dayOfMonth: 5,
+              active: true,
+            },
+          },
+        ],
+      },
+    };
+
+    const normalized = normalizeFlexibleJsonToBackupEnvelope(backup);
+    expect(jsonBackupEnvelopeSchema.safeParse(normalized.envelope).success).toBe(true);
+    expect(normalized.envelope.data.transfers).toHaveLength(1);
+    expect(normalized.envelope.data.bills).toHaveLength(1);
+    expect(normalized.envelope.data.billPayments).toHaveLength(1);
+    expect(normalized.envelope.data.assets).toHaveLength(1);
+    expect(normalized.envelope.data.liabilities).toHaveLength(1);
+    expect(normalized.envelope.data.netWorthSnapshots).toHaveLength(1);
+    expect(normalized.envelope.data.watchlist).toHaveLength(1);
+    expect(normalized.envelope.data.tags).toHaveLength(1);
+
+    const expParsed = parseUploadedJson(
+      Buffer.from(JSON.stringify(backup), 'utf-8'),
+      'backup-v1.1.json',
+      'expenses',
+      'expenses',
+    );
+    expect(expParsed.rows[0].cells.isRecurring).toBe('true');
+    expect(expParsed.rows[0].cells.recurrenceFrequency).toBe('monthly');
+
+    const loanParsed = parseUploadedJson(
+      Buffer.from(JSON.stringify(backup), 'utf-8'),
+      'backup-v1.1.json',
+      'loans',
+      'loans',
+    );
+    expect(loanParsed.rows[0].cells.emiAmount).toBe('5000');
+    expect(loanParsed.rows[0].cells.emiFrequency).toBe('monthly');
+    expect(loanParsed.rows[0].cells.totalInstallments).toBe('24');
+
+    const invParsed = parseUploadedJson(
+      Buffer.from(JSON.stringify(backup), 'utf-8'),
+      'backup-v1.1.json',
+      'investments',
+      'holdings',
+    );
+    expect(invParsed.rows[0].cells.annualRatePercent).toBe('7.25');
+    expect(invParsed.rows[0].cells.compoundingFrequency).toBe('quarterly');
+    expect(invParsed.rows[0].cells.monthlyInstallment).toBe('5000');
+    expect(invParsed.rows[0].cells.sipAmount).toBe('10000');
+    expect(invParsed.rows[0].cells.sipDayOfMonth).toBe('5');
+    expect(invParsed.rows[0].cells.sipActive).toBe('true');
+
+    const trParsed = parseUploadedJson(
+      Buffer.from(JSON.stringify(backup), 'utf-8'),
+      'backup-v1.1.json',
+      'accounts',
+      'transfers',
+    );
+    expect(trParsed.rows[0].cells.amountMinor).toBe('5000');
+    expect(trParsed.rows[0].cells.feeMinor).toBe('10');
+  });
+
   it('rejects malformed JSON syntax cleanly', () => {
     expect(() =>
       parseUploadedJson(Buffer.from('{ bad json', 'utf-8'), 'broken.json', 'expenses'),

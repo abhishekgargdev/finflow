@@ -2,6 +2,18 @@ import mongoose, { type ClientSession, type Model } from 'mongoose';
 import type { z } from 'zod';
 import { ACCOUNT_TYPES, type AccountType } from '@/constants/accounts';
 import { GOAL_STATUSES, type GoalStatus } from '@/constants/advisor';
+import {
+  BILL_AMOUNT_MODES,
+  BILL_FREQUENCIES,
+  BILL_PAYMENT_STATUSES,
+  BILL_STATUSES,
+  BILL_TYPES,
+  type BillAmountMode,
+  type BillFrequency,
+  type BillPaymentStatus,
+  type BillStatus,
+  type BillType,
+} from '@/constants/bills';
 import { CACHE_KEYS } from '@/constants/cache';
 import {
   CATEGORY_COLOR_KEYS,
@@ -16,37 +28,64 @@ import {
 } from '@/constants/currencies';
 import { PAYMENT_METHODS, type PaymentMethod } from '@/constants/expenses';
 import { IMPORT_LIMITS, type ImportEntityType, type TemplateType } from '@/constants/import-export';
-import { INCOME_STATUSES, type IncomeStatus } from '@/constants/income';
+import {
+  INCOME_STATUSES,
+  RECURRENCE_FREQUENCIES,
+  type IncomeStatus,
+  type RecurrenceFrequency,
+} from '@/constants/income';
 import {
   ASSET_TYPES,
+  COMPOUNDING_FREQUENCIES,
   INVESTMENT_TRANSACTION_TYPES,
+  SIP_FREQUENCIES,
   type AssetType,
+  type CompoundingFrequency,
   type InvestmentTransactionType,
+  type SipFrequency,
 } from '@/constants/investments';
 import {
+  LOAN_EMI_FREQUENCIES,
   LOAN_INTEREST_TYPES,
   LOAN_PAYMENT_TYPES,
   LOAN_STATUSES,
+  type LoanEmiFrequency,
   type LoanInterestType,
   type LoanPaymentType,
   type LoanStatus,
 } from '@/constants/loans';
+import {
+  LIABILITY_TYPES,
+  PHYSICAL_ASSET_TYPES,
+  SNAPSHOT_SOURCES,
+  VALUATION_SOURCES,
+  type LiabilityType,
+  type PhysicalAssetType,
+  type SnapshotSource,
+  type ValuationSource,
+} from '@/constants/networth';
 import { ROUTES } from '@/constants/routes';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/errors';
 import { logger } from '@/lib/logger';
 import { fromMinor } from '@/lib/money';
 import { connectToDatabase, sanitizeMongoInput, withTransaction } from '@/lib/mongoose';
 import { cacheDelete } from '@/lib/redis';
-import { AccountModel } from '@/modules/accounts/model';
+import { AccountModel, BalanceAdjustmentModel, TransferModel } from '@/modules/accounts/model';
 import { auditService } from '@/modules/activity/service';
 import { GoalModel } from '@/modules/advisor/model';
+import { BillModel, BillPaymentModel } from '@/modules/bills/model';
 import { CategoryModel, TagModel } from '@/modules/categories/model';
 import { normalizeMerchantKey } from '@/modules/expenses/calculations';
 import { BudgetModel, ExpenseModel } from '@/modules/expenses/model';
 import { GroupExpenseModel, GroupModel, GroupSettlementModel } from '@/modules/groups/model';
 import { IncomeModel } from '@/modules/income/model';
-import { HoldingModel, InvestmentTransactionModel } from '@/modules/investments/model';
+import {
+  HoldingModel,
+  InvestmentTransactionModel,
+  WatchlistModel,
+} from '@/modules/investments/model';
 import { LoanModel, LoanPaymentModel } from '@/modules/loans/model';
+import { AssetModel, LiabilityModel, NetWorthSnapshotModel } from '@/modules/networth/model';
 import { NotificationService } from '@/modules/notifications/service';
 import { createCsvReadableStream } from './csv';
 import {
@@ -128,6 +167,36 @@ function safeDate(raw: unknown, fallback: Date = new Date()): Date {
     if (!Number.isNaN(direct.getTime())) return direct;
   }
   return fallback;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function buildRecurrenceRulePayload(
+  rawRule: unknown,
+  fallbackStart: Date,
+): {
+  frequency: RecurrenceFrequency;
+  interval: number;
+  startDate: Date;
+  endDate: Date | null;
+  nextRunAt: Date | null;
+} | null {
+  if (!isPlainObject(rawRule)) return null;
+  const frequency = pickEnum<RecurrenceFrequency>(
+    rawRule.frequency,
+    RECURRENCE_FREQUENCIES,
+    'monthly',
+  );
+  const interval = Math.min(365, Math.max(1, safeInt(rawRule.interval, 1)));
+  return {
+    frequency,
+    interval,
+    startDate: rawRule.startDate ? safeDate(rawRule.startDate, fallbackStart) : fallbackStart,
+    endDate: rawRule.endDate ? safeDate(rawRule.endDate) : null,
+    nextRunAt: rawRule.nextRunAt ? safeDate(rawRule.nextRunAt) : fallbackStart,
+  };
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -801,6 +870,16 @@ class ImportExportService {
                         status,
                         tags: inc.tags,
                         notes: inc.notes,
+                        isRecurring: Boolean(inc.isRecurring),
+                        recurrenceRule: inc.isRecurring
+                          ? {
+                              frequency: inc.recurrenceFrequency ?? 'monthly',
+                              interval: 1,
+                              startDate: dateObj,
+                              endDate: null,
+                              nextRunAt: dateObj,
+                            }
+                          : null,
                       },
                     },
                     { session },
@@ -830,7 +909,16 @@ class ImportExportService {
                     tags: inc.tags,
                     notes: inc.notes,
                     attachments: [],
-                    isRecurring: false,
+                    isRecurring: Boolean(inc.isRecurring),
+                    recurrenceRule: inc.isRecurring
+                      ? {
+                          frequency: inc.recurrenceFrequency ?? 'monthly',
+                          interval: 1,
+                          startDate: dateObj,
+                          endDate: null,
+                          nextRunAt: dateObj,
+                        }
+                      : null,
                   },
                 ],
                 { session },
@@ -892,6 +980,20 @@ class ImportExportService {
               const appliedDelta = -amountMinor;
               const merchant = String(norm.merchant);
 
+              const exp = norm as unknown as NormalizedExpenseRow;
+              const subCategoryId = exp.subCategoryName
+                ? await ensureCategoryId(exp.subCategoryName, 'expense')
+                : null;
+              const expenseRecurrence = exp.isRecurring
+                ? {
+                    frequency: exp.recurrenceFrequency ?? 'monthly',
+                    interval: 1,
+                    startDate: dateObj,
+                    endDate: null,
+                    nextRunAt: dateObj,
+                  }
+                : null;
+
               if (
                 row.isDuplicate &&
                 input.duplicateStrategy === 'overwrite' &&
@@ -917,6 +1019,7 @@ class ImportExportService {
                       $set: {
                         accountId,
                         categoryId,
+                        subCategoryId,
                         amount: amountMinor,
                         currency: norm.currency,
                         date: dateObj,
@@ -925,6 +1028,8 @@ class ImportExportService {
                         paymentMethod: norm.paymentMethod,
                         tags: norm.tags,
                         notes: norm.notes,
+                        isRecurring: Boolean(exp.isRecurring),
+                        recurrenceRule: expenseRecurrence,
                       },
                     },
                     { session },
@@ -935,14 +1040,13 @@ class ImportExportService {
                 }
               }
 
-              const exp = norm as unknown as NormalizedExpenseRow;
               const [created] = await ExpenseModel.create(
                 [
                   {
                     userId,
                     accountId,
                     categoryId,
-                    subCategoryId: null,
+                    subCategoryId,
                     amount: amountMinor,
                     currency: exp.currency,
                     date: dateObj,
@@ -952,7 +1056,8 @@ class ImportExportService {
                     tags: exp.tags,
                     notes: exp.notes,
                     attachments: [],
-                    isRecurring: false,
+                    isRecurring: Boolean(exp.isRecurring),
+                    recurrenceRule: expenseRecurrence,
                     isSplit: false,
                     groupExpenseId: null,
                   },
@@ -970,6 +1075,8 @@ class ImportExportService {
               });
               importedCount += 1;
             } else if (input.targetType === 'accounts') {
+              const acc = norm as unknown as NormalizedAccountRow;
+              const isCard = acc.type === 'credit_card';
               if (
                 row.isDuplicate &&
                 input.duplicateStrategy === 'overwrite' &&
@@ -979,15 +1086,25 @@ class ImportExportService {
                   { _id: row.duplicateMatchId, userId, deletedAt: null },
                   {
                     $set: {
-                      name: norm.name,
-                      type: norm.type,
-                      currency: norm.currency,
-                      openingBalance: safeInt(norm.openingBalanceMinor),
-                      currentBalance: safeInt(norm.openingBalanceMinor),
-                      bankName: norm.bankName,
-                      last4: norm.last4,
+                      name: acc.name,
+                      type: acc.type,
+                      currency: acc.currency,
+                      openingBalance: safeInt(acc.openingBalanceMinor),
+                      currentBalance: safeInt(acc.openingBalanceMinor),
+                      minimumBalance: isCard
+                        ? null
+                        : acc.minimumBalanceMinor !== null
+                          ? safeInt(acc.minimumBalanceMinor)
+                          : null,
+                      bankName: acc.bankName,
+                      last4: acc.last4,
                       creditLimit:
-                        norm.creditLimitMinor !== null ? safeInt(norm.creditLimitMinor) : null,
+                        isCard && acc.creditLimitMinor !== null
+                          ? safeInt(acc.creditLimitMinor)
+                          : null,
+                      billingDay: isCard ? acc.billingDay : null,
+                      dueDay: isCard ? acc.dueDay : null,
+                      isArchived: Boolean(acc.isArchived),
                     },
                   },
                   { session },
@@ -996,7 +1113,6 @@ class ImportExportService {
                 continue;
               }
 
-              const acc = norm as unknown as NormalizedAccountRow;
               const [created] = await AccountModel.create(
                 [
                   {
@@ -1006,24 +1122,30 @@ class ImportExportService {
                     currency: acc.currency,
                     openingBalance: safeInt(acc.openingBalanceMinor),
                     currentBalance: safeInt(acc.openingBalanceMinor),
-                    minimumBalance: null,
+                    minimumBalance: isCard
+                      ? null
+                      : acc.minimumBalanceMinor !== null
+                        ? safeInt(acc.minimumBalanceMinor)
+                        : null,
                     bankName: acc.bankName,
                     last4: acc.last4,
                     creditLimit:
-                      acc.creditLimitMinor !== null ? safeInt(acc.creditLimitMinor) : null,
-                    color:
-                      acc.type === 'credit_card' ? 'rose' : acc.type === 'cash' ? 'teal' : 'sky',
-                    icon:
-                      acc.type === 'credit_card'
-                        ? 'credit-card'
-                        : acc.type === 'cash'
-                          ? 'wallet'
-                          : acc.type === 'savings'
-                            ? 'piggy-bank'
-                            : 'landmark',
+                      isCard && acc.creditLimitMinor !== null
+                        ? safeInt(acc.creditLimitMinor)
+                        : null,
+                    billingDay: isCard ? acc.billingDay : null,
+                    dueDay: isCard ? acc.dueDay : null,
+                    color: isCard ? 'rose' : acc.type === 'cash' ? 'teal' : 'sky',
+                    icon: isCard
+                      ? 'credit-card'
+                      : acc.type === 'cash'
+                        ? 'wallet'
+                        : acc.type === 'savings'
+                          ? 'piggy-bank'
+                          : 'landmark',
                     sortOrder: nextAccountSortOrder++,
                     isDefault: false,
-                    isArchived: false,
+                    isArchived: Boolean(acc.isArchived),
                   },
                 ],
                 { session },
@@ -1036,7 +1158,12 @@ class ImportExportService {
               });
               importedCount += 1;
             } else if (input.targetType === 'categories') {
-              const normName = normalizeLookupKey(String(norm.name));
+              const cat = norm as unknown as NormalizedCategoryRow;
+              const normName = normalizeLookupKey(cat.name);
+              const parentId =
+                cat.parentCategoryName && normalizeLookupKey(cat.parentCategoryName) !== normName
+                  ? await ensureCategoryId(cat.parentCategoryName, cat.type)
+                  : null;
               if (
                 row.isDuplicate &&
                 input.duplicateStrategy === 'overwrite' &&
@@ -1046,11 +1173,13 @@ class ImportExportService {
                   { _id: row.duplicateMatchId, userId, deletedAt: null },
                   {
                     $set: {
-                      name: norm.name,
+                      name: cat.name,
                       normalizedName: normName,
-                      budget: norm.budgetMinor !== null ? safeInt(norm.budgetMinor) : null,
-                      icon: norm.icon,
-                      color: norm.color,
+                      budget: cat.budgetMinor !== null ? safeInt(cat.budgetMinor) : null,
+                      icon: cat.icon,
+                      color: cat.color,
+                      parentId,
+                      isArchived: Boolean(cat.isArchived),
                     },
                   },
                   { session },
@@ -1064,7 +1193,6 @@ class ImportExportService {
                 continue;
               }
 
-              const cat = norm as unknown as NormalizedCategoryRow;
               try {
                 const [created] = await CategoryModel.create(
                   [
@@ -1076,10 +1204,10 @@ class ImportExportService {
                       budget: cat.budgetMinor !== null ? safeInt(cat.budgetMinor) : null,
                       icon: cat.icon,
                       color: cat.color,
-                      parentId: null,
+                      parentId,
                       sortOrder: nextCategorySortOrder++,
                       isDefault: false,
-                      isArchived: false,
+                      isArchived: Boolean(cat.isArchived),
                     },
                   ],
                   { session },
@@ -1168,6 +1296,16 @@ class ImportExportService {
                 : null;
               affectedDates.push(startDate);
 
+              const loanRow = norm as unknown as NormalizedLoanRow;
+              const emiPayload =
+                loanRow.emiAmountMinor !== null && loanRow.totalInstallments !== null
+                  ? {
+                      amount: Math.abs(safeInt(loanRow.emiAmountMinor)),
+                      frequency: loanRow.emiFrequency ?? 'monthly',
+                      totalInstallments: safeInt(loanRow.totalInstallments, 1),
+                    }
+                  : null;
+
               if (
                 row.isDuplicate &&
                 input.duplicateStrategy === 'overwrite' &&
@@ -1177,21 +1315,23 @@ class ImportExportService {
                   { _id: row.duplicateMatchId, userId, deletedAt: null },
                   {
                     $set: {
-                      direction: norm.direction,
+                      direction: loanRow.direction,
                       counterparty: {
                         name: counterpartyName,
                         normalizedName: normalizeLookupKey(counterpartyName),
-                        email: norm.counterpartyEmail,
-                        phone: norm.counterpartyPhone,
+                        email: loanRow.counterpartyEmail,
+                        phone: loanRow.counterpartyPhone,
                       },
-                      principal: Math.abs(safeInt(norm.principalMinor)),
-                      currency: norm.currency,
-                      interestType: norm.interestType,
-                      interestRate: safeNumber(norm.interestRate),
+                      principal: Math.abs(safeInt(loanRow.principalMinor)),
+                      currency: loanRow.currency,
+                      interestType: loanRow.interestType,
+                      interestRate: safeNumber(loanRow.interestRate),
                       startDate,
                       dueDate,
-                      status: norm.status,
-                      notes: norm.notes,
+                      status: loanRow.status,
+                      emi: emiPayload,
+                      notifyCounterpartyOnOverdue: Boolean(loanRow.notifyCounterpartyOnOverdue),
+                      notes: loanRow.notes,
                     },
                   },
                   { session },
@@ -1200,7 +1340,6 @@ class ImportExportService {
                 continue;
               }
 
-              const loanRow = norm as unknown as NormalizedLoanRow;
               const [created] = await LoanModel.create(
                 [
                   {
@@ -1219,10 +1358,10 @@ class ImportExportService {
                     startDate,
                     dueDate,
                     status: loanRow.status,
-                    emi: null,
+                    emi: emiPayload,
                     notes: loanRow.notes,
                     attachments: [],
-                    notifyCounterpartyOnOverdue: false,
+                    notifyCounterpartyOnOverdue: Boolean(loanRow.notifyCounterpartyOnOverdue),
                     lastOverdueNotifiedAt: null,
                   },
                 ],
@@ -1248,6 +1387,36 @@ class ImportExportService {
                 linkedAccountId = await ensureAccountId(accountNameStr);
               }
 
+              const inv = norm as unknown as NormalizedInvestmentRow;
+              const fixedReturnPayload =
+                inv.annualRatePercent !== null
+                  ? {
+                      annualRatePercent: safeNumber(inv.annualRatePercent),
+                      startDate: inv.startDate
+                        ? safeDate(`${inv.startDate}T00:00:00.000Z`)
+                        : new Date(),
+                      maturityDate: inv.maturityDate
+                        ? safeDate(`${inv.maturityDate}T00:00:00.000Z`)
+                        : null,
+                      compoundingFrequency: inv.compoundingFrequency ?? 'quarterly',
+                      monthlyInstallmentMinor:
+                        inv.monthlyInstallmentMinor !== null
+                          ? Math.abs(safeInt(inv.monthlyInstallmentMinor))
+                          : null,
+                    }
+                  : null;
+              const sipPayload =
+                inv.sipAmountMinor !== null && inv.sipAmountMinor > 0
+                  ? {
+                      amountMinor: Math.abs(safeInt(inv.sipAmountMinor)),
+                      frequency: inv.sipFrequency ?? 'monthly',
+                      dayOfMonth: inv.sipDayOfMonth ?? 5,
+                      nextRunAt: new Date(),
+                      active: Boolean(inv.sipActive),
+                      autoPostAccountId: linkedAccountId,
+                    }
+                  : null;
+
               if (
                 row.isDuplicate &&
                 input.duplicateStrategy === 'overwrite' &&
@@ -1257,15 +1426,19 @@ class ImportExportService {
                   { _id: row.duplicateMatchId, userId, deletedAt: null },
                   {
                     $set: {
-                      assetType: norm.assetType,
-                      symbol: norm.symbol,
-                      name: norm.name,
-                      exchange: norm.exchange,
-                      quantity: safeNumber(norm.quantity),
-                      avgBuyPrice: Math.abs(safeInt(norm.avgBuyPriceMinor)),
-                      currency: norm.currency,
+                      assetType: inv.assetType,
+                      symbol: inv.symbol,
+                      name: inv.name,
+                      exchange: inv.exchange,
+                      quantity: safeNumber(inv.quantity),
+                      avgBuyPrice: Math.abs(safeInt(inv.avgBuyPriceMinor)),
+                      currency: inv.currency,
                       accountId: linkedAccountId,
-                      notes: norm.notes,
+                      notes: inv.notes,
+                      fixedReturn: fixedReturnPayload,
+                      sip: sipPayload,
+                      lossAlertThresholdPercent: inv.lossAlertThresholdPercent,
+                      autoPostIncome: Boolean(inv.autoPostIncome),
                     },
                   },
                   { session },
@@ -1274,7 +1447,6 @@ class ImportExportService {
                 continue;
               }
 
-              const inv = norm as unknown as NormalizedInvestmentRow;
               const [created] = await HoldingModel.create(
                 [
                   {
@@ -1288,10 +1460,10 @@ class ImportExportService {
                     currency: inv.currency,
                     accountId: linkedAccountId,
                     notes: inv.notes,
-                    fixedReturn: null,
-                    sip: null,
-                    lossAlertThresholdPercent: null,
-                    autoPostIncome: false,
+                    fixedReturn: fixedReturnPayload,
+                    sip: sipPayload,
+                    lossAlertThresholdPercent: inv.lossAlertThresholdPercent,
+                    autoPostIncome: Boolean(inv.autoPostIncome),
                     lastLossAlertAt: null,
                     lastSipRemindedAt: null,
                   },
@@ -1472,14 +1644,23 @@ class ImportExportService {
 
       const modelMap: Record<ImportRecordCollection, Model<unknown>> = {
         accounts: AccountModel as Model<unknown>,
+        transfers: TransferModel as Model<unknown>,
+        balance_adjustments: BalanceAdjustmentModel as Model<unknown>,
         categories: CategoryModel as Model<unknown>,
+        tags: TagModel as Model<unknown>,
         incomes: IncomeModel as Model<unknown>,
         expenses: ExpenseModel as Model<unknown>,
         budgets: BudgetModel as Model<unknown>,
+        bills: BillModel as Model<unknown>,
+        bill_payments: BillPaymentModel as Model<unknown>,
         loans: LoanModel as unknown as Model<unknown>,
         loan_payments: LoanPaymentModel as unknown as Model<unknown>,
         investment_holdings: HoldingModel as unknown as Model<unknown>,
         investment_transactions: InvestmentTransactionModel as unknown as Model<unknown>,
+        investment_watchlists: WatchlistModel as unknown as Model<unknown>,
+        assets: AssetModel as unknown as Model<unknown>,
+        liabilities: LiabilityModel as unknown as Model<unknown>,
+        net_worth_snapshots: NetWorthSnapshotModel as unknown as Model<unknown>,
         financial_goals: GoalModel as Model<unknown>,
       };
 
@@ -1622,6 +1803,8 @@ class ImportExportService {
               status: d.status,
               tags: (d.tags ?? []).join(', '),
               notes: d.notes ?? '',
+              isRecurring: d.isRecurring ? 'true' : 'false',
+              recurrenceFrequency: d.recurrenceRule?.frequency ?? '',
             };
           });
           return {
@@ -1637,6 +1820,8 @@ class ImportExportService {
               { key: 'status', header: 'Status', type: 'text' },
               { key: 'tags', header: 'Tags', type: 'text' },
               { key: 'notes', header: 'Notes', type: 'text' },
+              { key: 'isRecurring', header: 'Recurring', type: 'text' },
+              { key: 'recurrenceFrequency', header: 'Frequency', type: 'text' },
             ],
             rows,
           };
@@ -1667,6 +1852,11 @@ class ImportExportService {
               paymentMethod: d.paymentMethod,
               tags: (d.tags ?? []).join(', '),
               notes: d.notes ?? '',
+              subCategory: d.subCategoryId
+                ? (categoryNameById.get(d.subCategoryId) ?? d.subCategoryId)
+                : '',
+              isRecurring: d.isRecurring ? 'true' : 'false',
+              recurrenceFrequency: d.recurrenceRule?.frequency ?? '',
             };
           });
           return {
@@ -1682,6 +1872,9 @@ class ImportExportService {
               { key: 'paymentMethod', header: 'Payment Method', type: 'text' },
               { key: 'tags', header: 'Tags', type: 'text' },
               { key: 'notes', header: 'Notes', type: 'text' },
+              { key: 'subCategory', header: 'Sub-Category', type: 'text' },
+              { key: 'isRecurring', header: 'Recurring', type: 'text' },
+              { key: 'recurrenceFrequency', header: 'Frequency', type: 'text' },
             ],
             rows,
           };
@@ -1708,6 +1901,9 @@ class ImportExportService {
                 a.creditLimit !== null && a.creditLimit !== undefined
                   ? fromMinor(a.creditLimit, a.currency)
                   : '',
+              billingDay: a.billingDay ?? '',
+              dueDay: a.dueDay ?? '',
+              isArchived: a.isArchived ? 'true' : 'false',
             };
           });
           return {
@@ -1733,6 +1929,9 @@ class ImportExportService {
               { key: 'bankName', header: 'Bank / Institution', type: 'text' },
               { key: 'last4', header: 'Last 4 Digits', type: 'text' },
               { key: 'creditLimit', header: 'Credit Limit', type: 'money' },
+              { key: 'billingDay', header: 'Billing Day', type: 'number' },
+              { key: 'dueDay', header: 'Due Day', type: 'number' },
+              { key: 'isArchived', header: 'Archived', type: 'text' },
             ],
             rows,
           };
@@ -1748,6 +1947,8 @@ class ImportExportService {
                 : '',
             icon: c.icon,
             color: c.color,
+            parentCategory: c.parentId ? (categoryNameById.get(c.parentId) ?? '') : '',
+            isArchived: c.isArchived ? 'true' : 'false',
           }));
           return {
             name: 'Categories',
@@ -1757,6 +1958,8 @@ class ImportExportService {
               { key: 'budget', header: 'Monthly Budget', type: 'money', sumInTotals: true },
               { key: 'icon', header: 'Icon', type: 'text' },
               { key: 'color', header: 'Color', type: 'text' },
+              { key: 'parentCategory', header: 'Parent Category', type: 'text' },
+              { key: 'isArchived', header: 'Archived', type: 'text' },
             ],
             rows,
           };
@@ -1793,10 +1996,21 @@ class ImportExportService {
         case 'loans': {
           const filter: Record<string, unknown> = { userId, deletedAt: null };
           if (hasDateFilter) filter.startDate = dateFilter;
-          const docs = await LoanModel.find(filter).sort({ startDate: -1 }).lean().exec();
+          const [docs, paymentsAgg] = await Promise.all([
+            LoanModel.find(filter).sort({ startDate: -1 }).lean().exec(),
+            LoanPaymentModel.aggregate<{ _id: string; paid: number }>([
+              { $match: { userId, deletedAt: null } },
+              { $group: { _id: '$loanId', paid: { $sum: '$amount' } } },
+            ]).exec(),
+          ]);
+          const paidByLoanId = new Map<string, number>(
+            paymentsAgg.map((row) => [String(row._id), Math.trunc(row.paid ?? 0)]),
+          );
           let totalMajor = 0;
           const rows = docs.map((l) => {
             const major = fromMinor(l.principal, l.currency);
+            const paidMinor = paidByLoanId.get(String(l._id)) ?? 0;
+            const outstandingMinor = Math.max(0, l.principal - paidMinor);
             totalMajor += major;
             return {
               direction: l.direction,
@@ -1811,6 +2025,12 @@ class ImportExportService {
               counterpartyEmail: l.counterparty.email ?? '',
               counterpartyPhone: l.counterparty.phone ?? '',
               notes: l.notes ?? '',
+              paidAmount: fromMinor(paidMinor, l.currency),
+              outstanding: fromMinor(outstandingMinor, l.currency),
+              emiAmount: l.emi ? fromMinor(l.emi.amount, l.currency) : '',
+              emiFrequency: l.emi?.frequency ?? '',
+              totalInstallments: l.emi?.totalInstallments ?? '',
+              notifyCounterpartyOnOverdue: l.notifyCounterpartyOnOverdue ? 'true' : 'false',
             };
           });
           return {
@@ -1829,6 +2049,12 @@ class ImportExportService {
               { key: 'counterpartyEmail', header: 'Email', type: 'text' },
               { key: 'counterpartyPhone', header: 'Phone', type: 'text' },
               { key: 'notes', header: 'Notes', type: 'text' },
+              { key: 'paidAmount', header: 'Paid Amount', type: 'money' },
+              { key: 'outstanding', header: 'Outstanding', type: 'money' },
+              { key: 'emiAmount', header: 'EMI Amount', type: 'money' },
+              { key: 'emiFrequency', header: 'EMI Frequency', type: 'text' },
+              { key: 'totalInstallments', header: 'Total Installments', type: 'number' },
+              { key: 'notifyCounterpartyOnOverdue', header: 'Notify on Overdue', type: 'text' },
             ],
             rows,
           };
@@ -1855,6 +2081,21 @@ class ImportExportService {
               currency: h.currency,
               account: h.accountId ? (accountNameById.get(h.accountId) ?? h.accountId) : '',
               notes: h.notes ?? '',
+              annualRatePercent: h.fixedReturn?.annualRatePercent ?? '',
+              startDate: isoDateOnly(h.fixedReturn?.startDate),
+              maturityDate: isoDateOnly(h.fixedReturn?.maturityDate),
+              compoundingFrequency: h.fixedReturn?.compoundingFrequency ?? '',
+              monthlyInstallment:
+                h.fixedReturn?.monthlyInstallmentMinor !== null &&
+                h.fixedReturn?.monthlyInstallmentMinor !== undefined
+                  ? fromMinor(h.fixedReturn.monthlyInstallmentMinor, h.currency)
+                  : '',
+              sipAmount: h.sip ? fromMinor(h.sip.amountMinor, h.currency) : '',
+              sipFrequency: h.sip?.frequency ?? '',
+              sipDayOfMonth: h.sip?.dayOfMonth ?? '',
+              sipActive: h.sip ? (h.sip.active ? 'true' : 'false') : '',
+              lossAlertThresholdPercent: h.lossAlertThresholdPercent ?? '',
+              autoPostIncome: h.autoPostIncome ? 'true' : 'false',
             };
           });
           return {
@@ -1871,6 +2112,17 @@ class ImportExportService {
               { key: 'currency', header: 'Currency', type: 'text' },
               { key: 'account', header: 'Account', type: 'text' },
               { key: 'notes', header: 'Notes', type: 'text' },
+              { key: 'annualRatePercent', header: 'Annual Rate (%)', type: 'number' },
+              { key: 'startDate', header: 'Start Date', type: 'date' },
+              { key: 'maturityDate', header: 'Maturity Date', type: 'date' },
+              { key: 'compoundingFrequency', header: 'Compounding', type: 'text' },
+              { key: 'monthlyInstallment', header: 'Monthly Installment', type: 'money' },
+              { key: 'sipAmount', header: 'SIP Amount', type: 'money' },
+              { key: 'sipFrequency', header: 'SIP Frequency', type: 'text' },
+              { key: 'sipDayOfMonth', header: 'SIP Day', type: 'number' },
+              { key: 'sipActive', header: 'SIP Active', type: 'text' },
+              { key: 'lossAlertThresholdPercent', header: 'Loss Alert (%)', type: 'number' },
+              { key: 'autoPostIncome', header: 'Auto-Post Income', type: 'text' },
             ],
             rows,
           };
@@ -1885,6 +2137,13 @@ class ImportExportService {
             .exec();
           const groupIds = groups.map((g) => String(g._id));
           const groupNameById = new Map(groups.map((g) => [String(g._id), g.name]));
+          const memberNameByGroupAndId = new Map<string, string>();
+          for (const g of groups) {
+            const gid = String(g._id);
+            for (const m of g.members ?? []) {
+              memberNameByGroupAndId.set(`${gid}:${m.memberId}`, m.name);
+            }
+          }
           const filter: Record<string, unknown> = {
             groupId: { $in: groupIds },
             deletedAt: null,
@@ -1900,6 +2159,18 @@ class ImportExportService {
           const rows = expenses.map((e) => {
             const major = fromMinor(e.amount, e.currency);
             totalMajor += major;
+            const paidBy = (e.paidBy ?? [])
+              .map(
+                (p) =>
+                  `${memberNameByGroupAndId.get(`${e.groupId}:${p.memberId}`) ?? p.memberId}: ${fromMinor(p.amount, e.currency)}`,
+              )
+              .join('; ');
+            const splitsSummary = (e.splits ?? [])
+              .map(
+                (s) =>
+                  `${memberNameByGroupAndId.get(`${e.groupId}:${s.memberId}`) ?? s.memberId}: ${fromMinor(s.amount, e.currency)}`,
+              )
+              .join('; ');
             return {
               date: isoDateOnly(e.date),
               group: groupNameById.get(e.groupId) ?? e.groupId,
@@ -1909,6 +2180,8 @@ class ImportExportService {
               splitType: e.splitType,
               category: e.category,
               notes: e.notes ?? '',
+              paidBy,
+              splitsSummary,
             };
           });
           return {
@@ -1923,6 +2196,8 @@ class ImportExportService {
               { key: 'splitType', header: 'Split Type', type: 'text' },
               { key: 'category', header: 'Category', type: 'text' },
               { key: 'notes', header: 'Notes', type: 'text' },
+              { key: 'paidBy', header: 'Paid By', type: 'text' },
+              { key: 'splitsSummary', header: 'Splits Summary', type: 'text' },
             ],
             rows,
           };
@@ -2034,25 +2309,43 @@ class ImportExportService {
 
     const [
       accounts,
+      transfers,
+      balanceAdjustments,
       categories,
+      tags,
       income,
       expenses,
       budgets,
+      bills,
+      billPayments,
       loans,
       loanPayments,
       holdings,
       investmentTransactions,
+      watchlist,
+      assets,
+      liabilities,
+      netWorthSnapshots,
       goals,
     ] = await Promise.all([
       AccountModel.find({ userId, deletedAt: null }).lean().exec(),
+      TransferModel.find({ userId, deletedAt: null }).lean().exec(),
+      BalanceAdjustmentModel.find({ userId, deletedAt: null }).lean().exec(),
       CategoryModel.find({ userId, deletedAt: null }).lean().exec(),
+      TagModel.find({ userId, deletedAt: null }).lean().exec(),
       IncomeModel.find({ userId, deletedAt: null }).lean().exec(),
       ExpenseModel.find({ userId, deletedAt: null }).lean().exec(),
       BudgetModel.find({ userId, deletedAt: null }).lean().exec(),
+      BillModel.find({ userId, deletedAt: null }).lean().exec(),
+      BillPaymentModel.find({ userId, deletedAt: null }).lean().exec(),
       LoanModel.find({ userId, deletedAt: null }).lean().exec(),
       LoanPaymentModel.find({ userId, deletedAt: null }).lean().exec(),
       HoldingModel.find({ userId, deletedAt: null }).lean().exec(),
       InvestmentTransactionModel.find({ userId, deletedAt: null }).lean().exec(),
+      WatchlistModel.find({ userId, deletedAt: null }).lean().exec(),
+      AssetModel.find({ userId, deletedAt: null }).lean().exec(),
+      LiabilityModel.find({ userId, deletedAt: null }).lean().exec(),
+      NetWorthSnapshotModel.find({ userId, deletedAt: null }).lean().exec(),
       GoalModel.find({ userId, deletedAt: null }).lean().exec(),
     ]);
 
@@ -2084,28 +2377,46 @@ class ImportExportService {
       currency: defaultCurrency,
       counts: {
         accounts: accounts.length,
+        transfers: transfers.length,
+        balanceAdjustments: balanceAdjustments.length,
         categories: categories.length,
+        tags: tags.length,
         income: income.length,
         expenses: expenses.length,
         budgets: budgets.length,
+        bills: bills.length,
+        billPayments: billPayments.length,
         loans: loans.length,
         loanPayments: loanPayments.length,
         holdings: holdings.length,
         investmentTransactions: investmentTransactions.length,
+        watchlist: watchlist.length,
+        assets: assets.length,
+        liabilities: liabilities.length,
+        netWorthSnapshots: netWorthSnapshots.length,
         goals: goals.length,
         groups: userGroupCount,
         groupSettlements: userGroupSettlementsCount,
       },
       data: {
         accounts: serialize(accounts),
+        transfers: serialize(transfers),
+        balanceAdjustments: serialize(balanceAdjustments),
         categories: serialize(categories),
+        tags: serialize(tags),
         income: serialize(income),
         expenses: serialize(expenses),
         budgets: serialize(budgets),
+        bills: serialize(bills),
+        billPayments: serialize(billPayments),
         loans: serialize(loans),
         loanPayments: serialize(loanPayments),
         holdings: serialize(holdings),
         investmentTransactions: serialize(investmentTransactions),
+        watchlist: serialize(watchlist),
+        assets: serialize(assets),
+        liabilities: serialize(liabilities),
+        netWorthSnapshots: serialize(netWorthSnapshots),
         goals: serialize(goals),
       },
     };
@@ -2140,14 +2451,23 @@ class ImportExportService {
 
     const counts: RestoreBackupResponseDTO['counts'] = {
       accounts: 0,
+      transfers: 0,
+      balanceAdjustments: 0,
       categories: 0,
+      tags: 0,
       income: 0,
       expenses: 0,
       budgets: 0,
+      bills: 0,
+      billPayments: 0,
       loans: 0,
       loanPayments: 0,
       holdings: 0,
       investmentTransactions: 0,
+      watchlist: 0,
+      assets: 0,
+      liabilities: 0,
+      netWorthSnapshots: 0,
       goals: 0,
       skipped: 0,
     };
@@ -2168,7 +2488,22 @@ class ImportExportService {
             { $set: { deletedAt: now } },
             { session },
           ),
+          TransferModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          BalanceAdjustmentModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
           CategoryModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          TagModel.updateMany(
             { userId, deletedAt: null },
             { $set: { deletedAt: now } },
             { session },
@@ -2184,6 +2519,16 @@ class ImportExportService {
             { session },
           ),
           BudgetModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          BillModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          BillPaymentModel.updateMany(
             { userId, deletedAt: null },
             { $set: { deletedAt: now } },
             { session },
@@ -2204,6 +2549,26 @@ class ImportExportService {
             { session },
           ),
           InvestmentTransactionModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          WatchlistModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          AssetModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          LiabilityModel.updateMany(
+            { userId, deletedAt: null },
+            { $set: { deletedAt: now } },
+            { session },
+          ),
+          NetWorthSnapshotModel.updateMany(
             { userId, deletedAt: null },
             { $set: { deletedAt: now } },
             { session },
@@ -2243,8 +2608,86 @@ class ImportExportService {
 
       const accountIdMap = new Map<string, string>();
       const categoryIdMap = new Map<string, string>();
+      const billIdMap = new Map<string, string>();
       const loanIdMap = new Map<string, string>();
       const holdingIdMap = new Map<string, string>();
+
+      const resolveBillId = async (raw: Record<string, unknown>): Promise<string | null> => {
+        const ref = jsonValueToString(raw.billId);
+        if (ref && billIdMap.has(ref)) return billIdMap.get(ref)!;
+        const nameHint = jsonValueToString(raw._billName ?? raw.billName ?? raw.bill);
+        if (nameHint) {
+          const found = await BillModel.findOne({
+            userId,
+            normalizedName: normalizeLookupKey(nameHint),
+            deletedAt: null,
+          })
+            .select('_id')
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (found) return String(found._id);
+        }
+        return null;
+      };
+
+      const resolveLoanId = async (raw: Record<string, unknown>): Promise<string | null> => {
+        const ref = jsonValueToString(raw.loanId ?? raw.linkedLoanId);
+        if (ref && loanIdMap.has(ref)) return loanIdMap.get(ref)!;
+        const cpName = jsonValueToString(raw._loanCounterpartyName ?? raw.counterpartyName);
+        if (cpName) {
+          const query: Record<string, unknown> = {
+            userId,
+            'counterparty.normalizedName': normalizeLookupKey(cpName),
+            deletedAt: null,
+          };
+          if (raw._loanDirection) {
+            query.direction = normalizeLoanDirection(jsonValueToString(raw._loanDirection));
+          }
+          if (raw._loanStartDate) {
+            const sd = safeDate(raw._loanStartDate);
+            query.startDate = sd;
+          }
+          const found = await LoanModel.findOne(query)
+            .select('_id')
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (found) return String(found._id);
+          // Fallback match by counterparty name only when unique/most recent
+          const fallback = await LoanModel.findOne({
+            userId,
+            'counterparty.normalizedName': normalizeLookupKey(cpName),
+            deletedAt: null,
+          })
+            .sort({ createdAt: -1 })
+            .select('_id')
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (fallback) return String(fallback._id);
+        }
+        return null;
+      };
+
+      const resolveHoldingId = async (raw: Record<string, unknown>): Promise<string | null> => {
+        const ref = jsonValueToString(raw.holdingId);
+        if (ref && holdingIdMap.has(ref)) return holdingIdMap.get(ref)!;
+        const symbol = jsonValueToString(raw._holdingSymbol ?? raw.symbol).toUpperCase();
+        if (symbol) {
+          const query: Record<string, unknown> = { userId, symbol, deletedAt: null };
+          if (raw._holdingAssetType) {
+            query.assetType = normalizeAssetType(jsonValueToString(raw._holdingAssetType));
+          }
+          const found = await HoldingModel.findOne(query)
+            .select('_id')
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (found) return String(found._id);
+        }
+        return null;
+      };
 
       const resolveOrCreateAccount = async (rawIdOrName: unknown): Promise<string | null> => {
         const ref = jsonValueToString(rawIdOrName);
@@ -2438,7 +2881,12 @@ class ImportExportService {
         }
       }
 
-      // 2. Categories
+      // 2. Categories (two-pass parent link resolution for sub-category hierarchy)
+      const pendingCategoryParents: Array<{
+        childId: string;
+        type: 'income' | 'expense';
+        parentRef: unknown;
+      }> = [];
       for (const raw of backup.data.categories) {
         try {
           const oldId = jsonValueToString(raw.id);
@@ -2469,9 +2917,13 @@ class ImportExportService {
                 type,
                 icon: pickEnum<CategoryIconKey>(raw.icon, CATEGORY_ICON_KEYS, 'folder'),
                 color: pickEnum<CategoryTone>(raw.color, CATEGORY_COLOR_KEYS, 'sky'),
+                parentId: null,
                 budget: budgetMinor,
                 isDefault: Boolean(raw.isDefault),
                 isArchived: Boolean(raw.isArchived),
+                sortOrder: raw.sortOrder
+                  ? Math.max(0, safeInt(raw.sortOrder, 0))
+                  : counts.categories,
               },
             ],
             { session },
@@ -2479,6 +2931,10 @@ class ImportExportService {
           const newId = String(created._id);
           if (oldId) categoryIdMap.set(oldId, newId);
           existingCatByKey.set(mergeKey, newId);
+          const parentRef = raw.parentId ?? raw.parentCategory;
+          if (parentRef) {
+            pendingCategoryParents.push({ childId: newId, type, parentRef });
+          }
           importedRecords.push({
             collection: 'categories',
             recordId: newId,
@@ -2491,6 +2947,60 @@ class ImportExportService {
             addWarning(
               `Skipped category: ${err instanceof Error ? err.message : 'invalid record'}`,
             );
+          }
+          counts.skipped += 1;
+        }
+      }
+
+      for (const link of pendingCategoryParents) {
+        const parentId = await resolveOrCreateCategory(link.parentRef, link.type);
+        if (parentId && parentId !== link.childId) {
+          await CategoryModel.updateOne(
+            { _id: link.childId, userId },
+            { $set: { parentId } },
+            { session },
+          ).exec();
+        }
+      }
+
+      // 2b. Tags
+      for (const raw of backup.data.tags ?? []) {
+        try {
+          const name = jsonValueToString(raw.name).slice(0, 32);
+          if (!name) {
+            counts.skipped += 1;
+            continue;
+          }
+          const normalizedName = normalizeLookupKey(name);
+          const existing = await TagModel.findOne({ userId, normalizedName, deletedAt: null })
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (existing) {
+            counts.skipped += 1;
+            continue;
+          }
+          const [created] = await TagModel.create(
+            [
+              {
+                userId,
+                name,
+                normalizedName,
+                color: pickEnum<CategoryTone>(raw.color, CATEGORY_COLOR_KEYS, 'sky'),
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'tags',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.tags += 1;
+        } catch (err) {
+          if (!isDuplicateKeyError(err)) {
+            addWarning(`Skipped tag: ${err instanceof Error ? err.message : 'invalid record'}`);
           }
           counts.skipped += 1;
         }
@@ -2517,6 +3027,110 @@ class ImportExportService {
           : backup.data.accounts.length === 0;
       const restoreBalanceDeltas = new Map<string, number>();
       const restoreImportedTags = new Set<string>();
+
+      // 2c. Transfers (between accounts)
+      for (const raw of backup.data.transfers ?? []) {
+        try {
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const amountMinor = toMinorSafe(raw.amountMinor ?? raw.amount, currency, false);
+          if (amountMinor <= 0) {
+            counts.skipped += 1;
+            continue;
+          }
+          const fromAccountId = await resolveOrCreateAccount(raw.fromAccountId ?? raw.fromAccount);
+          const toAccountId = await resolveOrCreateAccount(raw.toAccountId ?? raw.toAccount);
+          if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
+            counts.skipped += 1;
+            continue;
+          }
+          const feeMinor = toMinorSafe(raw.feeMinor ?? raw.fee, currency, false);
+          const [created] = await TransferModel.create(
+            [
+              {
+                userId,
+                fromAccountId,
+                toAccountId,
+                amountMinor,
+                feeMinor,
+                currency,
+                note: jsonValueToString(raw.note ?? raw.notes).slice(0, 240),
+                occurredAt: safeDate(raw.occurredAt ?? raw.date),
+              },
+            ],
+            { session },
+          );
+          if (shouldApplyBalanceDeltas) {
+            restoreBalanceDeltas.set(
+              fromAccountId,
+              (restoreBalanceDeltas.get(fromAccountId) ?? 0) - (amountMinor + feeMinor),
+            );
+            restoreBalanceDeltas.set(
+              toAccountId,
+              (restoreBalanceDeltas.get(toAccountId) ?? 0) + amountMinor,
+            );
+          }
+          importedRecords.push({
+            collection: 'transfers',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.transfers += 1;
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(`Skipped transfer: ${err instanceof Error ? err.message : 'invalid record'}`);
+        }
+      }
+
+      // 2d. Balance Adjustments
+      for (const raw of backup.data.balanceAdjustments ?? []) {
+        try {
+          const accountId = await resolveOrCreateAccount(raw.accountId ?? raw.account);
+          if (!accountId) {
+            counts.skipped += 1;
+            continue;
+          }
+          const prev = toMinorSafe(raw.previousBalanceMinor, defaultCurrency, true);
+          const next = toMinorSafe(raw.newBalanceMinor, defaultCurrency, true);
+          const delta =
+            raw.deltaMinor !== undefined
+              ? toMinorSafe(raw.deltaMinor, defaultCurrency, true)
+              : next - prev;
+          const [created] = await BalanceAdjustmentModel.create(
+            [
+              {
+                userId,
+                accountId,
+                previousBalanceMinor: prev,
+                newBalanceMinor: next,
+                deltaMinor: delta,
+                reason: (jsonValueToString(raw.reason) || 'Restored Balance Adjustment').slice(
+                  0,
+                  240,
+                ),
+                performedAt: safeDate(raw.performedAt ?? raw.date),
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'balance_adjustments',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.balanceAdjustments += 1;
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(
+            `Skipped balance adjustment: ${err instanceof Error ? err.message : 'invalid record'}`,
+          );
+        }
+      }
 
       // 3. Income
       for (const raw of backup.data.income) {
@@ -2555,6 +3169,14 @@ class ImportExportService {
             INCOME_STATUSES,
             'received',
           );
+          const incomeDate = safeDate(raw.date);
+          const incomeIsRecurring = Boolean(raw.isRecurring) || Boolean(raw.recurrenceRule);
+          const incomeRecurrence = incomeIsRecurring
+            ? buildRecurrenceRulePayload(
+                raw.recurrenceRule ?? { frequency: raw.recurrenceFrequency ?? 'monthly' },
+                incomeDate,
+              )
+            : null;
           const [created] = await IncomeModel.create(
             [
               {
@@ -2563,7 +3185,7 @@ class ImportExportService {
                 categoryId,
                 amount,
                 currency,
-                date: safeDate(raw.date),
+                date: incomeDate,
                 title: (jsonValueToString(raw.title ?? raw.source) || 'Restored Income').slice(
                   0,
                   120,
@@ -2572,7 +3194,8 @@ class ImportExportService {
                 tags,
                 status: incomeStatus,
                 attachments: [],
-                isRecurring: false,
+                isRecurring: incomeIsRecurring,
+                recurrenceRule: incomeRecurrence,
               },
             ],
             { session },
@@ -2635,16 +3258,28 @@ class ImportExportService {
                   .filter(Boolean)
                   .slice(0, 10)
               : [];
+          const expenseDate = safeDate(raw.date);
+          const subCategoryId =
+            raw.subCategoryId || raw.subCategory
+              ? await resolveOrCreateCategory(raw.subCategoryId ?? raw.subCategory, 'expense')
+              : null;
+          const expenseIsRecurring = Boolean(raw.isRecurring) || Boolean(raw.recurrenceRule);
+          const expenseRecurrence = expenseIsRecurring
+            ? buildRecurrenceRulePayload(
+                raw.recurrenceRule ?? { frequency: raw.recurrenceFrequency ?? 'monthly' },
+                expenseDate,
+              )
+            : null;
           const [created] = await ExpenseModel.create(
             [
               {
                 userId,
                 accountId,
                 categoryId,
-                subCategoryId: null,
+                subCategoryId,
                 amount,
                 currency,
-                date: safeDate(raw.date),
+                date: expenseDate,
                 merchant,
                 normalizedMerchant: normalizeMerchantKey(merchant),
                 notes: jsonValueToString(raw.notes).slice(0, 1000),
@@ -2654,8 +3289,9 @@ class ImportExportService {
                   PAYMENT_METHODS,
                   'upi',
                 ),
-                isRecurring: false,
-                isSplit: false,
+                isRecurring: expenseIsRecurring,
+                recurrenceRule: expenseRecurrence,
+                isSplit: Boolean(raw.isSplit),
                 attachments: [],
                 groupExpenseId: null,
               },
@@ -2737,6 +3373,141 @@ class ImportExportService {
         }
       }
 
+      // 5b. Bills & Bill Payments
+      for (const raw of backup.data.bills ?? []) {
+        try {
+          const oldId = jsonValueToString(raw.id);
+          const name = jsonValueToString(raw.name).slice(0, 120);
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const amount = toMinorSafe(raw.amount, currency, false);
+          if (!name || amount <= 0) {
+            counts.skipped += 1;
+            continue;
+          }
+          const linkedAccountId =
+            raw.accountId || raw.account
+              ? await resolveOrCreateAccount(raw.accountId ?? raw.account)
+              : null;
+          const linkedCategoryId =
+            raw.categoryId || raw.category
+              ? await resolveOrCreateCategory(raw.categoryId ?? raw.category, 'expense')
+              : null;
+          const reminderDaysBefore = Array.isArray(raw.reminderDaysBefore)
+            ? raw.reminderDaysBefore
+                .map((d) => safeInt(d, -1))
+                .filter((d) => d >= 0 && d <= 60)
+                .slice(0, 6)
+            : [3, 1];
+          const [created] = await BillModel.create(
+            [
+              {
+                userId,
+                name,
+                normalizedName: normalizeLookupKey(name),
+                type: pickEnum<BillType>(raw.type, BILL_TYPES, 'utility'),
+                amount,
+                amountType: pickEnum<BillAmountMode>(raw.amountType, BILL_AMOUNT_MODES, 'fixed'),
+                currency,
+                frequency: pickEnum<BillFrequency>(raw.frequency, BILL_FREQUENCIES, 'monthly'),
+                customIntervalDays: raw.customIntervalDays
+                  ? Math.min(365, Math.max(1, safeInt(raw.customIntervalDays, 30)))
+                  : null,
+                dueDay: raw.dueDay ? Math.min(31, Math.max(1, safeInt(raw.dueDay, 1))) : null,
+                dueDate: raw.dueDate ? safeDate(raw.dueDate) : null,
+                reminderDaysBefore,
+                accountId: linkedAccountId,
+                categoryId: linkedCategoryId,
+                autoPay: Boolean(raw.autoPay),
+                status: pickEnum<BillStatus>(raw.status, BILL_STATUSES, 'active'),
+                startDate: safeDate(raw.startDate),
+                endDate: raw.endDate ? safeDate(raw.endDate) : null,
+                provider: jsonValueToString(raw.provider).slice(0, 100),
+                notes: jsonValueToString(raw.notes).slice(0, 1000),
+                url: jsonValueToString(raw.url).slice(0, 500),
+              },
+            ],
+            { session },
+          );
+          const newId = String(created._id);
+          if (oldId) billIdMap.set(oldId, newId);
+          importedRecords.push({
+            collection: 'bills',
+            recordId: newId,
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.bills += 1;
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(`Skipped bill: ${err instanceof Error ? err.message : 'invalid record'}`);
+        }
+      }
+
+      for (const raw of backup.data.billPayments ?? []) {
+        try {
+          const billId = await resolveBillId(raw);
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const amount = toMinorSafe(raw.amount, currency, false);
+          const dueDate = safeDate(raw.dueDate);
+          const dueDateKey = jsonValueToString(raw.dueDateKey) || isoDateOnly(dueDate);
+          if (!billId || amount <= 0 || !dueDateKey) {
+            counts.skipped += 1;
+            continue;
+          }
+          const exists = await BillPaymentModel.findOne({
+            userId,
+            billId,
+            dueDateKey,
+            deletedAt: null,
+          })
+            .session(session ?? null)
+            .lean()
+            .exec();
+          if (exists) {
+            counts.skipped += 1;
+            continue;
+          }
+          const [created] = await BillPaymentModel.create(
+            [
+              {
+                userId,
+                billId,
+                dueDate,
+                dueDateKey,
+                paidDate: raw.paidDate ? safeDate(raw.paidDate) : null,
+                amount,
+                currency,
+                expenseId: null,
+                status: pickEnum<BillPaymentStatus>(raw.status, BILL_PAYMENT_STATUSES, 'upcoming'),
+                snoozedUntil: raw.snoozedUntil ? safeDate(raw.snoozedUntil) : null,
+                notes: jsonValueToString(raw.notes).slice(0, 500),
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'bill_payments',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.billPayments += 1;
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(
+            `Skipped bill payment: ${err instanceof Error ? err.message : 'invalid record'}`,
+          );
+        }
+      }
+
       // 6. Loans & Loan Payments
       for (const raw of backup.data.loans) {
         try {
@@ -2757,6 +3528,17 @@ class ImportExportService {
             normalizeLoanDirection(jsonValueToString(raw.direction)) === 'borrowed'
               ? 'borrowed'
               : 'lent';
+          const emiObj = isPlainObject(raw.emi)
+            ? {
+                amount: Math.max(0, toMinorSafe(raw.emi.amount, currency, false)),
+                frequency: pickEnum<LoanEmiFrequency>(
+                  raw.emi.frequency,
+                  LOAN_EMI_FREQUENCIES,
+                  'monthly',
+                ),
+                totalInstallments: Math.max(1, safeInt(raw.emi.totalInstallments, 1)),
+              }
+            : null;
           const [created] = await LoanModel.create(
             [
               {
@@ -2783,6 +3565,8 @@ class ImportExportService {
                   LOAN_STATUSES,
                   'active',
                 ),
+                emi: emiObj,
+                notifyCounterpartyOnOverdue: Boolean(raw.notifyCounterpartyOnOverdue),
                 notes: jsonValueToString(raw.notes),
               },
             ],
@@ -2805,12 +3589,16 @@ class ImportExportService {
 
       for (const raw of backup.data.loanPayments) {
         try {
-          const loanId = loanIdMap.get(jsonValueToString(raw.loanId));
+          const loanId = await resolveLoanId(raw);
           const amount = toMinorSafe(raw.amount, defaultCurrency, false);
           if (!loanId || amount <= 0) {
             counts.skipped += 1;
             continue;
           }
+          const linkedAccountId =
+            raw.accountId || raw.account
+              ? await resolveOrCreateAccount(raw.accountId ?? raw.account)
+              : null;
           const [created] = await LoanPaymentModel.create(
             [
               {
@@ -2818,9 +3606,7 @@ class ImportExportService {
                 loanId,
                 amount,
                 date: safeDate(raw.date),
-                accountId: raw.accountId
-                  ? (accountIdMap.get(jsonValueToString(raw.accountId)) ?? null)
-                  : null,
+                accountId: linkedAccountId,
                 type: pickEnum<LoanPaymentType>(raw.type, LOAN_PAYMENT_TYPES, 'full'),
                 notes: jsonValueToString(raw.notes),
               },
@@ -2842,7 +3628,7 @@ class ImportExportService {
         }
       }
 
-      // 7. Investments & Investment Transactions
+      // 7. Investments, Investment Transactions & Watchlist
       for (const raw of backup.data.holdings) {
         try {
           const oldId = jsonValueToString(raw.id);
@@ -2862,6 +3648,43 @@ class ImportExportService {
             raw.accountId || raw.account
               ? await resolveOrCreateAccount(raw.accountId ?? raw.account)
               : null;
+          const fixedReturnObj = isPlainObject(raw.fixedReturn)
+            ? {
+                annualRatePercent: Math.min(
+                  50,
+                  Math.max(0, safeNumber(raw.fixedReturn.annualRatePercent, 0)),
+                ),
+                startDate: safeDate(raw.fixedReturn.startDate),
+                maturityDate: raw.fixedReturn.maturityDate
+                  ? safeDate(raw.fixedReturn.maturityDate)
+                  : null,
+                compoundingFrequency: pickEnum<CompoundingFrequency>(
+                  raw.fixedReturn.compoundingFrequency,
+                  COMPOUNDING_FREQUENCIES,
+                  'quarterly',
+                ),
+                monthlyInstallmentMinor:
+                  raw.fixedReturn.monthlyInstallmentMinor !== null &&
+                  raw.fixedReturn.monthlyInstallmentMinor !== undefined
+                    ? toMinorSafe(raw.fixedReturn.monthlyInstallmentMinor, currency, false)
+                    : null,
+              }
+            : null;
+          const sipAutoPostAcc =
+            isPlainObject(raw.sip) && (raw.sip.autoPostAccountId || raw.sip.autoPostAccount)
+              ? await resolveOrCreateAccount(raw.sip.autoPostAccountId ?? raw.sip.autoPostAccount)
+              : null;
+          const sipObj =
+            isPlainObject(raw.sip) && toMinorSafe(raw.sip.amountMinor, currency, false) > 0
+              ? {
+                  amountMinor: toMinorSafe(raw.sip.amountMinor, currency, false),
+                  frequency: pickEnum<SipFrequency>(raw.sip.frequency, SIP_FREQUENCIES, 'monthly'),
+                  dayOfMonth: Math.min(28, Math.max(1, safeInt(raw.sip.dayOfMonth, 5))),
+                  nextRunAt: safeDate(raw.sip.nextRunAt),
+                  active: raw.sip.active !== false,
+                  autoPostAccountId: sipAutoPostAcc,
+                }
+              : null;
           const [created] = await HoldingModel.create(
             [
               {
@@ -2879,6 +3702,15 @@ class ImportExportService {
                 currency,
                 accountId: linkedAccId,
                 notes: jsonValueToString(raw.notes),
+                fixedReturn: fixedReturnObj,
+                sip: sipObj,
+                lossAlertThresholdPercent:
+                  raw.lossAlertThresholdPercent !== null &&
+                  raw.lossAlertThresholdPercent !== undefined &&
+                  raw.lossAlertThresholdPercent !== ''
+                    ? Math.min(100, Math.max(0, safeNumber(raw.lossAlertThresholdPercent, 0)))
+                    : null,
+                autoPostIncome: Boolean(raw.autoPostIncome),
               },
             ],
             { session },
@@ -2900,12 +3732,16 @@ class ImportExportService {
 
       for (const raw of backup.data.investmentTransactions) {
         try {
-          const holdingId = holdingIdMap.get(jsonValueToString(raw.holdingId));
+          const holdingId = await resolveHoldingId(raw);
           const price = toMinorSafe(raw.price, defaultCurrency, false);
           if (!holdingId || price <= 0) {
             counts.skipped += 1;
             continue;
           }
+          const linkedAccountId =
+            raw.accountId || raw.account
+              ? await resolveOrCreateAccount(raw.accountId ?? raw.account)
+              : null;
           const [created] = await InvestmentTransactionModel.create(
             [
               {
@@ -2920,9 +3756,7 @@ class ImportExportService {
                 price,
                 fees: toMinorSafe(raw.fees, defaultCurrency, false),
                 date: safeDate(raw.date),
-                accountId: raw.accountId
-                  ? (accountIdMap.get(jsonValueToString(raw.accountId)) ?? null)
-                  : null,
+                accountId: linkedAccountId,
                 notes: jsonValueToString(raw.notes),
               },
             ],
@@ -2943,6 +3777,220 @@ class ImportExportService {
         }
       }
 
+      // 7b. Investment Watchlist
+      if ((backup.data.watchlist?.length ?? 0) > 0) {
+        try {
+          const rawWatch = backup.data.watchlist[0];
+          const rawSymbols = Array.isArray(rawWatch.symbols) ? rawWatch.symbols : [];
+          const symbols = rawSymbols
+            .filter(isPlainObject)
+            .map((s) => ({
+              symbol: jsonValueToString(s.symbol).toUpperCase(),
+              name: jsonValueToString(s.name).slice(0, 140),
+              assetType: pickEnum<AssetType>(
+                normalizeAssetType(jsonValueToString(s.assetType)),
+                ASSET_TYPES,
+                'stock',
+              ),
+              exchange: (jsonValueToString(s.exchange) || 'NSE').toUpperCase(),
+              currency: pickEnum<CurrencyCode>(
+                jsonValueToString(s.currency).toUpperCase(),
+                SUPPORTED_CURRENCY_CODES,
+                defaultCurrency,
+              ),
+              addedAt: safeDate(s.addedAt),
+            }))
+            .filter((s) => s.symbol && s.name);
+
+          if (symbols.length > 0) {
+            const doc = await WatchlistModel.findOneAndUpdate(
+              { userId },
+              { $set: { userId, symbols, deletedAt: null } },
+              { upsert: true, new: true, session },
+            ).exec();
+            importedRecords.push({
+              collection: 'investment_watchlists',
+              recordId: String(doc._id),
+              accountId: null,
+              balanceDeltaMinor: 0,
+            });
+            counts.watchlist += 1;
+          }
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(`Skipped watchlist: ${err instanceof Error ? err.message : 'invalid record'}`);
+        }
+      }
+
+      // 7c. Net Worth: Assets, Liabilities & Snapshots
+      for (const raw of backup.data.assets ?? []) {
+        try {
+          const name = jsonValueToString(raw.name).slice(0, 120);
+          if (!name) {
+            counts.skipped += 1;
+            continue;
+          }
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const valuationHistory = Array.isArray(raw.valuationHistory)
+            ? raw.valuationHistory.filter(isPlainObject).map((v) => ({
+                valueMinor: toMinorSafe(v.valueMinor, currency, false),
+                valuedAt: safeDate(v.valuedAt),
+                source: pickEnum<ValuationSource>(v.source, VALUATION_SOURCES, 'manual'),
+                notes: jsonValueToString(v.notes).slice(0, 300),
+              }))
+            : [];
+          const [created] = await AssetModel.create(
+            [
+              {
+                userId,
+                name,
+                type: pickEnum<PhysicalAssetType>(raw.type, PHYSICAL_ASSET_TYPES, 'other'),
+                currency,
+                purchaseDate: safeDate(raw.purchaseDate),
+                purchaseValue: toMinorSafe(raw.purchaseValue, currency, false),
+                currentValue: toMinorSafe(raw.currentValue, currency, false),
+                depreciationRate:
+                  raw.depreciationRate !== null &&
+                  raw.depreciationRate !== undefined &&
+                  raw.depreciationRate !== ''
+                    ? Math.min(100, Math.max(0, safeNumber(raw.depreciationRate, 0)))
+                    : null,
+                appreciationRate:
+                  raw.appreciationRate !== null &&
+                  raw.appreciationRate !== undefined &&
+                  raw.appreciationRate !== ''
+                    ? Math.min(100, Math.max(0, safeNumber(raw.appreciationRate, 0)))
+                    : null,
+                notes: jsonValueToString(raw.notes).slice(0, 1000),
+                documents: [],
+                valuationHistory,
+                lastValuedAt: safeDate(raw.lastValuedAt),
+                aiValuationReminderEnabled: raw.aiValuationReminderEnabled !== false,
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'assets',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.assets += 1;
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(`Skipped asset: ${err instanceof Error ? err.message : 'invalid record'}`);
+        }
+      }
+
+      for (const raw of backup.data.liabilities ?? []) {
+        try {
+          const name = jsonValueToString(raw.name).slice(0, 120);
+          if (!name) {
+            counts.skipped += 1;
+            continue;
+          }
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const linkedLoanId =
+            raw.linkedLoanId || raw._loanCounterpartyName ? await resolveLoanId(raw) : null;
+          const [created] = await LiabilityModel.create(
+            [
+              {
+                userId,
+                name,
+                type: pickEnum<LiabilityType>(raw.type, LIABILITY_TYPES, 'other'),
+                currency,
+                outstanding: toMinorSafe(raw.outstanding, currency, false),
+                interestRate: Math.min(200, Math.max(0, safeNumber(raw.interestRate, 0))),
+                emi: toMinorSafe(raw.emi, currency, false),
+                linkedLoanId,
+                lenderName: jsonValueToString(raw.lenderName).slice(0, 100),
+                notes: jsonValueToString(raw.notes).slice(0, 1000),
+              },
+            ],
+            { session },
+          );
+          importedRecords.push({
+            collection: 'liabilities',
+            recordId: String(created._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.liabilities += 1;
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(`Skipped liability: ${err instanceof Error ? err.message : 'invalid record'}`);
+        }
+      }
+
+      for (const raw of backup.data.netWorthSnapshots ?? []) {
+        try {
+          const monthKey = jsonValueToString(raw.monthKey);
+          if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+            counts.skipped += 1;
+            continue;
+          }
+          const currency = pickEnum<CurrencyCode>(
+            jsonValueToString(raw.currency).toUpperCase(),
+            SUPPORTED_CURRENCY_CODES,
+            defaultCurrency,
+          );
+          const assetBreakdown = Array.isArray(raw.assetBreakdown)
+            ? raw.assetBreakdown
+                .filter(isPlainObject)
+                .map((b) => ({
+                  type: jsonValueToString(b.type),
+                  valueMinor: toMinorSafe(b.valueMinor, currency, false),
+                }))
+                .filter((b) => b.type)
+            : [];
+          const doc = await NetWorthSnapshotModel.findOneAndUpdate(
+            { userId, monthKey },
+            {
+              $set: {
+                userId,
+                monthKey,
+                snapshotDate: safeDate(raw.snapshotDate),
+                currency,
+                accountsMinor: toMinorSafe(raw.accountsMinor, currency, true),
+                creditCardDebtMinor: toMinorSafe(raw.creditCardDebtMinor, currency, false),
+                investmentsMinor: toMinorSafe(raw.investmentsMinor, currency, false),
+                assetsMinor: toMinorSafe(raw.assetsMinor, currency, false),
+                liabilitiesMinor: toMinorSafe(raw.liabilitiesMinor, currency, false),
+                borrowedLoansMinor: toMinorSafe(raw.borrowedLoansMinor, currency, false),
+                totalAssetsMinor: toMinorSafe(raw.totalAssetsMinor, currency, true),
+                totalLiabilitiesMinor: toMinorSafe(raw.totalLiabilitiesMinor, currency, false),
+                netWorthMinor: toMinorSafe(raw.netWorthMinor, currency, true),
+                assetBreakdown,
+                source: pickEnum<SnapshotSource>(raw.source, SNAPSHOT_SOURCES, 'manual'),
+                deletedAt: null,
+              },
+            },
+            { upsert: true, new: true, session },
+          ).exec();
+          importedRecords.push({
+            collection: 'net_worth_snapshots',
+            recordId: String(doc._id),
+            accountId: null,
+            balanceDeltaMinor: 0,
+          });
+          counts.netWorthSnapshots += 1;
+        } catch (err) {
+          counts.skipped += 1;
+          addWarning(
+            `Skipped net worth snapshot: ${err instanceof Error ? err.message : 'invalid record'}`,
+          );
+        }
+      }
+
       // 8. Financial Goals
       for (const raw of backup.data.goals) {
         try {
@@ -2957,6 +4005,10 @@ class ImportExportService {
             counts.skipped += 1;
             continue;
           }
+          const linkedAccountId =
+            raw.linkedAccountId || raw.linkedAccount
+              ? await resolveOrCreateAccount(raw.linkedAccountId ?? raw.linkedAccount)
+              : null;
           const [created] = await GoalModel.create(
             [
               {
@@ -2966,9 +4018,7 @@ class ImportExportService {
                 currentMinor: toMinorSafe(raw.currentMinor, currency, false),
                 currency,
                 deadline: safeDate(raw.deadline, new Date(Date.now() + 365 * 86_400_000)),
-                linkedAccountId: raw.linkedAccountId
-                  ? (accountIdMap.get(jsonValueToString(raw.linkedAccountId)) ?? null)
-                  : null,
+                linkedAccountId,
                 monthlyContributionMinor: toMinorSafe(
                   raw.monthlyContributionMinor,
                   currency,
@@ -3011,14 +4061,23 @@ class ImportExportService {
 
       const totalRestored =
         counts.accounts +
+        counts.transfers +
+        counts.balanceAdjustments +
         counts.categories +
+        counts.tags +
         counts.income +
         counts.expenses +
         counts.budgets +
+        counts.bills +
+        counts.billPayments +
         counts.loans +
         counts.loanPayments +
         counts.holdings +
         counts.investmentTransactions +
+        counts.watchlist +
+        counts.assets +
+        counts.liabilities +
+        counts.netWorthSnapshots +
         counts.goals;
 
       return importJobRepository.create(

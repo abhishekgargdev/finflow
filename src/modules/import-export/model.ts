@@ -9,14 +9,23 @@ import type { SoftDeletableDocument } from '@/lib/base-repository';
 
 export const IMPORT_RECORD_COLLECTIONS = [
   'accounts',
+  'transfers',
+  'balance_adjustments',
   'categories',
+  'tags',
   'incomes',
   'expenses',
   'budgets',
+  'bills',
+  'bill_payments',
   'loans',
   'loan_payments',
   'investment_holdings',
   'investment_transactions',
+  'investment_watchlists',
+  'assets',
+  'liabilities',
+  'net_worth_snapshots',
   'financial_goals',
 ] as const;
 

@@ -4,6 +4,9 @@ import {
   type CurrencyCode,
 } from '@/constants/currencies';
 import { IMPORT_COLUMN_DEFINITIONS, type ImportEntityType } from '@/constants/import-export';
+import { RECURRENCE_FREQUENCIES } from '@/constants/income';
+import { COMPOUNDING_FREQUENCIES, SIP_FREQUENCIES } from '@/constants/investments';
+import { LOAN_EMI_FREQUENCIES } from '@/constants/loans';
 import { toMinor } from '@/lib/money';
 import {
   normalizedAccountRowSchema,
@@ -949,6 +952,28 @@ export function validateImportRows(
   };
 }
 
+function parseBooleanCell(raw: string | undefined): boolean {
+  const cleaned = (raw ?? '').trim().toLowerCase();
+  return cleaned === 'true' || cleaned === 'yes' || cleaned === '1' || cleaned === 'y';
+}
+
+function parseOptionalInt(raw: string | undefined, min: number, max: number): number | null {
+  const cleaned = (raw ?? '').replace(/,/g, '').trim();
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num)) return null;
+  return Math.min(max, Math.max(min, Math.trunc(num)));
+}
+
+function parseOptionalEnum<T extends string>(
+  raw: string | undefined,
+  allowed: readonly T[],
+): T | null {
+  const cleaned = (raw ?? '').trim().toLowerCase();
+  if (!cleaned) return null;
+  return (allowed as readonly string[]).includes(cleaned) ? (cleaned as T) : null;
+}
+
 function parseAndValidateSingleRow(
   targetType: ImportEntityType,
   values: Record<string, string>,
@@ -974,6 +999,12 @@ function parseAndValidateSingleRow(
         addIssue('amount', 'Amount must be a positive number');
       }
 
+      const recurrenceFrequency = parseOptionalEnum(
+        values.recurrenceFrequency,
+        RECURRENCE_FREQUENCIES,
+      );
+      const isRecurring = parseBooleanCell(values.isRecurring) || Boolean(recurrenceFrequency);
+
       const candidate = {
         date: dateIso ?? '',
         title: values.title ?? '',
@@ -984,6 +1015,8 @@ function parseAndValidateSingleRow(
         status: normalizeIncomeStatus(values.status ?? ''),
         tags: parseTagsCell(values.tags ?? ''),
         notes: values.notes ?? '',
+        isRecurring,
+        recurrenceFrequency: isRecurring ? (recurrenceFrequency ?? 'monthly') : null,
       };
 
       const parsed = normalizedIncomeRowSchema.safeParse(candidate);
@@ -1017,6 +1050,12 @@ function parseAndValidateSingleRow(
         addIssue('amount', 'Amount must be a positive number');
       }
 
+      const recurrenceFrequency = parseOptionalEnum(
+        values.recurrenceFrequency,
+        RECURRENCE_FREQUENCIES,
+      );
+      const isRecurring = parseBooleanCell(values.isRecurring) || Boolean(recurrenceFrequency);
+
       const candidate = {
         date: dateIso ?? '',
         merchant: values.merchant ?? '',
@@ -1024,9 +1063,12 @@ function parseAndValidateSingleRow(
         currency: currencyRes.currency,
         accountName: values.account ?? '',
         categoryName: values.category ?? '',
+        subCategoryName: values.subCategory?.trim() ? values.subCategory.trim() : null,
         paymentMethod: normalizePaymentMethod(values.paymentMethod ?? ''),
         tags: parseTagsCell(values.tags ?? ''),
         notes: values.notes ?? '',
+        isRecurring,
+        recurrenceFrequency: isRecurring ? (recurrenceFrequency ?? 'monthly') : null,
       };
 
       const parsed = normalizedExpenseRowSchema.safeParse(candidate);
@@ -1057,6 +1099,12 @@ function parseAndValidateSingleRow(
       if (values.creditLimit && creditLimitMinor === null) {
         addIssue('creditLimit', 'Credit limit must be a valid non-negative number');
       }
+      const minimumBalanceMinor = values.minimumBalance
+        ? parseMoneyToMinor(values.minimumBalance, currencyRes.currency)
+        : null;
+      if (values.minimumBalance && minimumBalanceMinor === null) {
+        addIssue('minimumBalance', 'Minimum balance must be a valid non-negative number');
+      }
       const last4Digits = values.last4 ? values.last4.replace(/\D/g, '').slice(-4) : null;
 
       const candidate = {
@@ -1067,6 +1115,10 @@ function parseAndValidateSingleRow(
         bankName: values.bankName ? values.bankName : null,
         last4: last4Digits && last4Digits.length === 4 ? last4Digits : null,
         creditLimitMinor: creditLimitMinor !== null ? Math.abs(creditLimitMinor) : null,
+        minimumBalanceMinor: minimumBalanceMinor !== null ? Math.abs(minimumBalanceMinor) : null,
+        billingDay: parseOptionalInt(values.billingDay, 1, 31),
+        dueDay: parseOptionalInt(values.dueDay, 1, 31),
+        isArchived: parseBooleanCell(values.isArchived),
       };
 
       const parsed = normalizedAccountRowSchema.safeParse(candidate);
@@ -1091,6 +1143,8 @@ function parseAndValidateSingleRow(
         budgetMinor: budgetMinor !== null ? Math.abs(budgetMinor) : null,
         icon: (values.icon || 'folder').toLowerCase(),
         color: (values.color || 'sky').toLowerCase(),
+        parentCategoryName: values.parentCategory?.trim() ? values.parentCategory.trim() : null,
+        isArchived: parseBooleanCell(values.isArchived),
       };
 
       const parsed = normalizedCategoryRowSchema.safeParse(candidate);
@@ -1163,6 +1217,11 @@ function parseAndValidateSingleRow(
         addIssue('interestRate', 'Interest rate must be numeric');
       }
 
+      const emiAmountRaw = values.emiAmount
+        ? parseMoneyToMinor(values.emiAmount, currencyRes.currency)
+        : null;
+      const emiAmountMinor = emiAmountRaw !== null ? Math.abs(emiAmountRaw) : null;
+
       const candidate = {
         direction: normalizeLoanDirection(values.direction ?? ''),
         counterpartyName: values.counterpartyName ?? '',
@@ -1176,6 +1235,10 @@ function parseAndValidateSingleRow(
         counterpartyEmail: values.counterpartyEmail ? values.counterpartyEmail : null,
         counterpartyPhone: values.counterpartyPhone ? values.counterpartyPhone : null,
         notes: values.notes ?? '',
+        emiAmountMinor,
+        emiFrequency: parseOptionalEnum(values.emiFrequency, LOAN_EMI_FREQUENCIES),
+        totalInstallments: parseOptionalInt(values.totalInstallments, 1, 600),
+        notifyCounterpartyOnOverdue: parseBooleanCell(values.notifyCounterpartyOnOverdue),
       };
 
       const parsed = normalizedLoanRowSchema.safeParse(candidate);
@@ -1206,6 +1269,29 @@ function parseAndValidateSingleRow(
         addIssue('avgBuyPrice', 'Average buy price must be a positive number');
       }
 
+      const annualRateRaw = values.annualRatePercent
+        ? Number(values.annualRatePercent.replace(/%/g, '').trim())
+        : null;
+      const annualRatePercent =
+        annualRateRaw !== null && Number.isFinite(annualRateRaw)
+          ? Math.min(50, Math.max(0, annualRateRaw))
+          : null;
+      const monthlyInstRaw = values.monthlyInstallment
+        ? parseMoneyToMinor(values.monthlyInstallment, currencyRes.currency)
+        : null;
+      const sipAmountRaw = values.sipAmount
+        ? parseMoneyToMinor(values.sipAmount, currencyRes.currency)
+        : null;
+      const sipAmountMinor =
+        sipAmountRaw !== null && Math.abs(sipAmountRaw) > 0 ? Math.abs(sipAmountRaw) : null;
+      const lossAlertRaw = values.lossAlertThresholdPercent
+        ? Number(values.lossAlertThresholdPercent.replace(/%/g, '').trim())
+        : null;
+      const lossAlertThresholdPercent =
+        lossAlertRaw !== null && Number.isFinite(lossAlertRaw)
+          ? Math.min(100, Math.max(0, lossAlertRaw))
+          : null;
+
       const candidate = {
         assetType: normalizeAssetType(values.assetType ?? ''),
         symbol: values.symbol ?? '',
@@ -1216,6 +1302,20 @@ function parseAndValidateSingleRow(
         currency: currencyRes.currency,
         accountName: values.account ? values.account : null,
         notes: values.notes ?? '',
+        annualRatePercent,
+        startDate: values.startDate ? parseFlexibleDate(values.startDate) : null,
+        maturityDate: values.maturityDate ? parseFlexibleDate(values.maturityDate) : null,
+        compoundingFrequency: parseOptionalEnum(
+          values.compoundingFrequency,
+          COMPOUNDING_FREQUENCIES,
+        ),
+        monthlyInstallmentMinor: monthlyInstRaw !== null ? Math.abs(monthlyInstRaw) : null,
+        sipAmountMinor,
+        sipFrequency: parseOptionalEnum(values.sipFrequency, SIP_FREQUENCIES),
+        sipDayOfMonth: parseOptionalInt(values.sipDayOfMonth, 1, 28),
+        sipActive: values.sipActive ? parseBooleanCell(values.sipActive) : Boolean(sipAmountMinor),
+        lossAlertThresholdPercent,
+        autoPostIncome: parseBooleanCell(values.autoPostIncome),
       };
 
       const parsed = normalizedInvestmentRowSchema.safeParse(candidate);
@@ -1240,11 +1340,17 @@ function mapZodPathToField(segment: string | number | symbol | undefined): strin
     amountMinor: 'amount',
     accountName: 'account',
     categoryName: 'category',
+    subCategoryName: 'subCategory',
+    parentCategoryName: 'parentCategory',
     openingBalanceMinor: 'openingBalance',
     creditLimitMinor: 'creditLimit',
+    minimumBalanceMinor: 'minimumBalance',
     budgetMinor: 'budget',
     principalMinor: 'principal',
+    emiAmountMinor: 'emiAmount',
     avgBuyPriceMinor: 'avgBuyPrice',
+    monthlyInstallmentMinor: 'monthlyInstallment',
+    sipAmountMinor: 'sipAmount',
   };
   return map[key] ?? key;
 }

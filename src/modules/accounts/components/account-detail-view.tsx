@@ -134,9 +134,13 @@ export function AccountDetailView({ accountId }: AccountDetailViewProps) {
         id: 'amount',
         header: 'Amount',
         align: 'right',
-        sortValue: (row) => row.amountMinor,
+        sortValue: (row) => (row.direction === 'out' ? -row.amountMinor : row.amountMinor),
         accessor: (row) => (
-          <AmountText amountMinor={row.amountMinor} currency={accountCurrency} showSign />
+          <AmountText
+            amountMinor={row.direction === 'out' ? -row.amountMinor : row.amountMinor}
+            currency={accountCurrency}
+            showSign={row.direction !== 'neutral'}
+          />
         ),
       },
     ],
@@ -512,7 +516,11 @@ export function AccountDetailView({ accountId }: AccountDetailViewProps) {
             `${formatDate(row.occurredAt, { style: 'short' })}${row.subtitle ? ` · ${row.subtitle}` : ''}`
           }
           mobileCardRight={(row) => (
-            <AmountText amountMinor={row.amountMinor} currency={account.currency} showSign />
+            <AmountText
+              amountMinor={row.direction === 'out' ? -row.amountMinor : row.amountMinor}
+              currency={account.currency}
+              showSign={row.direction !== 'neutral'}
+            />
           )}
         />
       </div>

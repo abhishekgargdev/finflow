@@ -14,9 +14,14 @@ import {
   TEMPLATE_TYPES,
   UNKNOWN_RESOLUTION_ACTIONS,
 } from '@/constants/import-export';
-import { INCOME_STATUSES } from '@/constants/income';
-import { ASSET_TYPES } from '@/constants/investments';
-import { LOAN_DIRECTIONS, LOAN_INTEREST_TYPES, LOAN_STATUSES } from '@/constants/loans';
+import { INCOME_STATUSES, RECURRENCE_FREQUENCIES } from '@/constants/income';
+import { ASSET_TYPES, COMPOUNDING_FREQUENCIES, SIP_FREQUENCIES } from '@/constants/investments';
+import {
+  LOAN_DIRECTIONS,
+  LOAN_EMI_FREQUENCIES,
+  LOAN_INTEREST_TYPES,
+  LOAN_STATUSES,
+} from '@/constants/loans';
 
 export const importEntityTypeSchema = z.enum(IMPORT_ENTITY_TYPES);
 export const templateTypeSchema = z.enum(TEMPLATE_TYPES);
@@ -70,6 +75,8 @@ export const normalizedIncomeRowSchema = z.object({
   status: z.enum(INCOME_STATUSES).default('received'),
   tags: z.array(z.string().trim().min(1).max(32)).max(10).default([]),
   notes: z.string().trim().max(1000).default(''),
+  isRecurring: z.boolean().default(false),
+  recurrenceFrequency: z.enum(RECURRENCE_FREQUENCIES).nullable().default(null),
 });
 
 export const normalizedExpenseRowSchema = z.object({
@@ -79,9 +86,12 @@ export const normalizedExpenseRowSchema = z.object({
   currency: currencyCodeSchema,
   accountName: z.string().trim().min(1, 'Account is required').max(60, 'Max 60 characters'),
   categoryName: z.string().trim().min(1, 'Category is required').max(48, 'Max 48 characters'),
+  subCategoryName: z.string().trim().max(48).nullable().default(null),
   paymentMethod: z.enum(PAYMENT_METHODS).default('upi'),
   tags: z.array(z.string().trim().min(1).max(32)).max(10).default([]),
   notes: z.string().trim().max(1000).default(''),
+  isRecurring: z.boolean().default(false),
+  recurrenceFrequency: z.enum(RECURRENCE_FREQUENCIES).nullable().default(null),
 });
 
 export const normalizedAccountRowSchema = z.object({
@@ -97,6 +107,10 @@ export const normalizedAccountRowSchema = z.object({
     .nullable()
     .default(null),
   creditLimitMinor: nonNegativeMinorSchema.nullable().default(null),
+  minimumBalanceMinor: nonNegativeMinorSchema.nullable().default(null),
+  billingDay: z.number().int().min(1).max(31).nullable().default(null),
+  dueDay: z.number().int().min(1).max(31).nullable().default(null),
+  isArchived: z.boolean().default(false),
 });
 
 export const normalizedCategoryRowSchema = z.object({
@@ -105,6 +119,8 @@ export const normalizedCategoryRowSchema = z.object({
   budgetMinor: nonNegativeMinorSchema.nullable().default(null),
   icon: z.enum(CATEGORY_ICON_KEYS).default('folder'),
   color: z.enum(CATEGORY_COLOR_KEYS).default('sky'),
+  parentCategoryName: z.string().trim().max(48).nullable().default(null),
+  isArchived: z.boolean().default(false),
 });
 
 export const normalizedBudgetRowSchema = z.object({
@@ -127,6 +143,10 @@ export const normalizedLoanRowSchema = z.object({
   counterpartyEmail: z.string().trim().email('Invalid email format').nullable().default(null),
   counterpartyPhone: z.string().trim().max(24).nullable().default(null),
   notes: z.string().trim().max(1000).default(''),
+  emiAmountMinor: nonNegativeMinorSchema.nullable().default(null),
+  emiFrequency: z.enum(LOAN_EMI_FREQUENCIES).nullable().default(null),
+  totalInstallments: z.number().int().min(1).max(600).nullable().default(null),
+  notifyCounterpartyOnOverdue: z.boolean().default(false),
 });
 
 export const normalizedInvestmentRowSchema = z.object({
@@ -149,6 +169,17 @@ export const normalizedInvestmentRowSchema = z.object({
   currency: currencyCodeSchema,
   accountName: z.string().trim().max(60).nullable().default(null),
   notes: z.string().trim().max(1000).default(''),
+  annualRatePercent: z.number().min(0).max(50).nullable().default(null),
+  startDate: isoDateStringSchema.nullable().default(null),
+  maturityDate: isoDateStringSchema.nullable().default(null),
+  compoundingFrequency: z.enum(COMPOUNDING_FREQUENCIES).nullable().default(null),
+  monthlyInstallmentMinor: nonNegativeMinorSchema.nullable().default(null),
+  sipAmountMinor: positiveMinorSchema.nullable().default(null),
+  sipFrequency: z.enum(SIP_FREQUENCIES).nullable().default(null),
+  sipDayOfMonth: z.number().int().min(1).max(28).nullable().default(null),
+  sipActive: z.boolean().default(false),
+  lossAlertThresholdPercent: z.number().min(0).max(100).nullable().default(null),
+  autoPostIncome: z.boolean().default(false),
 });
 
 // ---------------------------------------------------------------------------
@@ -255,14 +286,23 @@ export const listImportJobsQuerySchema = z.object({
 
 export const jsonBackupDataSchema = z.object({
   accounts: z.array(z.record(z.string(), z.unknown())).max(500).default([]),
+  transfers: z.array(z.record(z.string(), z.unknown())).max(10_000).default([]),
+  balanceAdjustments: z.array(z.record(z.string(), z.unknown())).max(5_000).default([]),
   categories: z.array(z.record(z.string(), z.unknown())).max(500).default([]),
+  tags: z.array(z.record(z.string(), z.unknown())).max(1_000).default([]),
   income: z.array(z.record(z.string(), z.unknown())).max(10_000).default([]),
   expenses: z.array(z.record(z.string(), z.unknown())).max(10_000).default([]),
   budgets: z.array(z.record(z.string(), z.unknown())).max(500).default([]),
+  bills: z.array(z.record(z.string(), z.unknown())).max(1_000).default([]),
+  billPayments: z.array(z.record(z.string(), z.unknown())).max(10_000).default([]),
   loans: z.array(z.record(z.string(), z.unknown())).max(2_000).default([]),
   loanPayments: z.array(z.record(z.string(), z.unknown())).max(10_000).default([]),
   holdings: z.array(z.record(z.string(), z.unknown())).max(2_000).default([]),
   investmentTransactions: z.array(z.record(z.string(), z.unknown())).max(10_000).default([]),
+  watchlist: z.array(z.record(z.string(), z.unknown())).max(500).default([]),
+  assets: z.array(z.record(z.string(), z.unknown())).max(1_000).default([]),
+  liabilities: z.array(z.record(z.string(), z.unknown())).max(1_000).default([]),
+  netWorthSnapshots: z.array(z.record(z.string(), z.unknown())).max(500).default([]),
   goals: z.array(z.record(z.string(), z.unknown())).max(500).default([]),
 });
 
@@ -423,14 +463,23 @@ export interface RestoreBackupResponseDTO {
   unitMode?: 'minor' | 'major';
   counts: {
     accounts: number;
+    transfers: number;
+    balanceAdjustments: number;
     categories: number;
+    tags: number;
     income: number;
     expenses: number;
     budgets: number;
+    bills: number;
+    billPayments: number;
     loans: number;
     loanPayments: number;
     holdings: number;
     investmentTransactions: number;
+    watchlist: number;
+    assets: number;
+    liabilities: number;
+    netWorthSnapshots: number;
     goals: number;
     skipped: number;
   };

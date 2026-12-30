@@ -25,7 +25,7 @@ import { GroupExpenseModel, GroupModel } from '@/modules/groups/model';
 import { normalizeLookupKey } from '@/modules/import-export/mapper';
 import { IncomeModel } from '@/modules/income/model';
 import { HoldingModel } from '@/modules/investments/model';
-import { LoanModel } from '@/modules/loans/model';
+import { LoanModel, LoanPaymentModel } from '@/modules/loans/model';
 import firebaseAppletConfig from '../../../firebase-applet-config.json';
 import { computeBalanceReconciliationPlan, type SheetAccountBalanceRow } from './balance-reconcile';
 import type { GoogleConnectionDocument } from './model';
@@ -167,6 +167,8 @@ async function buildModuleDatasets(
             { header: 'Status', kind: 'text' },
             { header: 'Tags', kind: 'text' },
             { header: 'Notes', kind: 'text' },
+            { header: 'Recurring', kind: 'text' },
+            { header: 'Frequency', kind: 'text' },
           ],
           rows: docs.map((d) => [
             isoDateOnly(d.date),
@@ -178,6 +180,8 @@ async function buildModuleDatasets(
             d.status,
             (d.tags ?? []).join(', '),
             d.notes ?? '',
+            d.isRecurring ? 'true' : 'false',
+            d.recurrenceRule?.frequency ?? '',
           ]),
         });
         break;
@@ -201,6 +205,9 @@ async function buildModuleDatasets(
             { header: 'Payment Method', kind: 'text' },
             { header: 'Tags', kind: 'text' },
             { header: 'Notes', kind: 'text' },
+            { header: 'Sub-Category', kind: 'text' },
+            { header: 'Recurring', kind: 'text' },
+            { header: 'Frequency', kind: 'text' },
           ],
           rows: docs.map((d) => [
             isoDateOnly(d.date),
@@ -212,6 +219,9 @@ async function buildModuleDatasets(
             d.paymentMethod,
             (d.tags ?? []).join(', '),
             d.notes ?? '',
+            d.subCategoryId ? (categoryNameById.get(d.subCategoryId) ?? d.subCategoryId) : '',
+            d.isRecurring ? 'true' : 'false',
+            d.recurrenceRule?.frequency ?? '',
           ]),
         });
         break;
@@ -230,6 +240,10 @@ async function buildModuleDatasets(
             { header: 'Bank / Institution', kind: 'text' },
             { header: 'Last 4 Digits', kind: 'text' },
             { header: 'Credit Limit', kind: 'money' },
+            { header: 'Minimum Balance', kind: 'money' },
+            { header: 'Billing Day', kind: 'number' },
+            { header: 'Due Day', kind: 'number' },
+            { header: 'Archived', kind: 'text' },
           ],
           rows: accounts.map((a) => [
             a.name,
@@ -242,6 +256,12 @@ async function buildModuleDatasets(
             a.creditLimit !== null && a.creditLimit !== undefined
               ? fromMinor(a.creditLimit, a.currency)
               : '',
+            a.minimumBalance !== null && a.minimumBalance !== undefined
+              ? fromMinor(a.minimumBalance, a.currency)
+              : '',
+            a.billingDay ?? '',
+            a.dueDay ?? '',
+            a.isArchived ? 'true' : 'false',
           ]),
         });
         break;
@@ -257,6 +277,8 @@ async function buildModuleDatasets(
             { header: 'Monthly Budget', kind: 'money' },
             { header: 'Icon', kind: 'text' },
             { header: 'Color', kind: 'text' },
+            { header: 'Parent Category', kind: 'text' },
+            { header: 'Archived', kind: 'text' },
           ],
           rows: categories.map((c) => [
             c.name,
@@ -266,16 +288,24 @@ async function buildModuleDatasets(
               : '',
             c.icon,
             c.color,
+            c.parentId ? (categoryNameById.get(c.parentId) ?? '') : '',
+            c.isArchived ? 'true' : 'false',
           ]),
         });
         break;
       }
 
       case 'loans': {
-        const docs = await LoanModel.find({ userId, deletedAt: null })
-          .sort({ startDate: -1 })
-          .lean()
-          .exec();
+        const [docs, paymentsAgg] = await Promise.all([
+          LoanModel.find({ userId, deletedAt: null }).sort({ startDate: -1 }).lean().exec(),
+          LoanPaymentModel.aggregate<{ _id: string; paid: number }>([
+            { $match: { userId, deletedAt: null } },
+            { $group: { _id: '$loanId', paid: { $sum: '$amount' } } },
+          ]).exec(),
+        ]);
+        const paidByLoanId = new Map<string, number>(
+          paymentsAgg.map((row) => [String(row._id), Math.trunc(row.paid ?? 0)]),
+        );
         datasets.push({
           module: 'loans',
           tabName: GOOGLE_SHEETS_TAB_NAMES.loans,
@@ -292,21 +322,37 @@ async function buildModuleDatasets(
             { header: 'Email', kind: 'text' },
             { header: 'Phone', kind: 'text' },
             { header: 'Notes', kind: 'text' },
+            { header: 'Paid Amount', kind: 'money' },
+            { header: 'Outstanding', kind: 'money' },
+            { header: 'EMI Amount', kind: 'money' },
+            { header: 'EMI Frequency', kind: 'text' },
+            { header: 'Total Installments', kind: 'number' },
+            { header: 'Notify on Overdue', kind: 'text' },
           ],
-          rows: docs.map((l) => [
-            l.direction,
-            l.counterparty.name,
-            fromMinor(l.principal, l.currency),
-            l.currency,
-            l.interestType,
-            l.interestRate,
-            isoDateOnly(l.startDate),
-            isoDateOnly(l.dueDate),
-            l.status,
-            l.counterparty.email ?? '',
-            l.counterparty.phone ?? '',
-            l.notes ?? '',
-          ]),
+          rows: docs.map((l) => {
+            const paidMinor = paidByLoanId.get(String(l._id)) ?? 0;
+            const outstandingMinor = Math.max(0, l.principal - paidMinor);
+            return [
+              l.direction,
+              l.counterparty.name,
+              fromMinor(l.principal, l.currency),
+              l.currency,
+              l.interestType,
+              l.interestRate,
+              isoDateOnly(l.startDate),
+              isoDateOnly(l.dueDate),
+              l.status,
+              l.counterparty.email ?? '',
+              l.counterparty.phone ?? '',
+              l.notes ?? '',
+              fromMinor(paidMinor, l.currency),
+              fromMinor(outstandingMinor, l.currency),
+              l.emi ? fromMinor(l.emi.amount, l.currency) : '',
+              l.emi?.frequency ?? '',
+              l.emi?.totalInstallments ?? '',
+              l.notifyCounterpartyOnOverdue ? 'true' : 'false',
+            ];
+          }),
         });
         break;
       }
@@ -330,6 +376,17 @@ async function buildModuleDatasets(
             { header: 'Currency', kind: 'text' },
             { header: 'Account', kind: 'text' },
             { header: 'Notes', kind: 'text' },
+            { header: 'Annual Rate (%)', kind: 'number' },
+            { header: 'Start Date', kind: 'date' },
+            { header: 'Maturity Date', kind: 'date' },
+            { header: 'Compounding', kind: 'text' },
+            { header: 'Monthly Installment', kind: 'money' },
+            { header: 'SIP Amount', kind: 'money' },
+            { header: 'SIP Frequency', kind: 'text' },
+            { header: 'SIP Day', kind: 'number' },
+            { header: 'SIP Active', kind: 'text' },
+            { header: 'Loss Alert (%)', kind: 'number' },
+            { header: 'Auto-Post Income', kind: 'text' },
           ],
           rows: docs.map((h) => {
             const avgMajor = fromMinor(h.avgBuyPrice, h.currency);
@@ -345,6 +402,20 @@ async function buildModuleDatasets(
               h.currency,
               h.accountId ? (accountNameById.get(h.accountId) ?? h.accountId) : '',
               h.notes ?? '',
+              h.fixedReturn?.annualRatePercent ?? '',
+              isoDateOnly(h.fixedReturn?.startDate),
+              isoDateOnly(h.fixedReturn?.maturityDate),
+              h.fixedReturn?.compoundingFrequency ?? '',
+              h.fixedReturn?.monthlyInstallmentMinor !== null &&
+              h.fixedReturn?.monthlyInstallmentMinor !== undefined
+                ? fromMinor(h.fixedReturn.monthlyInstallmentMinor, h.currency)
+                : '',
+              h.sip ? fromMinor(h.sip.amountMinor, h.currency) : '',
+              h.sip?.frequency ?? '',
+              h.sip?.dayOfMonth ?? '',
+              h.sip ? (h.sip.active ? 'true' : 'false') : '',
+              h.lossAlertThresholdPercent ?? '',
+              h.autoPostIncome ? 'true' : 'false',
             ];
           }),
         });
@@ -360,6 +431,13 @@ async function buildModuleDatasets(
           .exec();
         const groupIds = groups.map((g) => String(g._id));
         const groupNameById = new Map(groups.map((g) => [String(g._id), g.name]));
+        const memberNameByGroupAndId = new Map<string, string>();
+        for (const g of groups) {
+          const gid = String(g._id);
+          for (const m of g.members ?? []) {
+            memberNameByGroupAndId.set(`${gid}:${m.memberId}`, m.name);
+          }
+        }
         const expenses =
           groupIds.length > 0
             ? await GroupExpenseModel.find({ groupId: { $in: groupIds }, deletedAt: null })
@@ -380,17 +458,35 @@ async function buildModuleDatasets(
             { header: 'Split Type', kind: 'text' },
             { header: 'Category', kind: 'text' },
             { header: 'Notes', kind: 'text' },
+            { header: 'Paid By', kind: 'text' },
+            { header: 'Splits Summary', kind: 'text' },
           ],
-          rows: expenses.map((e) => [
-            isoDateOnly(e.date),
-            groupNameById.get(e.groupId) ?? e.groupId,
-            e.title,
-            fromMinor(e.amount, e.currency),
-            e.currency,
-            e.splitType,
-            e.category,
-            e.notes ?? '',
-          ]),
+          rows: expenses.map((e) => {
+            const paidBy = (e.paidBy ?? [])
+              .map(
+                (p) =>
+                  `${memberNameByGroupAndId.get(`${e.groupId}:${p.memberId}`) ?? p.memberId}: ${fromMinor(p.amount, e.currency)}`,
+              )
+              .join('; ');
+            const splitsSummary = (e.splits ?? [])
+              .map(
+                (s) =>
+                  `${memberNameByGroupAndId.get(`${e.groupId}:${s.memberId}`) ?? s.memberId}: ${fromMinor(s.amount, e.currency)}`,
+              )
+              .join('; ');
+            return [
+              isoDateOnly(e.date),
+              groupNameById.get(e.groupId) ?? e.groupId,
+              e.title,
+              fromMinor(e.amount, e.currency),
+              e.currency,
+              e.splitType,
+              e.category,
+              e.notes ?? '',
+              paidBy,
+              splitsSummary,
+            ];
+          }),
         });
         break;
       }
