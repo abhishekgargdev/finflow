@@ -1,4 +1,10 @@
 import {
+  CATEGORY_COLOR_KEYS,
+  CATEGORY_ICON_KEYS,
+  type CategoryIconKey,
+  type CategoryTone,
+} from '@/constants/categories';
+import {
   DEFAULT_CURRENCY,
   SUPPORTED_CURRENCY_CODES,
   type CurrencyCode,
@@ -358,6 +364,115 @@ export function normalizeCategoryType(raw: string): string {
   return CATEGORY_TYPE_ALIASES[token] ?? token;
 }
 
+const CATEGORY_ICON_ALIASES: Record<string, CategoryIconKey> = {
+  sparkles: 'heart',
+  users: 'heart',
+  family: 'heart',
+  'book-open': 'graduation-cap',
+  book: 'graduation-cap',
+  books: 'graduation-cap',
+  education: 'graduation-cap',
+  banknote: 'wallet',
+  cash: 'wallet',
+  money: 'wallet',
+  coins: 'wallet',
+  rupee: 'wallet',
+  phone: 'wifi',
+  smartphone: 'wifi',
+  mobile: 'wifi',
+  internet: 'wifi',
+  bolt: 'zap',
+  electricity: 'zap',
+  food: 'utensils',
+  dining: 'utensils',
+  restaurant: 'utensils',
+  grocery: 'shopping-cart',
+  groceries: 'shopping-cart',
+  shopping: 'shopping-bag',
+  health: 'heart-pulse',
+  medical: 'heart-pulse',
+  hospital: 'heart-pulse',
+  travel: 'plane',
+  flight: 'plane',
+  movie: 'film',
+  movies: 'film',
+  entertainment: 'film',
+  salary: 'briefcase',
+  business: 'building-2',
+  freelance: 'laptop',
+  investment: 'trending-up',
+  investments: 'trending-up',
+  loan: 'landmark',
+  bank: 'landmark',
+  emi: 'landmark',
+  insurance: 'shield-check',
+  gym: 'dumbbell',
+  fitness: 'dumbbell',
+  misc: 'folder',
+  other: 'folder',
+  'help-circle': 'folder',
+  'more-horizontal': 'folder',
+  'hand-coins': 'wallet',
+  'arrow-down-left': 'trending-up',
+  'arrow-up-right': 'wallet',
+};
+
+const CATEGORY_COLOR_ALIASES: Record<string, CategoryTone> = {
+  yellow: 'amber',
+  gold: 'amber',
+  purple: 'violet',
+  lavender: 'violet',
+  blue: 'sky',
+  azure: 'sky',
+  green: 'emerald',
+  mint: 'emerald',
+  red: 'rose',
+  crimson: 'rose',
+  gray: 'slate',
+  grey: 'slate',
+  neutral: 'slate',
+  zinc: 'slate',
+  stone: 'slate',
+  magenta: 'pink',
+  fuchsia: 'pink',
+  aqua: 'cyan',
+  turquoise: 'teal',
+};
+
+export function normalizeCategoryIcon(raw: string): {
+  icon: CategoryIconKey;
+  usedFallback: boolean;
+} {
+  const token = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-');
+  if (!token) return { icon: 'folder', usedFallback: false };
+  if ((CATEGORY_ICON_KEYS as readonly string[]).includes(token)) {
+    return { icon: token as CategoryIconKey, usedFallback: false };
+  }
+  const mapped = CATEGORY_ICON_ALIASES[token];
+  if (mapped) return { icon: mapped, usedFallback: false };
+  return { icon: 'folder', usedFallback: true };
+}
+
+export function normalizeCategoryColor(raw: string): {
+  color: CategoryTone;
+  usedFallback: boolean;
+} {
+  const token = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '');
+  if (!token) return { color: 'sky', usedFallback: false };
+  if ((CATEGORY_COLOR_KEYS as readonly string[]).includes(token)) {
+    return { color: token as CategoryTone, usedFallback: false };
+  }
+  const mapped = CATEGORY_COLOR_ALIASES[token];
+  if (mapped) return { color: mapped, usedFallback: false };
+  return { color: 'sky', usedFallback: true };
+}
+
 export function normalizeLookupKey(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -674,7 +789,8 @@ export function buildDuplicateKey(
       const assetType = safeKeyPart(normalized.assetType).toLowerCase();
       const symbol = safeKeyPart(normalized.symbol).trim().toUpperCase();
       const exchange = safeKeyPart(normalized.exchange).trim().toUpperCase();
-      return assetType && symbol ? `inv:${assetType}|${symbol}|${exchange}` : null;
+      const name = normalizeLookupKey(safeKeyPart(normalized.name));
+      return assetType && symbol ? `inv:${assetType}|${symbol}|${exchange}|${name}` : null;
     }
     default:
       return null;
@@ -1137,12 +1253,21 @@ function parseAndValidateSingleRow(
         addIssue('budget', 'Monthly budget must be a valid non-negative number');
       }
 
+      const iconRes = normalizeCategoryIcon(values.icon ?? '');
+      if (iconRes.usedFallback && values.icon?.trim()) {
+        addIssue('icon', `Unknown icon "${values.icon.trim()}" mapped to "folder"`, 'warning');
+      }
+      const colorRes = normalizeCategoryColor(values.color ?? '');
+      if (colorRes.usedFallback && values.color?.trim()) {
+        addIssue('color', `Unknown color "${values.color.trim()}" mapped to "sky"`, 'warning');
+      }
+
       const candidate = {
         name: values.name ?? '',
         type: normalizeCategoryType(values.type ?? ''),
         budgetMinor: budgetMinor !== null ? Math.abs(budgetMinor) : null,
-        icon: (values.icon || 'folder').toLowerCase(),
-        color: (values.color || 'sky').toLowerCase(),
+        icon: iconRes.icon,
+        color: colorRes.color,
         parentCategoryName: values.parentCategory?.trim() ? values.parentCategory.trim() : null,
         isArchived: parseBooleanCell(values.isArchived),
       };

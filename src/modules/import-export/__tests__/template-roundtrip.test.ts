@@ -10,7 +10,12 @@ import {
   generateTemplateWorkbookBuffer,
   parseUploadedSpreadsheet,
 } from '../excel';
-import { validateImportRows } from '../mapper';
+import {
+  buildDuplicateKey,
+  normalizeCategoryColor,
+  normalizeCategoryIcon,
+  validateImportRows,
+} from '../mapper';
 
 describe('Excel import templates round-trip parity', () => {
   it('generates an all-modules workbook where every column maps and every example row validates with zero errors', async () => {
@@ -164,5 +169,74 @@ describe('Excel import templates round-trip parity', () => {
     expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0].cells.Merchant).toBe('BigBasket');
     expect(parsed.rows[0].cells.Amount).toBe('500');
+  });
+
+  it('normalizes common category icon/color aliases and falls back with warnings instead of failing rows', () => {
+    expect(normalizeCategoryColor('yellow')).toEqual({ color: 'amber', usedFallback: false });
+    expect(normalizeCategoryColor('purple')).toEqual({ color: 'violet', usedFallback: false });
+    expect(normalizeCategoryColor('blue')).toEqual({ color: 'sky', usedFallback: false });
+    expect(normalizeCategoryIcon('sparkles')).toEqual({ icon: 'heart', usedFallback: false });
+    expect(normalizeCategoryIcon('users')).toEqual({ icon: 'heart', usedFallback: false });
+    expect(normalizeCategoryIcon('book-open')).toEqual({
+      icon: 'graduation-cap',
+      usedFallback: false,
+    });
+    expect(normalizeCategoryIcon('banknote')).toEqual({ icon: 'wallet', usedFallback: false });
+
+    const validation = validateImportRows(
+      'categories',
+      [
+        {
+          rowNumber: 2,
+          cells: {
+            Name: 'Bills & Utilities',
+            Type: 'expense',
+            Budget: '5000',
+            Icon: 'zap',
+            Color: 'yellow',
+          },
+        },
+        {
+          rowNumber: 3,
+          cells: {
+            Name: 'Custom Bucket',
+            Type: 'expense',
+            Budget: '',
+            Icon: 'unknown-icon-xyz',
+            Color: 'chartreuse-xyz',
+          },
+        },
+      ],
+      { name: 'Name', type: 'Type', budget: 'Budget', icon: 'Icon', color: 'Color' },
+      [],
+      {
+        defaultCurrency: 'INR',
+        knownAccountsByKey: new Map(),
+        knownCategoriesByKey: new Map(),
+        existingDuplicateIds: new Map(),
+      },
+    );
+
+    expect(validation.summary.errorCount).toBe(0);
+    expect(validation.rows[0].normalized?.color).toBe('amber');
+    expect(validation.rows[1].normalized?.icon).toBe('folder');
+    expect(validation.rows[1].normalized?.color).toBe('sky');
+    expect(validation.rows[1].status).toBe('warning');
+  });
+
+  it('distinguishes investment holdings with the same truncated symbol prefix but different names', () => {
+    const key1 = buildDuplicateKey('investments', {
+      assetType: 'mutual_fund',
+      symbol: 'ICICIPRUDENTIA',
+      exchange: 'AMFI',
+      name: 'Icici Prudential Money Market Direct Growth',
+    });
+    const key2 = buildDuplicateKey('investments', {
+      assetType: 'mutual_fund',
+      symbol: 'ICICIPRUDENTIA',
+      exchange: 'AMFI',
+      name: 'Icici Prudential Liquid Fund Direct Plan Growth',
+    });
+    expect(key1).not.toBe(key2);
   });
 });

@@ -4856,7 +4856,7 @@ class ImportExportService {
       }
     } else if (targetType === 'investments') {
       const existing = await HoldingModel.find({ userId, deletedAt: null })
-        .select('_id assetType symbol exchange')
+        .select('_id assetType symbol exchange name')
         .lean()
         .exec();
       for (const holding of existing) {
@@ -4864,6 +4864,7 @@ class ImportExportService {
           assetType: holding.assetType,
           symbol: holding.symbol,
           exchange: holding.exchange,
+          name: holding.name,
         });
         if (key) existingDuplicateIds.set(key, String(holding._id));
       }
